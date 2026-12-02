@@ -1,31 +1,31 @@
 import { PolicyDocument, PolicySection } from '../types/marketplace';
 
 export const LEGAL_REVIEW_NOTICE =
-  'Policy Draft & Legal Review Notice: These marketplace policies are structured operational documents for UsedRight and require formal review and approval by a qualified Nigerian legal practitioner prior to commercial production publication.';
+  'Policy Draft & Legal Review Notice: These marketplace policies are structured operational documents for UrPlug and require formal review and approval by a qualified Nigerian legal practitioner prior to commercial production publication.';
 
 export const PLATFORM_FEE_REVENUE_DISCLOSURE =
-  'UsedRight’s Platform Service Fees contribute to the operation and continuous improvement of the marketplace. Revenue generated from these fees may be used at UsedRight’s reasonable business discretion to cover legitimate operating expenses, including employee salaries and operational personnel wages, customer and vendor support, marketplace moderation, software engineering, hosting, infrastructure and security, payment integration operations, device verification quality control, fraud prevention, marketing, legal and accounting services, and general administration. These fees are marketplace service revenue and are not funds held in trust for customers or vendors.';
+  'UrPlug’s Platform Service Fees contribute to the operation and continuous improvement of the marketplace. Revenue generated from these fees may be used at UrPlug’s reasonable business discretion to cover legitimate operating expenses, including employee salaries and operational personnel wages, customer and vendor support, marketplace moderation, software engineering, hosting, infrastructure and security, payment integration operations, vendor and origin verification quality control, fraud prevention, marketing, legal and accounting services, and general administration. These fees are marketplace service revenue and are not funds held in trust for customers or vendors.';
 
 export const VENDOR_REGISTRATION_DECLARATIONS: string[] = [
-  'I understand that UsedRight is a marketplace for foreign-used devices and that I must not misrepresent locally used devices as foreign-used.',
+  'I understand that UrPlug is a marketplace for foreign-used devices and that I must not misrepresent locally used devices as foreign-used.',
   'I will provide accurate product information and genuine photographs of the actual device or clearly identify any representative image.',
   'I will disclose all known defects, limitations, repairs, replacements and missing features.',
   'I will not substitute a different device without the customer’s explicit approval.',
   'I will honour the listed price and the confirmed order details.',
-  'I will follow UsedRight’s delivery and fulfilment rules.',
+  'I will follow UrPlug’s delivery and fulfilment rules.',
   'I understand that delivery is my responsibility when I choose to arrange my own dispatcher.',
   'I will provide valid delivery and tracking information where available.',
   'I will cooperate with customer complaints and dispute investigations.',
-  'I will follow UsedRight’s returns, refunds, replacement and warranty policies.',
+  'I will follow UrPlug’s returns, refunds, replacement and warranty policies.',
   'I understand the Vendor Platform Service Fee and the maximum applicable rate of 1%.',
-  'I understand that UsedRight may use platform fee revenue to cover legitimate operating expenses, including necessary staff salaries, technology, support, administration and marketplace maintenance.',
+  'I understand that UrPlug may use platform fee revenue to cover legitimate operating expenses, including necessary staff salaries, technology, support, administration and marketplace maintenance.',
   'I will not manipulate reviews, submit fake orders, engage in fraud or mislead customers.',
   'I will protect my account and keep my login credentials secure.',
   'I understand that policy updates may require renewed acceptance where appropriate.',
 ];
 
 export const VENDOR_FINAL_CONSENT_LABEL =
-  'I have read and agree to the UsedRight Vendor Agreement and applicable marketplace policies.';
+  'I have read and agree to the UrPlug Vendor Agreement and applicable marketplace policies.';
 
 const EFFECTIVE_DATE = '2026-11-16';
 const LAST_UPDATED = '2026-11-16';
@@ -61,8 +61,8 @@ function makeDoc(params: {
         status: 'Published',
         effectiveDate: EFFECTIVE_DATE,
         publishedAt: EFFECTIVE_DATE,
-        updatedBy: 'Adaobi Nwosu (UsedRight Policy Admin)',
-        changeSummary: 'Initial comprehensive v1.0.0 baseline aligned with vendor-managed delivery and approved 0.7% / 1.0% fee caps.',
+        updatedBy: 'Adaobi Nwosu (UrPlug Policy Admin)',
+        changeSummary: 'Initial comprehensive v1.0.0 baseline aligned with vendor-managed delivery, ₦5,000 checkout delivery cap, and approved 0.5% / 1.0% fee caps.',
         requiresVendorReacceptance: Boolean(params.requiresVendorReacceptance),
         sections: params.sections,
       },
@@ -73,24 +73,24 @@ function makeDoc(params: {
 export const INITIAL_POLICIES: PolicyDocument[] = [
   makeDoc({
     number: 1,
-    slug: 'about-usedright',
-    title: 'About UsedRight',
+    slug: 'about-urplug',
+    title: 'About UrPlug',
     category: 'Core Terms',
-    summary: 'Who UsedRight is, our brand promise ("Know Exactly What You’re Buying."), and how our Nigerian pre-owned technology marketplace operates.',
+    summary: 'Who UrPlug is, our brand promise ("Know Exactly What You’re Buying."), and how our Nigerian pre-owned technology marketplace operates.',
     relatedSlugs: ['customer-terms-and-conditions', 'vendor-agreement', 'foreign-used-device-policy'],
     sections: [
       {
         heading: '1. Marketplace Mission & Brand Promise',
         paragraphs: [
-          'UsedRight (shopusedright.com) is a Nigerian pre-owned technology marketplace built to bring clarity, verifiable device histories, and honest pricing to pre-owned smartphones, laptops, tablets, audio gear, cameras, and accessories.',
+          'UrPlug is a Nigerian pre-owned technology marketplace built to bring clarity, verifiable device histories, and honest pricing to pre-owned smartphones, laptops, tablets, audio gear, cameras, and accessories.',
           'Our core brand promise is "Know Exactly What You’re Buying." Every device listing must state exact specifications, cosmetic grade, functional status, known defects, battery condition, and foreign-origin provenance before checkout.',
         ],
       },
       {
         heading: '2. Marketplace Role',
         paragraphs: [
-          'UsedRight acts as an online marketplace platform connecting Nigerian buyers with identity-verified electronics merchants. UsedRight facilitates product discovery, transparent disclosures, order management, payment collection and reconciliation, Delivery Verification Code confirmation, and dispute review.',
-          'UsedRight does not operate its own delivery fleet at this stage; independent vendors arrange dispatch through their own riders or third-party logistics partners.',
+          'UrPlug acts as an online marketplace platform connecting Nigerian buyers with identity-verified electronics merchants. UrPlug facilitates product discovery, transparent disclosures, order management, payment collection and reconciliation, Delivery Verification Code confirmation, and dispute review.',
+          'UrPlug does not operate its own delivery fleet at this stage; independent vendors arrange dispatch through their own riders or third-party logistics partners.',
         ],
       },
       {
@@ -104,20 +104,20 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'customer-terms-and-conditions',
     title: 'Customer Terms and Conditions',
     category: 'Core Terms',
-    summary: 'Clear rules governing browsing, ordering, multi-vendor checkout, pricing, delivery verification, and post-purchase rights on UsedRight.',
+    summary: 'Clear rules governing browsing, ordering, multi-vendor checkout, pricing, delivery verification, and post-purchase rights on UrPlug.',
     relatedSlugs: ['customer-platform-service-fee-policy', 'delivery-and-dispatch-policy', 'returns-and-refunds-policy'],
     sections: [
       {
         heading: '1. Eligibility & Account Accuracy',
         paragraphs: [
-          'By placing an order on UsedRight, you confirm that you are legally permitted to enter transactions in Nigeria and that your full name, valid Nigerian phone number, email address, and delivery or pickup details are accurate.',
+          'By placing an order on UrPlug, you confirm that you are legally permitted to enter transactions in Nigeria and that your full name, valid Nigerian phone number, email address, and delivery or pickup details are accurate.',
         ],
       },
       {
         heading: '2. Orders, Pricing & Multi-Vendor Fulfilment',
         paragraphs: [
           'When you purchase from multiple merchants in one cart, you make one consolidated payment covering a Parent Order and separate Vendor Sub-Orders. Each vendor fulfils their own items independently.',
-          'All monetary prices are stated in Nigerian Naira (₦). Before payment, UsedRight shows the product subtotal, Customer Platform Service Fee (capped at 0.7%), itemized per-vendor delivery fees, and the exact payable total.',
+          'All monetary prices are stated in Nigerian Naira (₦). Before payment, UrPlug shows the product subtotal, Service fee (capped at 0.5%), delivery fee (capped at ₦5,000 per checkout), and the exact payable total.',
         ],
       },
       {
@@ -134,22 +134,22 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'vendor-agreement',
     title: 'Vendor Agreement',
     category: 'Core Terms',
-    summary: 'Commercial, listing, fulfilment, delivery, warranty, fee, and compliance obligations accepted by every UsedRight vendor.',
+    summary: 'Commercial, listing, fulfilment, delivery, warranty, fee, and compliance obligations accepted by every UrPlug vendor.',
     relatedSlugs: ['vendor-platform-service-fee-policy', 'foreign-used-device-policy', 'vendor-rights-and-responsibilities'],
     requiresVendorReacceptance: true,
     sections: [
       {
         heading: '1. Mandatory Onboarding & Honest Representation',
         paragraphs: [
-          'Before listing devices or selling on UsedRight, vendors must explicitly accept all 15 onboarding declarations and this Vendor Agreement, and remain distinct from administrative identity approval.',
+          'Before listing devices or selling on UrPlug, vendors must explicitly accept all 15 onboarding declarations and this Vendor Agreement, and remain distinct from administrative identity approval.',
           'Vendors must never list locally used (Nigeria-used) electronics as foreign-used, must not alter serials or IMEIs, and must disclose every known limitation, replacement part, SIM lock, or Wi-Fi-only status.',
         ],
       },
       {
         heading: '2. Vendor-Managed Fulfilment & Fixed Delivery Rules',
         paragraphs: [
-          'Because UsedRight does not currently operate an internal logistics fleet, vendors are responsible for arranging safe dispatch through personal dispatchers or vetted third-party couriers after payment confirmation.',
-          'Vendors cannot mark an order as Delivered directly; delivery is confirmed through verification of the customer’s one-time Delivery Verification Code or documented UsedRight Admin intervention.',
+          'Because UrPlug does not currently operate an internal logistics fleet, vendors are responsible for arranging safe dispatch through personal dispatchers or vetted third-party couriers after payment confirmation.',
+          'Vendors cannot mark an order as Delivered directly; delivery is confirmed through verification of the customer’s one-time Delivery Verification Code or documented UrPlug Admin intervention.',
         ],
       },
       {
@@ -172,27 +172,27 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Origin Standards',
         paragraphs: [
-          'UsedRight focuses on verified foreign-used smartphones, laptops, tablets, audio devices, gaming hardware, cameras, and accessories sourced outside Nigeria (such as US, UK, EU, Canada, or Japan off-lease and carrier consignments).',
+          'UrPlug focuses on verified foreign-used smartphones, laptops, tablets, audio devices, gaming hardware, cameras, and accessories sourced outside Nigeria (such as US, UK, EU, Canada, or Japan off-lease and carrier consignments).',
           'Nigeria-used or privately traded local devices must never be disguised or submitted under foreign-used batches.',
         ],
       },
       {
         heading: '2. Distinct Verification Processes',
         paragraphs: [
-          'UsedRight separates verification layers so customers are never misled:',
+          'UrPlug separates verification layers so customers are never misled:',
         ],
         bullets: [
           'Vendor identity verification (KYC/CAC business registration checks).',
           'Foreign-use import declaration and airway bill / consignment manifest review.',
-          'Device condition inspection report submitted per unit or grade.',
-          'IMEI, iCloud/Activation Lock, MDM, or SIM network-status checks where applicable.',
+          'Vendor-declared device condition report submitted per unit or grade.',
+          'IMEI, iCloud/Activation Lock, MDM, or SIM network-status checks declared by the vendor.',
           'Repair and replacement-part history disclosures.',
         ],
       },
       {
-        heading: '3. Honest Physical Inspection Labelling',
+        heading: '3. Honest Verification & No Platform Physical Inspection',
         paragraphs: [
-          'An identity-verified vendor badge indicates merchant verification—not that UsedRight staff physically handled every unit unless explicitly logged as physically inspected with recorded evidence.',
+          'An identity-verified vendor badge indicates merchant KYC verification only. UrPlug does not physically inspect, test, or certify devices; all condition grades and hardware disclosures are provided by vendors while customers inspect their device during the 24-hour post-delivery assessment window.',
         ],
       },
     ],
@@ -237,7 +237,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Cosmetic Grading Standards (Appearance Only)',
         paragraphs: [
-          'UsedRight classifies physical appearance separately from functional testing across all listings, carts, checkouts, and order history snapshots:',
+          'UrPlug classifies physical appearance separately from functional testing across all listings, carts, checkouts, and order history snapshots:',
         ],
         bullets: [
           'Excellent (Grade A): Nearly flawless appearance with very little visible cosmetic wear.',
@@ -248,7 +248,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '2. Immutable Order Condition Snapshots',
         paragraphs: [
-          'At checkout, UsedRight records an immutable snapshot of the selected variant, price, and condition disclosures on the order record so later vendor listing edits never overwrite what you bought.',
+          'At checkout, UrPlug records an immutable snapshot of the selected variant, price, and condition disclosures on the order record so later vendor listing edits never overwrite what you bought.',
         ],
       },
     ],
@@ -271,7 +271,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '2. Refund Accounting & Fee Proration',
         paragraphs: [
-          'Cancelled or unfulfilled orders do not attract retained completed-sale platform fees. Full refunds adjust applicable Customer Platform Service Fees and Vendor Platform Service Fees proportionally; partial refunds adjust platform fees pro rata.',
+          'Cancelled or unfulfilled orders do not attract retained completed-sale platform fees. Full refunds adjust applicable Service Fees and Vendor Platform Service Fees proportionally; partial refunds adjust platform fees pro rata.',
           'Refunds are only recorded as Completed once confirmed by the payment processor or settlement reconciliation workflow.',
         ],
       },
@@ -329,15 +329,15 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Vendor-Managed Logistics Model',
         paragraphs: [
-          'UsedRight does not operate its own delivery fleet at this stage. Vendors arrange delivery through their own dispatch riders or trusted external couriers and must provide the dispatcher/courier name, tracking reference, dispatch date, expected delivery window, and packaging notes.',
+          'UrPlug does not operate its own delivery fleet at this stage. Vendors arrange delivery through their own dispatch riders or trusted external couriers and must provide the dispatcher/courier name, tracking reference, dispatch date, expected delivery window, and packaging notes.',
           'In multi-vendor carts, each vendor sub-order ships independently on its own schedule.',
         ],
       },
       {
         heading: '2. Fixed Delivery Fees & In-Store Pickup',
         paragraphs: [
-          'UsedRight applies a transparent admin-configured Fixed Delivery Fee (default ₦3,000) per distinct vendor sub-order—even if multiple items are bought from the same vendor—and ₦0 when In-Store Pickup is selected.',
-          'Delivery charges are always excluded from Customer Platform Service Fee and Vendor Platform Service Fee calculations.',
+          'UrPlug applies a transparent admin-configured Fixed Delivery Fee (default ₦3,000) per distinct vendor sub-order—even if multiple items are bought from the same vendor—and ₦0 when In-Store Pickup is selected.',
+          'Delivery charges are always excluded from Service Fee and Vendor Platform Service Fee calculations.',
         ],
       },
     ],
@@ -360,8 +360,8 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '2. Payment Provider Charges vs Platform Revenue',
         paragraphs: [
-          'Third-party gateway processing charges (such as Paystack fees) are tracked separately from UsedRight’s Platform Service Fees and are never disguised as platform service revenue.',
-          'While automated split-settlement holds require formal payment-provider onboarding in production, UsedRight transparently records approved net payouts, open-dispute holds, and settlement readiness states.',
+          'Third-party gateway processing charges (such as Paystack fees) are tracked separately from UrPlug’s Platform Service Fees and are never disguised as platform service revenue.',
+          'While automated split-settlement holds require formal payment-provider onboarding in production, UrPlug transparently records approved net payouts, open-dispute holds, and settlement readiness states.',
         ],
       },
     ],
@@ -369,24 +369,24 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
   makeDoc({
     number: 12,
     slug: 'customer-platform-service-fee-policy',
-    title: 'Customer Platform Service Fee Policy',
+    title: 'Service Fee Policy',
     category: 'Fees & Payments',
-    summary: 'Plain-English explanation of the Customer Platform Service Fee (maximum 0.7% of eligible product value, delivery excluded).',
+    summary: 'Plain-English explanation of the Service fee (maximum 0.5% of eligible product value, delivery excluded).',
     relatedSlugs: ['vendor-platform-service-fee-policy', 'payments-and-settlement-policy', 'complaints-and-dispute-resolution-policy'],
     sections: [
       {
         heading: '1. Purpose & Plain-English Explanation',
         paragraphs: [
-          'The Customer Platform Service Fee is a small charge for the marketplace services provided by UsedRight to support your purchase.',
-          'These services contribute to the operation and maintenance of the marketplace, order processing, transaction records, customer support, administration and access to UsedRight’s complaint and dispute-resolution process.',
+          'The Service fee is a small charge for the marketplace services provided by UrPlug to support your purchase.',
+          'These services contribute to the operation and maintenance of the marketplace, order processing, transaction records, customer support, administration and access to UrPlug’s complaint and dispute-resolution process.',
           'The fee is calculated as a percentage of the eligible product value and may be lower than the maximum published rate.',
         ],
       },
       {
         heading: '2. Maximum Rate Cap & Transparency Rules',
         paragraphs: [
-          'The maximum Customer Platform Service Fee rate is 0.7% of eligible product subtotal (excluding delivery fees and separately disclosed third-party fees).',
-          'For example, on a ₦250,000 product with ₦3,000 fixed delivery, at the maximum 0.7% rate the Customer Platform Service Fee is ₦1,750, making total payable ₦254,750.',
+          'The maximum Service fee rate is 0.5% of eligible product subtotal (excluding delivery fees and separately disclosed third-party fees).',
+          'For example, on a ₦250,000 product with ₦3,000 delivery, at the maximum 0.5% rate the Service fee is ₦1,250, making total payable ₦254,250.',
           'This fee is NOT an insurance premium, fiduciary escrow trust charge, or guaranteed refund guarantee.',
         ],
       },
@@ -408,7 +408,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Purpose & Plain-English Explanation',
         paragraphs: [
-          'The Vendor Platform Service Fee is a charge for the marketplace services provided by UsedRight to support your selling activities.',
+          'The Vendor Platform Service Fee is a charge for the marketplace services provided by UrPlug to support your selling activities.',
           'These services contribute to marketplace access, product listing, customer reach, order management, transaction records, platform maintenance, vendor support and marketplace administration.',
           'The fee is calculated as a percentage of the eligible product value of a successful sale and may be lower than the maximum published rate.',
         ],
@@ -416,7 +416,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '2. Rate Limits, Negotiated Discounts & Snapshots',
         paragraphs: [
-          'The maximum Vendor Platform Service Fee rate is 1.0% of eligible product value (combined maximum revenue across both customer 0.7% and vendor 1.0% rates never exceeds 1.7%). Delivery fees are always excluded.',
+          'The maximum Vendor Platform Service Fee rate is 1.0% of eligible product value (combined maximum revenue across both customer 0.5% and vendor 1.0% rates never exceeds 1.5%). Delivery fees are always excluded.',
           'Admin may configure promotional or vendor-specific negotiated rates below 1.0%, and every order stores an immutable fee snapshot at creation so historical orders are never retroactively increased.',
         ],
       },
@@ -437,14 +437,14 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Confidential Delivery Verification Code',
         paragraphs: [
-          'When a vendor marks a sub-order Dispatched or Ready for Pickup, UsedRight generates a cryptographically random, single-use, expiring Delivery Verification Code distinct from your order reference, sub-order number, payment reference, and courier tracking number.',
+          'When a vendor marks a sub-order Dispatched or Ready for Pickup, UrPlug generates a cryptographically random, single-use, expiring Delivery Verification Code distinct from your order reference, sub-order number, payment reference, and courier tracking number.',
           'Keep this code confidential until the package is physically in your hands. Only share it once you confirm your parcel has arrived. Giving the code confirms physical receipt—it does NOT waive your right to inspect the device or report a defect.',
         ],
       },
       {
         heading: '2. Brute-Force & Override Safeguards',
         paragraphs: [
-          'Codes are hashed on the server, restricted to the assigned vendor shipment, invalidated immediately upon successful verification, and locked after 5 failed entry attempts. Authorised UsedRight Admins may override stalled deliveries only with a logged justification.',
+          'Codes are hashed on the server, restricted to the assigned vendor shipment, invalidated immediately upon successful verification, and locked after 5 failed entry attempts. Authorised UrPlug Admins may override stalled deliveries only with a logged justification.',
         ],
       },
       {
@@ -473,7 +473,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '2. Independent Review & Audit Trail',
         paragraphs: [
-          'Vendors cannot delete or unilaterally close customer complaints. Both parties submit photo/video/courier evidence in Transaction Chat while UsedRight Administrators maintain timestamped investigation logs and internal review notes before issuing a decision.',
+          'Vendors cannot delete or unilaterally close customer complaints. Both parties submit photo/video/courier evidence in Transaction Chat while UrPlug Administrators maintain timestamped investigation logs and internal review notes before issuing a decision.',
         ],
       },
     ],
@@ -489,7 +489,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Customer Rights',
         paragraphs: [
-          'Every buyer on UsedRight is entitled to truthful specifications, upfront defect alerts, transparent pricing with exact fee itemisation, verified delivery tracking, 24-hour physical inspection upon verified delivery, and fair complaint review.',
+          'Every buyer on UrPlug is entitled to truthful specifications, upfront defect alerts, transparent pricing with exact fee itemisation, verified delivery tracking, 24-hour physical inspection upon verified delivery, and fair complaint review.',
         ],
       },
       {
@@ -534,7 +534,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
         heading: '1. Verified Purchase Requirement',
         paragraphs: [
           'Only customers with qualifying orders may publish ratings across condition accuracy, delivery speed, communication, and packaging.',
-          'UsedRight prohibits paid reviews, self-dealing orders, harassment, or removal of genuine negative reviews simply because a vendor disagrees with honest buyer feedback.',
+          'UrPlug prohibits paid reviews, self-dealing orders, harassment, or removal of genuine negative reviews simply because a vendor disagrees with honest buyer feedback.',
         ],
       },
     ],
@@ -560,13 +560,13 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'privacy-policy',
     title: 'Privacy Policy',
     category: 'Privacy & Safety',
-    summary: 'How UsedRight collects, secures, limits, retains, and protects personal, KYC, and transaction data in alignment with Nigerian data-protection principles.',
-    relatedSlugs: ['cookie-policy', 'usedright-rights-and-responsibilities'],
+    summary: 'How UrPlug collects, secures, limits, retains, and protects personal, KYC, and transaction data in alignment with Nigerian data-protection principles.',
+    relatedSlugs: ['cookie-policy', 'urplug-rights-and-responsibilities'],
     sections: [
       {
         heading: '1. Data Collection & Minimisation',
         paragraphs: [
-          'UsedRight collects only necessary identity, contact, delivery address, and payment reconciliation metadata needed to fulfil orders, prevent fraud, verify vendor authenticity, and resolve disputes.',
+          'UrPlug collects only necessary identity, contact, delivery address, and payment reconciliation metadata needed to fulfil orders, prevent fraud, verify vendor authenticity, and resolve disputes.',
           'Vendor KYC documents (NIN/CAC) and buyer phone/address records are restricted by role-based access controls and are never publicly exposed on storefronts or unauthenticated APIs.',
         ],
       },
@@ -584,34 +584,34 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     title: 'Cookie Policy',
     category: 'Privacy & Safety',
     summary: 'Use of essential local storage and session cookies for cart state, authentication, saved addresses, and Nigerian state preferences.',
-    relatedSlugs: ['privacy-policy', 'about-usedright'],
+    relatedSlugs: ['privacy-policy', 'about-urplug'],
     sections: [
       {
         heading: '1. Essential Storage & Session Tokens',
         paragraphs: [
-          'UsedRight uses essential browser storage and HTTP session state to remember your shopping cart, Nigerian state filter, saved delivery addresses, and signed-in role without third-party invasive ad-tracking networks.',
+          'UrPlug uses essential browser storage and HTTP session state to remember your shopping cart, Nigerian state filter, saved delivery addresses, and signed-in role without third-party invasive ad-tracking networks.',
         ],
       },
     ],
   }),
   makeDoc({
     number: 22,
-    slug: 'usedright-rights-and-responsibilities',
-    title: 'UsedRight’s Rights and Responsibilities',
+    slug: 'urplug-rights-and-responsibilities',
+    title: 'UrPlug’s Rights and Responsibilities',
     category: 'Core Terms',
     summary: 'Platform governance powers, fee-administration bounds, dispute neutrality, security safeguards, and operational commitments.',
-    relatedSlugs: ['about-usedright', 'vendor-agreement', 'complaints-and-dispute-resolution-policy'],
+    relatedSlugs: ['about-urplug', 'vendor-agreement', 'complaints-and-dispute-resolution-policy'],
     sections: [
       {
         heading: '1. Platform Responsibilities',
         paragraphs: [
-          'UsedRight commits to enforcing published Platform Service Fee caps (maximum 0.7% customer / 1.0% vendor), preserving immutable historical order and fee snapshots, maintaining transparent audit logs, and reviewing disputes impartially.',
+          'UrPlug commits to enforcing published Platform Service Fee caps (maximum 0.5% customer / 1.0% vendor) and the ₦5,000 checkout delivery cap, preserving immutable historical order and fee snapshots, maintaining transparent audit logs, and reviewing disputes impartially.',
         ],
       },
       {
         heading: '2. Governance & Enforcement Rights',
         paragraphs: [
-          'UsedRight reserves the right to pause listings lacking mandatory disclosures, restrict violating accounts, override stalled deliveries with documented admin justification, and update platform policies with clear versioning and notice.',
+          'UrPlug reserves the right to pause listings lacking mandatory disclosures, restrict violating accounts, override stalled deliveries with documented admin justification, and update platform policies with clear versioning and notice.',
         ],
       },
     ],

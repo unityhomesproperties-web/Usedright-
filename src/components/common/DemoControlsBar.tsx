@@ -58,8 +58,11 @@ export const DemoControlsBar: React.FC<DemoControlsBarProps> = ({
 
   return (
     <div
-      className={`fixed right-3 z-40 ${
-        isPdp ? 'bottom-[104px] md:bottom-[80px]' : 'bottom-[104px] md:bottom-4'
+      data-testid="demo-controls-bar"
+      className={`hidden md:block fixed right-3 z-40 pointer-events-auto ${
+        isPdp
+          ? 'bottom-[90px] md:bottom-[82px]'
+          : 'bottom-[82px] md:bottom-4'
       } ${expanded ? 'max-w-md w-[calc(100%-24px)] sm:w-auto' : 'w-auto'}`}
     >
       {!expanded ? (
@@ -67,7 +70,7 @@ export const DemoControlsBar: React.FC<DemoControlsBarProps> = ({
           type="button"
           onClick={() => setExpanded(true)}
           aria-label="Demo Simulator (Demo Mode Only)"
-          className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#211B2B]/90 hover:bg-[#211B2B] backdrop-blur-md text-white text-[11px] font-medium shadow-lg border border-[#4A4356] min-h-[34px] transition-all"
+          className="ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#211B2B]/90 hover:bg-[#211B2B] backdrop-blur-md text-white text-[10px] sm:text-[11px] font-medium shadow-md border border-[#4A4356] min-h-[28px] sm:min-h-[34px] transition-all"
         >
           <ShieldCheck className="w-3.5 h-3.5 text-[#D0BCFC]" />
           <span className={isPdp ? 'inline' : 'sm:hidden'}>Demo</span>

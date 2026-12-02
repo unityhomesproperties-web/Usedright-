@@ -1,16 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addOrMergeCartItem,
   calculateBuyerServiceCharge,
   calculateSellerServiceCharge,
   calculateSellerNetPayout,
   calculateOrderFinancials,
   formatNaira,
+  getCartItemMaxQuantity,
   scanMessageForDisallowedContent,
   filterListings,
   applyCatalogToolbarFilters,
   DEFAULT_CATALOG_TOOLBAR_FILTERS,
   isDealListing,
+  updateCartItemQuantityWithStockLimit,
   validateDeviceListing,
   checkBlockingRestriction,
   generateOrderId,
@@ -18,6 +21,7 @@ import {
   generatePickupOtp,
   generateDisputeId,
 } from './marketplace';
+import { getListingStartingPrice } from './productConfig';
 import { toSimpleEnglish, sanitizeConditionText } from './simpleEnglish';
 import { createInitialMarketplaceState, DEFAULT_CATEGORIES } from '../data/marketplaceCatalog';
 import { RICH_NIGERIAN_CATALOG_ITEMS } from '../data/richNigerianCatalog';
@@ -55,24 +59,24 @@ import {
   VENDOR_REGISTRATION_DECLARATIONS,
 } from '../data/policiesCatalog';
 
-test('Fee calculations: up to 0.7% customer service fee and up to 1.0% vendor service fee', () => {
+test('Fee calculations: up to 0.5% customer Service fee and up to 1.0% vendor service fee', () => {
   const itemPrice = 420000;
-  // 0.7% of 420,000 = 2,940; 1.0% of 420,000 = 4,200
-  assert.equal(calculateBuyerServiceCharge(itemPrice), 2940);
+  // 0.5% of 420,000 = 2,100; 1.0% of 420,000 = 4,200
+  assert.equal(calculateBuyerServiceCharge(itemPrice), 2100);
   assert.equal(calculateSellerServiceCharge(itemPrice), 4200);
   assert.equal(calculateSellerNetPayout(itemPrice), 415800);
 
   const order = calculateOrderFinancials(300000, 3000);
   assert.equal(order.itemPrice, 300000);
-  assert.equal(order.serviceCharge, 2100);
+  assert.equal(order.serviceCharge, 1500);
   assert.equal(order.deliveryFee, 3000);
-  assert.equal(order.total, 305100);
+  assert.equal(order.total, 304500);
 
   const orderWithAddons = calculateOrderFinancials(420000, 3000, 6000, 1000);
   assert.equal(orderWithAddons.subtotal, 426000);
-  // 0.7% of 426,000 = 2,982 (delivery excluded from fee base)
-  assert.equal(orderWithAddons.serviceCharge, 2982);
-  assert.equal(orderWithAddons.total, 430982);
+  // 0.5% of 426,000 = 2,130 (delivery excluded from fee base)
+  assert.equal(orderWithAddons.serviceCharge, 2130);
+  assert.equal(orderWithAddons.total, 430130);
 });
 
 test('formatNaira formats currency with standard ₦ prefix and commas', () => {
@@ -289,6 +293,15 @@ test('toSimpleEnglish & sanitizeConditionText translate jargon cleanly', () => {
   const faceId = toSimpleEnglish('Face ID Failure');
   assert.equal(faceId.label, 'Face ID not working');
 
+  const faceUnlock = toSimpleEnglish('Face Unlock Not Working');
+  assert.equal(faceUnlock.label, 'Face Unlock not working');
+
+  const speakerFault = toSimpleEnglish('Speaker Not Working');
+  assert.notEqual(speakerFault.label, 'Working properly');
+
+  const workingOk = toSimpleEnglish('Working properly');
+  assert.equal(workingOk.label, 'Working properly');
+
   const sanitized = sanitizeConditionText('Factory OEM Display with Zero Board Soldering');
   assert.equal(sanitized, 'Original screen with No main board repairs');
 });
@@ -430,16 +443,19 @@ test('Catalog toolbar sorting, Naira price buckets, swatches, and Latest Deals f
   const state = createInitialMarketplaceState();
   assert.ok(RICH_NIGERIAN_CATALOG_ITEMS.length >= 10);
 
-  // Under ₦300k bucket returns items strictly below ₦300,000
+  // Under ₦300k bucket returns items strictly below ₦300,000 by starting configuration price
   const under300k = applyCatalogToolbarFilters(
     state.listings,
     { ...DEFAULT_CATALOG_TOOLBAR_FILTERS, priceBucket: 'under_300k', sortBy: 'price_asc' },
     state.platformConfig
   );
   assert.ok(under300k.length >= 4);
-  assert.ok(under300k.every((item) => item.price < 300000));
+  assert.ok(under300k.every((item) => getListingStartingPrice(item).price < 300000));
   for (let i = 1; i < under300k.length; i += 1) {
-    assert.ok(under300k[i].price >= under300k[i - 1].price);
+    assert.ok(
+      getListingStartingPrice(under300k[i]).price >=
+        getListingStartingPrice(under300k[i - 1]).price
+    );
   }
 
   // Deals first prioritizes DEAL OF THE WEEK / promo items
@@ -934,10 +950,11 @@ test('Vendor listings dynamically inherit vendor.state and filterListings filter
   assert.ok(riversListings.some((l) => l.sellerId === 'vendor-swiftphones'));
 });
 
-test('Multi-vendor checkout applies fixed ₦3,000 per distinct vendor, excludes delivery from fee %, and sets pickup to ₦0', () => {
+test('Multi-vendor checkout enforces ₦5,000 customer delivery cap, tracks platform subsidy, excludes delivery from fee %, and sets pickup to ₦0', () => {
   const state = createInitialMarketplaceState();
   const vendor1Items = state.listings.filter((l) => l.sellerId === 'vendor-1');
-  const vendor2Items = state.listings.filter((l) => l.sellerId !== 'vendor-1');
+  const otherVendors = Array.from(new Set(state.listings.filter((l) => l.sellerId !== 'vendor-1').map((l) => l.sellerId)));
+  const vendor2Items = state.listings.filter((l) => l.sellerId === otherVendors[0]);
   assert.ok(vendor1Items.length >= 2);
   assert.ok(vendor2Items.length >= 1);
 
@@ -956,10 +973,22 @@ test('Multi-vendor checkout applies fixed ₦3,000 per distinct vendor, excludes
     deliveryConfig: state.deliveryConfig,
   });
 
-  // 2 distinct vendors -> 2 * ₦3,000 = ₦6,000 fixed delivery fee even with 3 items
+  // 2 distinct vendors -> actual delivery 2 * ₦3,000 = ₦6,000, customer capped at ₦5,000, subsidy = ₦1,000
   assert.equal(deliveryQuote.vendorCount, 2);
   assert.equal(deliveryQuote.totalItemsCount, 3);
-  assert.equal(deliveryQuote.deliveryFeeTotal, DEFAULT_FIXED_DELIVERY_FEE * 2);
+  assert.equal(deliveryQuote.actualDeliveryCostTotal, 6000);
+  assert.equal(deliveryQuote.deliveryFeeTotal, 5000);
+  assert.equal(deliveryQuote.deliverySubsidyTotal, 1000);
+  assert.equal(deliveryQuote.subsidyPayer, 'platform');
+  assert.equal(deliveryQuote.deliveryCapApplied, true);
+  assert.equal(
+    deliveryQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliveryFee, 0),
+    5000
+  );
+  assert.equal(
+    deliveryQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliverySubsidy, 0),
+    1000
+  );
   assert.equal(deliveryQuote.customerFeeRate, MAX_CUSTOMER_FEE_RATE);
   assert.equal(
     deliveryQuote.customer_platform_service_fee,
@@ -972,7 +1001,37 @@ test('Multi-vendor checkout applies fixed ₦3,000 per distinct vendor, excludes
       deliveryQuote.deliveryFeeTotal
   );
 
-  // In-Store Pickup sets delivery fee to ₦0
+  // 3 distinct vendors -> actual delivery ₦9,000, customer still capped at ₦5,000, subsidy = ₦4,000
+  if (otherVendors.length >= 2) {
+    const vendor3Item = state.listings.find((l) => l.sellerId === otherVendors[1])!;
+    const threeVendorCart: any[] = [
+      ...twoSameVendorOneOther,
+      { id: 'c-4', listing: vendor3Item, quantity: 1 },
+    ];
+    const threeVendorQuote = calculateMultiVendorCheckoutQuote({
+      cartItems: threeVendorCart,
+      deliveryMethod: 'usedright_delivery',
+      listings: state.listings,
+      vendors: state.vendors,
+      feeConfig: state.feeConfig,
+      deliveryConfig: state.deliveryConfig,
+    });
+    assert.equal(threeVendorQuote.vendorCount, 3);
+    assert.equal(threeVendorQuote.actualDeliveryCostTotal, 9000);
+    assert.equal(threeVendorQuote.deliveryFeeTotal, 5000);
+    assert.equal(threeVendorQuote.deliverySubsidyTotal, 4000);
+    assert.equal(threeVendorQuote.deliveryCapApplied, true);
+    assert.equal(
+      threeVendorQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliveryFee, 0),
+      5000
+    );
+    assert.equal(
+      threeVendorQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliverySubsidy, 0),
+      4000
+    );
+  }
+
+  // In-Store Pickup sets delivery fee to ₦0 and subsidy to ₦0
   const pickupQuote = calculateMultiVendorCheckoutQuote({
     cartItems: twoSameVendorOneOther,
     deliveryMethod: 'physical_pickup',
@@ -982,6 +1041,8 @@ test('Multi-vendor checkout applies fixed ₦3,000 per distinct vendor, excludes
     deliveryConfig: state.deliveryConfig,
   });
   assert.equal(pickupQuote.deliveryFeeTotal, 0);
+  assert.equal(pickupQuote.deliverySubsidyTotal, 0);
+  assert.equal(pickupQuote.subsidyPayer, 'none');
   assert.equal(
     pickupQuote.customer_platform_service_fee,
     deliveryQuote.customer_platform_service_fee
@@ -1101,18 +1162,18 @@ test('Multi-vendor order creation splits 1 parent into N independent sub-orders,
   assert.match(reuseRes.error || '', /already been redeemed/i);
 });
 
-test('Platform fee configuration enforces 0.7% customer and 1.0% vendor caps and calculates refund reversals accurately', () => {
+test('Platform fee configuration enforces 0.5% customer and 1.0% vendor caps and calculates refund reversals accurately', () => {
   let state = createInitialMarketplaceState();
 
-  // Attempt exceeding customer cap (0.8% > 0.7%)
+  // Attempt exceeding customer cap (0.6% > 0.5%)
   const overCustomer = adminUpdatePlatformFees(state, {
-    customerFeeRate: 0.008,
+    customerFeeRate: 0.006,
     vendorFeeRate: 0.01,
     reason: 'Invalid increase test',
     adminName: 'Adaobi Nwosu',
   });
   assert.ok(overCustomer.errors.length > 0);
-  assert.ok(overCustomer.errors.some((e) => e.includes('0.7%')));
+  assert.ok(overCustomer.errors.some((e) => e.includes('0.5%')));
 
   // Attempt exceeding vendor cap (1.2% > 1.0%)
   const overVendor = adminUpdatePlatformFees(state, {
@@ -1124,38 +1185,38 @@ test('Platform fee configuration enforces 0.7% customer and 1.0% vendor caps and
   assert.ok(overVendor.errors.length > 0);
   assert.ok(overVendor.errors.some((e) => e.includes('1.0%')));
 
-  // Valid reduction to promo rate 0.5% customer / 0.8% vendor
+  // Valid reduction to promo rate 0.4% customer / 0.8% vendor
   const validUpdate = adminUpdatePlatformFees(state, {
-    customerFeeRate: 0.005,
+    customerFeeRate: 0.004,
     vendorFeeRate: 0.008,
     promotionalLabel: 'Lagos Tech Week Promo',
     reason: 'Promo week',
     adminName: 'Adaobi Nwosu',
   });
   assert.equal(validUpdate.errors.length, 0);
-  assert.equal(validUpdate.state.feeConfig?.customerFeeRate, 0.005);
+  assert.equal(validUpdate.state.feeConfig?.customerFeeRate, 0.004);
   assert.equal(validUpdate.state.feeConfig?.vendorFeeRate, 0.008);
-  assert.equal(MAX_CUSTOMER_FEE_RATE, 0.007);
+  assert.equal(MAX_CUSTOMER_FEE_RATE, 0.005);
   assert.equal(MAX_VENDOR_FEE_RATE, 0.01);
 
   const fullRefund = calculateRefundFeeAdjustment({
     originalEligibleSubtotal: 200000,
     refundProductAmount: 200000,
-    customerFeeAmount: 1400,
+    customerFeeAmount: 1000,
     vendorFeeAmount: 2000,
   });
   assert.equal(fullRefund.ratio, 1);
-  assert.equal(fullRefund.customerFeeRefund, 1400);
+  assert.equal(fullRefund.customerFeeRefund, 1000);
   assert.equal(fullRefund.vendorFeeCredit, 2000);
 
   const partialRefund = calculateRefundFeeAdjustment({
     originalEligibleSubtotal: 200000,
     refundProductAmount: 100000,
-    customerFeeAmount: 1400,
+    customerFeeAmount: 1000,
     vendorFeeAmount: 2000,
   });
   assert.equal(partialRefund.ratio, 0.5);
-  assert.equal(partialRefund.customerFeeRefund, 700);
+  assert.equal(partialRefund.customerFeeRefund, 500);
   assert.equal(partialRefund.vendorFeeCredit, 1000);
 });
 
@@ -1564,3 +1625,525 @@ test('Cart helpers enforce single-unit caps, merge duplicate configurations, and
   );
   assert.equal(updated[0].quantity, 3);
 });
+
+test('getCardMaterialDisclosures surfaces primary defect and +N more detail count', async () => {
+  const { getCardMaterialDisclosures } = await import('./deviceCondition.ts');
+  const state = createInitialMarketplaceState();
+  const base = state.listings.find((l) => l.category === 'phones')!;
+
+  const defectListing = {
+    ...base,
+    id: 'defect-multi-card',
+    promoBadge: 'DEAL OF THE WEEK' as const,
+    isWifiOnly: true,
+    functionalTestStatus: 'Fully Functional' as const,
+    disclosedFaults: ['Wi-Fi Only', 'Face ID not working', 'Battery replaced'],
+  };
+
+  const summary = getCardMaterialDisclosures(defectListing);
+  assert.ok(summary.primary, 'Material warning must be returned even with promoBadge');
+  assert.equal(summary.primary?.label, 'Wi-Fi Only · No SIM');
+  assert.ok(summary.extraCount >= 2);
+});
+
+test('Phase 3 taxonomy, subcategory validation, and vendor active stock category scoping', async () => {
+  const {
+    CATEGORY_TAXONOMY,
+    getSubcategoriesForCategory,
+    getVendorActiveStockCategories,
+    inferListingSubcategory,
+    isValidCategorySubcategoryAssignment,
+  } = await import('./taxonomyAndCompatibility.ts');
+
+  assert.equal(Object.keys(CATEGORY_TAXONOMY).length, 9);
+  assert.ok(getSubcategoriesForCategory('phones').some((s) => s.id === 'iPhone'));
+  assert.ok(getSubcategoriesForCategory('laptops').some((s) => s.id === 'MacBook'));
+
+  assert.equal(isValidCategorySubcategoryAssignment('phones', 'iPhone'), true);
+  assert.equal(isValidCategorySubcategoryAssignment('phones', 'MacBook'), false);
+  assert.equal(isValidCategorySubcategoryAssignment('accessories', 'Chargers'), true);
+  assert.equal(isValidCategorySubcategoryAssignment('accessories', 'Consoles'), false);
+
+  const state = createInitialMarketplaceState();
+  const samplePhone = state.listings.find((l) => l.category === 'phones')!;
+  assert.ok(
+    ['iPhone', 'Samsung', 'Google Pixel', 'Other Android'].includes(
+      inferListingSubcategory(samplePhone)
+    )
+  );
+
+  // Vendor storefront category scoping only returns categories with active in-stock listings for that vendor
+  const vendor1Categories = getVendorActiveStockCategories(
+    [
+      { ...samplePhone, id: 'v-test-1', sellerId: 'v-scope-1', category: 'phones', status: 'Active', stockQuantity: 2 },
+      { ...samplePhone, id: 'v-test-2', sellerId: 'v-scope-1', category: 'laptops', status: 'Paused', stockQuantity: 3 },
+      { ...samplePhone, id: 'v-test-3', sellerId: 'v-scope-1', category: 'audio', status: 'Active', stockQuantity: 0, totalStock: 0 },
+      { ...samplePhone, id: 'v-test-4', sellerId: 'v-other', category: 'gaming', status: 'Active', stockQuantity: 4 },
+    ],
+    'v-scope-1'
+  );
+  assert.equal(vendor1Categories.length, 1);
+  assert.equal(vendor1Categories[0].category, 'phones');
+});
+
+test('Starter Pack stock caps by lowest active component stock and drops to 0 if any item is inactive', async () => {
+  const { computeStarterPackAvailableStock } = await import('./taxonomyAndCompatibility.ts');
+  const state = createInitialMarketplaceState();
+  const baseDevice = { ...state.listings[0], status: 'Active' as const, stockQuantity: 5, totalStock: 5 };
+  const baseCharger = { ...state.listings[0], id: 'sp-acc-1', status: 'Active' as const, stockQuantity: 2, totalStock: 2 };
+
+  const available = computeStarterPackAvailableStock([
+    { listing: baseDevice, quantityRequired: 1 },
+    { listing: baseCharger, quantityRequired: 1 },
+  ]);
+  assert.equal(available, 2);
+
+  // Requires 2 chargers per bundle when stock is 2 -> max 1 bundle
+  assert.equal(
+    computeStarterPackAvailableStock([
+      { listing: baseDevice, quantityRequired: 1 },
+      { listing: baseCharger, quantityRequired: 2 },
+    ]),
+    1
+  );
+
+  // Inactive component sets bundle availability strictly to 0
+  assert.equal(
+    computeStarterPackAvailableStock([
+      { listing: baseDevice, quantityRequired: 1 },
+      { listing: { ...baseCharger, status: 'Paused' }, quantityRequired: 1 },
+    ]),
+    0
+  );
+});
+
+test('Compatibility matcher prioritizes same-vendor accessories, guards mismatched cases/chargers, and excludes admin-disabled links', async () => {
+  const { matchCompatibleAccessoriesPure } = await import('./taxonomyAndCompatibility.ts');
+  const state = createInitialMarketplaceState();
+  const basePhone = state.listings.find((l) => l.category === 'phones')!;
+
+  const iphone13 = {
+    ...basePhone,
+    id: 'compat-iphone-13',
+    sellerId: 'vendor-1',
+    brand: 'Apple',
+    model: 'iPhone 13 Pro',
+    title: 'Apple iPhone 13 Pro 256GB',
+    status: 'Active' as const,
+    stockQuantity: 3,
+  };
+
+  const sameVendorCharger = {
+    ...basePhone,
+    id: 'compat-acc-v1',
+    sellerId: 'vendor-1',
+    sellerName: 'Prime Mobile Store',
+    category: 'accessories' as const,
+    subcategory: 'Chargers',
+    brand: 'Apple',
+    model: '20W USB-C to Lightning',
+    title: 'Apple 20W Lightning Fast Charger',
+    price: 25000,
+    status: 'Active' as const,
+    stockQuantity: 4,
+    compatibilityProfile: { connectorType: 'Lightning', deviceModels: ['iPhone 13 Pro'] },
+  };
+
+  const crossVendorCharger = {
+    ...sameVendorCharger,
+    id: 'compat-acc-v2',
+    sellerId: 'vendor-2',
+    sellerName: 'Swift Phones Lagos',
+    price: 18000,
+  };
+
+  const mismatchedSamsungCase = {
+    ...sameVendorCharger,
+    id: 'compat-wrong-case',
+    subcategory: 'Cases',
+    brand: 'Samsung',
+    model: 'Galaxy S23 Ultra Case',
+    title: 'Galaxy S23 Ultra Clear Case',
+    compatibilityProfile: { connectorType: 'Universal', deviceModels: ['Galaxy S23 Ultra'] },
+  };
+
+  const results = matchCompatibleAccessoriesPure({
+    deviceListing: iphone13,
+    allListings: [iphone13, crossVendorCharger, sameVendorCharger, mismatchedSamsungCase],
+    vendors: state.vendors,
+    explicitLinks: [
+      {
+        id: 'link-disabled-1',
+        deviceListingId: iphone13.id,
+        accessoryListingId: crossVendorCharger.id,
+        vendorId: 'vendor-2',
+        isActive: false,
+        disabledByAdmin: true,
+      },
+    ],
+  });
+
+  assert.equal(results.some((r) => r.listing.id === mismatchedSamsungCase.id), false);
+  assert.equal(results.some((r) => r.listing.id === crossVendorCharger.id), false, 'Admin-disabled accessory link must be excluded');
+  assert.equal(results[0]?.listing.id, sameVendorCharger.id);
+  assert.equal(results[0]?.sameVendor, true);
+});
+
+test('Customised device identity validator blocks deceptive newer-model claims and requires original base model', async () => {
+  const { validateCustomisedDeviceIdentity } = await import('./taxonomyAndCompatibility.ts');
+
+  const deceptive = validateCustomisedDeviceIdentity({
+    title: 'Brand-New iPhone 17 Pro Max 256GB Desert Titanium',
+    brand: 'Apple',
+    model: 'iPhone XR',
+    isCustomised: true,
+    customisationSpec: {
+      originalManufacturer: 'Apple',
+      originalModel: 'iPhone XR',
+      requestedFinish: '17 Pro Housing',
+    },
+  });
+  assert.equal(deceptive.valid, false);
+  assert.ok(deceptive.errors.length >= 1);
+
+  const missingBase = validateCustomisedDeviceIdentity({
+    title: 'Custom Titanium Phone Build',
+    isCustomised: true,
+  });
+  assert.equal(missingBase.valid, false);
+
+  const honest = validateCustomisedDeviceIdentity({
+    title: 'Customised Apple iPhone XR (17 Pro Titanium Housing Conversion)',
+    brand: 'Apple',
+    model: 'iPhone XR',
+    isCustomised: true,
+    customisationSpec: {
+      originalManufacturer: 'Apple',
+      originalModel: 'iPhone XR',
+      requestedFinish: 'Desert Titanium',
+    },
+  });
+  assert.equal(honest.valid, true);
+});
+
+test('createOrderWarrantySnapshot supports 0/3/6/12 additional warranty months and captures immutable 30-day return policy snapshot', async () => {
+  const { createOrderWarrantySnapshot } = await import('./warranty.ts');
+  const state = createInitialMarketplaceState();
+  const baseListing = state.listings[0];
+  const baseVendor = state.vendors[0];
+
+  const snapZero = createOrderWarrantySnapshot({
+    orderId: 'ord-w-0',
+    orderNumber: 'UR-ORD-W0',
+    listing: baseListing,
+    vendor: {
+      ...baseVendor,
+      additionalWarrantyMonths: 0,
+      returnPolicy30DayAccepted: true,
+      returnPolicyConfirmedAt: '2026-11-01T10:00:00.000Z',
+    },
+    deliveredAtIso: '2026-11-10T10:00:00.000Z',
+  });
+  assert.equal(snapZero.additionalWarrantyMonths, 0);
+  assert.equal(snapZero.durationMonths, 0);
+  assert.equal(snapZero.returnWindowDays, 30);
+  assert.equal(snapZero.returnPolicy30DaySnapshot?.mandatory30DayReturn, true);
+  assert.equal(snapZero.returnPolicy30DaySnapshot?.voluntaryGoodwillVendorSharePercent, 50);
+
+  const snapSix = createOrderWarrantySnapshot({
+    orderId: 'ord-w-6',
+    orderNumber: 'UR-ORD-W6',
+    listing: baseListing,
+    vendor: {
+      ...baseVendor,
+      additionalWarrantyMonths: 6,
+      warrantyCoverage: 'Covers logic board, display panel, and battery failure.',
+      warrantyExclusions: 'Excludes physical drops and liquid damage.',
+    },
+    deliveredAtIso: '2026-11-10T10:00:00.000Z',
+  });
+  assert.equal(snapSix.additionalWarrantyMonths, 6);
+  assert.equal(snapSix.durationMonths, 6);
+  assert.equal(snapSix.status, 'Active');
+  assert.ok(snapSix.coveredTerms[0]?.includes('logic board'));
+  assert.ok(snapSix.excludedTerms[0]?.includes('liquid damage'));
+});
+
+test('isStarterPackListing and starterPacksOnly filter return starter packs and vendor combo bundles', async () => {
+  const { isStarterPackListing } = await import('./marketplace.ts');
+  const state = createInitialMarketplaceState();
+  const starterPackMatches = filterListings(
+    state.listings,
+    { starterPacksOnly: true },
+    state.platformConfig,
+    state.vendors
+  );
+  assert.ok(starterPackMatches.length >= 1);
+  assert.ok(starterPackMatches.every((item) => isStarterPackListing(item)));
+  assert.ok(
+    starterPackMatches.some((item) => item.id === 'ur-ip13-starter-pack-128'),
+    'Catalog starter pack listing must match starterPacksOnly filter'
+  );
+});
+
+test('resolveListingWarrantyDisplay accurately reflects 0/3/6/12 vendor months and listing fallback without hardcoding', async () => {
+  const { resolveListingWarrantyDisplay, buildOrderArrivalNotificationCopy } = await import('./warranty.ts');
+  const state = createInitialMarketplaceState();
+  const baseListing = state.listings.find((l) => l.id === 'dev-phone-3')!; // warrantyDays: 14
+  const baseVendor = state.vendors[0];
+
+  const zeroVendor = resolveListingWarrantyDisplay(baseListing, {
+    ...baseVendor,
+    additionalWarrantyMonths: 0,
+  });
+  assert.equal(zeroVendor.hasVendorWarranty, false);
+  assert.equal(zeroVendor.durationMonths, 0);
+  assert.match(zeroVendor.shortBadgeLabel, /0-Month/i);
+
+  const sixVendor = resolveListingWarrantyDisplay(baseListing, {
+    ...baseVendor,
+    additionalWarrantyMonths: 6,
+  });
+  assert.equal(sixVendor.hasVendorWarranty, true);
+  assert.equal(sixVendor.durationMonths, 6);
+  assert.equal(sixVendor.shortBadgeLabel, '6-Month Vendor Warranty');
+
+  const twelveVendor = resolveListingWarrantyDisplay(baseListing, {
+    ...baseVendor,
+    additionalWarrantyMonths: 12,
+  });
+  assert.equal(twelveVendor.durationMonths, 12);
+  assert.equal(twelveVendor.shortBadgeLabel, '12-Month Vendor Warranty');
+
+  const listingFallback = resolveListingWarrantyDisplay(baseListing, undefined);
+  assert.equal(listingFallback.hasVendorWarranty, true);
+  assert.equal(listingFallback.shortBadgeLabel, '14-Day Vendor Warranty');
+
+  const zeroArrival = buildOrderArrivalNotificationCopy({
+    orderNumber: 'UR-ORD-ZERO',
+    deviceTitle: baseListing.title,
+    warrantyMonths: 0,
+  });
+  assert.equal(/3-month vendor hardware warranty/i.test(zeroArrival.chatBody), false);
+  assert.match(zeroArrival.chatBody, /30-day eligible return policy/i);
+});
+
+test('calculateMultiVendorCheckoutQuote prices fallback catalog variations accurately', async () => {
+  const { IPHONE_12_VARIATIONS } = await import('../data/variationsData.ts');
+  const state = createInitialMarketplaceState();
+  const ip12 = state.listings.find((l) => l.id === 'dev-phone-10')!;
+  const chosenVar = IPHONE_12_VARIATIONS.find((v) => v.id === 'var-ip12-blk-128-a')!; // ₦265,000
+
+  const quote = calculateMultiVendorCheckoutQuote({
+    cartItems: [
+      {
+        id: 'test-ip12-128',
+        listing: ip12,
+        selectedVariation: chosenVar,
+        quantity: 1,
+      },
+    ],
+    deliveryMethod: 'usedright_delivery',
+    listings: state.listings,
+    vendors: state.vendors,
+  });
+
+  assert.equal(quote.unavailableItemIds.length, 0);
+  assert.equal(quote.subtotal, 265000);
+});
+
+test('getListingStartingPrice returns lowest in-stock variation price and advances when cheapest configuration sells out', async () => {
+  const { getListingStartingPrice } = await import('./productConfig.ts');
+  const state = createInitialMarketplaceState();
+  const basePhone = state.listings.find((l) => l.id === 'dev-phone-1')!;
+
+  const multiListing: DeviceListing = {
+    ...basePhone,
+    id: 'test-grouped-grades',
+    price: 520000,
+    variations: [
+      {
+        id: 'v-grade-c',
+        color: 'Graphite',
+        storage: '128GB',
+        grade: 'Grade C',
+        price: 450000,
+        stockQuantity: 1,
+        isAvailable: true,
+        batteryHealth: 83,
+      },
+      {
+        id: 'v-grade-b',
+        color: 'Graphite',
+        storage: '128GB',
+        grade: 'Grade B',
+        price: 495000,
+        stockQuantity: 2,
+        isAvailable: true,
+        batteryHealth: 88,
+      },
+      {
+        id: 'v-grade-a',
+        color: 'Sierra Blue',
+        storage: '256GB',
+        grade: 'Grade A',
+        price: 560000,
+        stockQuantity: 2,
+        isAvailable: true,
+        batteryHealth: 95,
+      },
+    ],
+  };
+
+  const firstSummary = getListingStartingPrice(multiListing);
+  assert.equal(firstSummary.price, 450000);
+  assert.equal(firstSummary.hasMultipleOptions, true);
+  assert.deepEqual(firstSummary.availableGrades, ['Grade A', 'Grade B', 'Grade C']);
+
+  // Simulate Grade C selling out -> starting price automatically rises to Grade B (₦495,000)
+  const afterSoldOut: DeviceListing = {
+    ...multiListing,
+    variations: multiListing.variations!.map((v) =>
+      v.id === 'v-grade-c' ? { ...v, stockQuantity: 0, isAvailable: false } : v
+    ),
+  };
+  const nextSummary = getListingStartingPrice(afterSoldOut);
+  assert.equal(nextSummary.price, 495000);
+  assert.deepEqual(nextSummary.availableGrades, ['Grade A', 'Grade B']);
+});
+
+test('Special discovery filters support non-duplicative Customised + Replaced-Body phone classifications', () => {
+  const state = createInitialMarketplaceState();
+
+  const customPhones = filterListings(
+    state.listings,
+    { specialDiscovery: 'customised_phones' },
+    state.platformConfig,
+    state.vendors
+  );
+  const bodyPhones = filterListings(
+    state.listings,
+    { specialDiscovery: 'replaced_body_phones' },
+    state.platformConfig,
+    state.vendors
+  );
+
+  assert.ok(customPhones.some((l) => l.id === 'dev-custom-ipxr-17pro'));
+  assert.ok(bodyPhones.some((l) => l.id === 'dev-custom-ipxr-17pro'));
+  assert.ok(bodyPhones.some((l) => l.id === 'ur-bodyrep-phone-ip13'));
+
+  // Zero duplicate listing IDs in any discovery result
+  for (const bucket of [customPhones, bodyPhones]) {
+    const ids = bucket.map((l) => l.id);
+    assert.equal(new Set(ids).size, ids.length);
+  }
+  // Gadgets must not bleed into Phone discovery
+  assert.ok(customPhones.every((l) => l.category === 'phones'));
+  assert.ok(bodyPhones.every((l) => l.category === 'phones'));
+});
+
+test('validateDeviceListing and validateBulkUnitMatrix enforce Replaced-Body disclosures and allow Draft batch saving', async () => {
+  const { validateBulkUnitMatrix } = await import('./vendorBulk.ts');
+  const state = createInitialMarketplaceState();
+
+  // Missing replacedComponents on Replaced-Body listing is rejected
+  const invalidBodyRep = validateDeviceListing(
+    {
+      ...state.listings[0],
+      isBodyReplaced: true,
+      replacedBodySpec: {
+        hasReplacedBody: true,
+        replacedComponents: [],
+        partOrigin: 'Original',
+        evidenceAvailable: true,
+        affectsStandardAccessoryFit: false,
+      },
+    },
+    state.platformConfig
+  );
+  assert.equal(invalidBodyRep.valid, false);
+
+  // Draft bulk matrix succeeds even before IMEI and batchReference are entered
+  const draftCheck = validateBulkUnitMatrix(
+    {
+      category: 'phones',
+      brand: 'Apple',
+      model: 'iPhone 13 Pro',
+      modelYear: 2021,
+      yearMade: 2021,
+      sourceCountry: 'United States',
+      batchReference: '',
+      overview: '',
+      warrantyDays: 90,
+      status: 'Draft',
+      isBodyReplaced: true,
+      replacedBodySpec: {
+        hasReplacedBody: true,
+        replacedComponents: ['back_cover'],
+        partOrigin: 'Original',
+        evidenceAvailable: true,
+        affectsStandardAccessoryFit: false,
+      },
+    },
+    [
+      {
+        id: 'u-draft-1',
+        storage: '128GB',
+        color: 'Graphite',
+        grade: 'Grade B',
+        batteryHealth: 87,
+        screenStatus: 'Original, verified',
+        biometricStatus: 'Working',
+        cameraStatus: 'Working',
+        simStatus: 'Unlocked (Physical + eSIM)',
+        disclosedFaults: [],
+        customFaultNote: '',
+        price: 460000,
+        stockQuantity: 1,
+        imeiOrSerial: '',
+        photos: {},
+      },
+    ],
+    state.platformConfig
+  );
+  assert.equal(draftCheck.valid, true, JSON.stringify(draftCheck.errors));
+
+  // Publishing requires IMEI & batchReference
+  const publishCheck = validateBulkUnitMatrix(
+    {
+      category: 'phones',
+      brand: 'Apple',
+      model: 'iPhone 13 Pro',
+      modelYear: 2021,
+      yearMade: 2021,
+      sourceCountry: 'United States',
+      batchReference: '',
+      overview: '',
+      warrantyDays: 90,
+      status: 'Active',
+    },
+    [
+      {
+        id: 'u-pub-1',
+        storage: '128GB',
+        color: 'Graphite',
+        grade: 'Grade B',
+        batteryHealth: 87,
+        screenStatus: 'Original, verified',
+        biometricStatus: 'Working',
+        cameraStatus: 'Working',
+        simStatus: 'Unlocked (Physical + eSIM)',
+        disclosedFaults: [],
+        customFaultNote: '',
+        price: 460000,
+        stockQuantity: 1,
+        imeiOrSerial: '',
+        photos: {},
+      },
+    ],
+    state.platformConfig
+  );
+  assert.equal(publishCheck.valid, false);
+});
+
+

@@ -39,7 +39,7 @@ export const DEFAULT_WARRANTY_POLICY_CONFIG: WarrantyPolicyConfig = {
   excludedSummary: DEFAULT_WARRANTY_EXCLUDED_TERMS,
   claimResponseSlaHours: 48,
   updatedAt: '2026-11-16T08:00:00Z',
-  updatedBy: 'UsedRight Marketplace Policy',
+  updatedBy: 'UrPlug Marketplace Policy',
 };
 
 export const APPROVED_DISPUTE_REASONS: DisputeReason[] = [
@@ -174,13 +174,33 @@ export function createOrderWarrantySnapshot(params: {
 }): OrderWarrantyRecord {
   const { orderId, orderNumber, listing, vendor, warrantyConfig, deliveredAtIso } = params;
   const cfg = warrantyConfig || DEFAULT_WARRANTY_POLICY_CONFIG;
-  const months = Math.max(1, cfg.defaultDurationMonths || 3);
+  const vendorMonths =
+    vendor?.additionalWarrantyMonths !== undefined && vendor?.additionalWarrantyMonths !== null
+      ? Math.max(0, Number(vendor.additionalWarrantyMonths))
+      : undefined;
+  const months =
+    vendorMonths !== undefined
+      ? vendorMonths
+      : Math.max(0, cfg.defaultDurationMonths ?? 3);
   const vendorNumber = vendor?.vendorNumber || 'U-0001';
   const disclosedFaults = (listing.disclosedFaults || []).slice(0, 6);
 
-  const dates = deliveredAtIso
-    ? calculateThreeMonthWarrantyDates(deliveredAtIso, months)
-    : undefined;
+  const dates =
+    deliveredAtIso && months > 0
+      ? calculateThreeMonthWarrantyDates(deliveredAtIso, months)
+      : undefined;
+
+  const coveredTerms = vendor?.warrantyCoverage?.trim()
+    ? [vendor.warrantyCoverage.trim(), ...cfg.coveredSummary.slice(0, 2)]
+    : [...cfg.coveredSummary];
+  if (months === 0) {
+    coveredTerms.unshift(
+      'No additional vendor warranty selected; mandatory 30-day UrPlug eligible return policy and statutory Nigerian consumer rights still apply.'
+    );
+  }
+  const excludedTerms = vendor?.warrantyExclusions?.trim()
+    ? [vendor.warrantyExclusions.trim(), ...cfg.excludedSummary.slice(0, 2)]
+    : [...cfg.excludedSummary];
 
   return {
     warrantyId: `UR-WRN-${orderNumber.replace(/^UR-ORD-/, '')}`,
@@ -194,14 +214,190 @@ export function createOrderWarrantySnapshot(params: {
     vendorName: vendor?.name || listing.sellerName,
     buyerId: '',
     durationMonths: months,
+    additionalWarrantyMonths: months,
     startDate: dates?.startDate,
     expiryDate: dates?.expiryDate,
-    status: dates ? 'Active' : 'Pending Delivery',
-    coveredTerms: [...cfg.coveredSummary],
-    excludedTerms: [...cfg.excludedSummary],
+    status: months === 0 ? 'Pending Delivery' : dates ? 'Active' : 'Pending Delivery',
+    coveredTerms,
+    excludedTerms,
     disclosedFaultsExcluded: disclosedFaults,
-    policyVersion: '1.0',
+    policyVersion: '2026.1',
     isImmutableSnapshot: true,
+    returnWindowDays: 30,
+    returnPolicy30DaySnapshot: {
+      mandatory30DayReturn: true,
+      returnWindowDays: 30,
+      vendorFaultDeliveryRule: 'Vendor bears return delivery cost for vendor-responsible/inaccurate-listing returns.',
+      voluntaryGoodwillVendorSharePercent: 50,
+      confirmedAt: vendor?.returnPolicyConfirmedAt ?? null,
+    },
+    warrantyClaimProcessSnapshot:
+      vendor?.warrantyClaimProcess ||
+      'Submit a warranty or return claim directly from your delivered order screen with photo/video evidence.',
+  };
+}
+
+export interface ReturnPolicy30DayDetails {
+  summary: string;
+  eligibleSituations: string[];
+  returnConditions: string[];
+  howToRequest: string;
+  reviewAndResolution: string;
+  inspectionVsReturnNote: string;
+}
+
+export const RETURN_POLICY_30_DAY_DETAILS: ReturnPolicy30DayDetails = {
+  summary:
+    'Eligible for return within 30 days of verified physical delivery or collection across all UrPlug orders.',
+  eligibleSituations: [
+    'Device arrived damaged or with an undisclosed hardware fault',
+    'Wrong model, storage capacity, colour, or condition grade delivered',
+    'Active iCloud/Google/MDM lock or missing advertised accessories',
+    'Voluntary goodwill return on eligible unmodified devices (return delivery cost split 50/50)',
+  ],
+  returnConditions: [
+    'Device must match the recorded IMEI/serial number and physical state at delivery',
+    'Include all accessories and free gifts supplied in the order',
+    'Remove all customer accounts (iCloud/Google) and screen passcodes before return handover',
+  ],
+  howToRequest:
+    'Go to My Orders, select your delivered order, tap Request Return or message inside Order Chat within 30 days of delivery, and attach clear photo or video evidence.',
+  reviewAndResolution:
+    'The vendor reviews requests within 48 hours. Vendor-fault or inaccurate-listing returns qualify for 100% vendor-paid return delivery and a full refund upon inspection.',
+  inspectionVsReturnNote:
+    'Separate from the 24-hour inspection window: the 24-hour window holds payment before vendor payout so you can check the device on arrival; the 30-day return policy governs eligible post-delivery returns.',
+};
+
+export interface ListingWarrantyDisplay {
+  hasVendorWarranty: boolean;
+  durationMonths: number | null;
+  durationDaysFallback: number | null;
+  shortBadgeLabel: string;
+  headline: string;
+  coverageSummary: string;
+  coveredItems: string[];
+  exclusions: string[];
+  claimProcess: string;
+  responsibleParty: string;
+}
+
+export function resolveListingWarrantyDisplay(
+  listing: DeviceListing,
+  vendor?: VendorStorefront | null
+): ListingWarrantyDisplay {
+  const vendorName = vendor?.name || listing.sellerName || 'Vendor';
+  const hasExplicitVendorMonths =
+    vendor?.additionalWarrantyMonths !== undefined &&
+    vendor?.additionalWarrantyMonths !== null &&
+    Number.isFinite(Number(vendor.additionalWarrantyMonths));
+
+  if (hasExplicitVendorMonths) {
+    const months = Math.max(0, Math.round(Number(vendor!.additionalWarrantyMonths)));
+    if (months === 0) {
+      return {
+        hasVendorWarranty: false,
+        durationMonths: 0,
+        durationDaysFallback: null,
+        shortBadgeLabel: '0-Month Additional Warranty',
+        headline: 'No Additional Vendor Warranty (30-Day Return & Statutory Rights Apply)',
+        coverageSummary:
+          'This vendor offers 0 months of additional warranty. Your mandatory 30-day UrPlug eligible return policy and statutory consumer protections still apply.',
+        coveredItems: [
+          'Mandatory 30-day return eligibility for undisclosed faults or mismatched items',
+          '24-hour post-delivery inspection window before vendor payout release',
+          'Statutory consumer protection under Nigerian law',
+        ],
+        exclusions: [
+          ...DEFAULT_WARRANTY_EXCLUDED_TERMS,
+          ...(listing.disclosedFaults || []).slice(0, 3),
+        ],
+        claimProcess:
+          vendor?.warrantyClaimProcess?.trim() ||
+          'Open your delivered order in My Orders and use Order Chat or Request Return within 30 days with photo/video proof.',
+        responsibleParty: vendorName,
+      };
+    }
+
+    return {
+      hasVendorWarranty: true,
+      durationMonths: months,
+      durationDaysFallback: null,
+      shortBadgeLabel: `${months}-Month Vendor Warranty`,
+      headline: `${months}-Month Vendor Hardware Warranty`,
+      coverageSummary:
+        vendor?.warrantyCoverage?.trim() ||
+        vendor?.warrantyPolicy?.trim() ||
+        listing.warrantyPolicyNotes ||
+        `Covers qualifying internal hardware defects for ${months} month${months === 1 ? '' : 's'} from verified delivery.`,
+      coveredItems: vendor?.warrantyCoverage?.trim()
+        ? [vendor.warrantyCoverage.trim(), ...DEFAULT_WARRANTY_COVERED_TERMS.slice(0, 3)]
+        : DEFAULT_WARRANTY_COVERED_TERMS,
+      exclusions: vendor?.warrantyExclusions?.trim()
+        ? [vendor.warrantyExclusions.trim(), ...DEFAULT_WARRANTY_EXCLUDED_TERMS.slice(0, 3)]
+        : DEFAULT_WARRANTY_EXCLUDED_TERMS,
+      claimProcess:
+        vendor?.warrantyClaimProcess?.trim() ||
+        'Submit a warranty claim directly from your delivered order screen in My Orders with photo or video evidence. Vendor responds within 48 hours.',
+      responsibleParty: vendorName,
+    };
+  }
+
+  // Fallback when vendor storefront record has no additionalWarrantyMonths field:
+  // inspect listing.warrantyDays accurately without inventing 6 months.
+  const listingDays =
+    typeof listing.warrantyDays === 'number' && Number.isFinite(listing.warrantyDays)
+      ? Math.max(0, Math.round(listing.warrantyDays))
+      : 0;
+
+  if (listingDays > 0) {
+    const isExactMonths = listingDays >= 30 && listingDays % 30 === 0;
+    const months = isExactMonths ? Math.round(listingDays / 30) : null;
+    const shortBadgeLabel = months
+      ? `${months}-Month Vendor Warranty`
+      : `${listingDays}-Day Vendor Warranty`;
+
+    return {
+      hasVendorWarranty: true,
+      durationMonths: months,
+      durationDaysFallback: listingDays,
+      shortBadgeLabel,
+      headline: months
+        ? `${months}-Month Vendor Hardware Warranty`
+        : `${listingDays}-Day Vendor Hardware Warranty`,
+      coverageSummary:
+        vendor?.warrantyCoverage?.trim() ||
+        vendor?.warrantyPolicy?.trim() ||
+        listing.warrantyPolicyNotes ||
+        `Covers qualifying hardware defects for ${listingDays} days from verified delivery.`,
+      coveredItems: vendor?.warrantyCoverage?.trim()
+        ? [vendor.warrantyCoverage.trim(), ...DEFAULT_WARRANTY_COVERED_TERMS.slice(0, 3)]
+        : DEFAULT_WARRANTY_COVERED_TERMS,
+      exclusions: vendor?.warrantyExclusions?.trim()
+        ? [vendor.warrantyExclusions.trim(), ...DEFAULT_WARRANTY_EXCLUDED_TERMS.slice(0, 3)]
+        : DEFAULT_WARRANTY_EXCLUDED_TERMS,
+      claimProcess:
+        vendor?.warrantyClaimProcess?.trim() ||
+        'Submit a warranty claim directly from your delivered order screen in My Orders with photo or video evidence.',
+      responsibleParty: vendorName,
+    };
+  }
+
+  return {
+    hasVendorWarranty: false,
+    durationMonths: 0,
+    durationDaysFallback: 0,
+    shortBadgeLabel: 'No Additional Vendor Warranty',
+    headline: 'No Additional Vendor Warranty (30-Day Return & Statutory Rights Apply)',
+    coverageSummary:
+      'No extra vendor warranty is specified on this listing. Your mandatory 30-day eligible return policy and statutory consumer rights still apply.',
+    coveredItems: [
+      'Mandatory 30-day return eligibility for undisclosed defects or inaccurate descriptions',
+      '24-hour post-delivery inspection window before vendor payout release',
+    ],
+    exclusions: DEFAULT_WARRANTY_EXCLUDED_TERMS,
+    claimProcess:
+      'Open your delivered order in My Orders and use Order Chat or Request Return within 30 days with photo/video evidence.',
+    responsibleParty: vendorName,
   };
 }
 
@@ -214,12 +410,19 @@ export function buildOrderArrivalNotificationCopy(params: {
   warrantyMonths?: number;
 }): { headline: string; chatBody: string; notificationSummary: string } {
   const hours = Math.max(24, params.inspectionHours || 24);
-  const months = Math.max(3, params.warrantyMonths || 3);
+  const months =
+    params.warrantyMonths !== undefined && params.warrantyMonths !== null
+      ? Math.max(0, Number(params.warrantyMonths))
+      : 3;
+  const warrantyLine =
+    months > 0
+      ? `You also benefit from your ${months}-month vendor hardware warranty starting today.`
+      : `Your mandatory 30-day eligible return policy and statutory consumer protections apply from delivery.`;
   const chatBody = [
     `Your order has arrived! 🎉`,
     `Order ${params.orderNumber} (${params.deviceTitle}) delivery is verified.`,
     `Please take some time to carefully inspect your package and ensure everything matches your expectations. If you experience any issues, we encourage you to check your order details and start by resolving them directly through the Order Chat using the "Open Dispute" option within ${hours} hours.`,
-    `You also benefit from your ${months}-month vendor hardware warranty starting today.`,
+    warrantyLine,
     `Know Exactly What You’re Buying.`,
   ].join('\n\n');
 

@@ -30,14 +30,14 @@ export const Footer: React.FC<FooterProps> = ({
             data-testid="footer-inner-support-bar"
             className="mb-8 px-4 py-3 rounded-2xl bg-[#FAF8F4] border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-3 text-xs"
           >
-            <span className="font-medium text-[#211B2B]">
-              UsedRight Buyer Protection &amp; Marketplace Rules
+            <span className="font-medium text-[#24212B]">
+              UrPlug Buyer Protection &amp; Marketplace Rules
             </span>
             <div className="flex flex-wrap items-center gap-4">
               {onOpenPolicyCentre && (
                 <button
                   type="button"
-                  onClick={() => onOpenPolicyCentre('about-usedright')}
+                  onClick={() => onOpenPolicyCentre('about-urplug')}
                   className="font-semibold text-[#5B37B7] hover:underline"
                 >
                   Policies &amp; Guidelines
@@ -60,9 +60,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF9FC] border border-[#EAE6F0] shadow-[0_1px_2px_rgba(33,27,43,0.03)] flex items-start gap-3.5">
             <TrustTileIcon variant="provenance" />
             <div>
-              <h4 className="text-xs sm:text-sm font-semibold text-[#211B2B]">Foreign-Used Provenance</h4>
+              <h4 className="text-xs sm:text-sm font-semibold text-[#211B2B]">Origin &amp; Batch Records</h4>
               <p className="text-xs text-[#716B7B] mt-1 leading-relaxed">
-                Sourced from verified US, UK &amp; Japan suppliers with checked import batches.
+                Declared origin and batch documentation shown clearly per listing when reviewed.
               </p>
             </div>
           </div>
@@ -90,9 +90,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="p-4 sm:p-5 rounded-2xl bg-[#FAF9FC] border border-[#EAE6F0] shadow-[0_1px_2px_rgba(33,27,43,0.03)] flex items-start gap-3.5">
             <TrustTileIcon variant="escrow" />
             <div>
-              <h4 className="text-xs sm:text-sm font-semibold text-[#211B2B]">24-Hour Inspection Hold</h4>
+              <h4 className="text-xs sm:text-sm font-semibold text-[#211B2B]">24-Hour Post-Delivery Inspection</h4>
               <p className="text-xs text-[#716B7B] mt-1 leading-relaxed">
-                Minimum 24-hour check window after verified delivery before payout is released.
+                Minimum 24-hour check window starting only after verified physical delivery or pickup.
               </p>
             </div>
           </div>
@@ -109,12 +109,11 @@ export const Footer: React.FC<FooterProps> = ({
               Know Exactly What You’re Buying.
             </p>
             <p className="text-xs text-[#716B7B] max-w-sm leading-relaxed mb-4">
-              UsedRight is the trusted Nigerian technology marketplace connecting verified vendors and informed buyers with transparent product history, Delivery Verification Codes, and post-delivery inspection protection.
+              UrPlug is the trusted Nigerian technology marketplace connecting verified vendors and informed buyers with transparent product history, Delivery Verification Codes, and post-delivery inspection protection.
             </p>
             <div className="flex items-center gap-2 text-xs text-[#716B7B]">
-              <span className="font-medium text-[#211B2B]">shopusedright.com</span>
-              <span>•</span>
-              <span>support@shopusedright.com</span>
+              <span className="font-medium text-[#24212B]">Support:</span>
+              <span>support@urplug.ng</span>
             </div>
           </div>
 
@@ -158,7 +157,7 @@ export const Footer: React.FC<FooterProps> = ({
             <ul className="space-y-2 text-xs text-[#716B7B]">
               <li>
                 <button type="button" onClick={onOpenHowItWorks} className="hover:text-[#A981FF] transition-colors">
-                  How UsedRight Works
+                  How UrPlug Works
                 </button>
               </li>
               <li>
@@ -171,7 +170,7 @@ export const Footer: React.FC<FooterProps> = ({
                   <li>
                     <button
                       type="button"
-                      onClick={() => onOpenPolicyCentre('about-usedright')}
+                      onClick={() => onOpenPolicyCentre('about-urplug')}
                       className="hover:text-[#A981FF] font-medium text-[#211B2B] transition-colors"
                     >
                       Public Policy Centre (22 Policies)
@@ -183,7 +182,7 @@ export const Footer: React.FC<FooterProps> = ({
                       onClick={() => onOpenPolicyCentre('customer-platform-service-fee-policy')}
                       className="hover:text-[#A981FF] transition-colors"
                     >
-                      Customer Platform Service Fee
+                      Service Fee &amp; Delivery Cap
                     </button>
                   </li>
                   <li>
@@ -251,9 +250,9 @@ export const Footer: React.FC<FooterProps> = ({
         </div>
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#716B7B]">
-          <p>© 2026 UsedRight Technology Marketplace (shopusedright.com). All rights reserved.</p>
+          <p>© 2026 UrPlug Marketplace. All rights reserved.</p>
           <p className="text-[11px] text-center sm:text-right">
-            Up to 0.7% Customer Platform Service Fee • Up to 1.0% Vendor Platform Service Fee • Minimum 24-hour post-delivery inspection
+            Up to 0.5% Service Fee • Up to 1.0% Vendor Platform Service Fee • Minimum 24-hour post-delivery assessment window
           </p>
         </div>
       </div>

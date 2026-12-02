@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { PolicyDocument } from '../../types/marketplace';
 import { LEGAL_REVIEW_NOTICE } from '../../data/policiesCatalog';
+import {
+  fetchLegalDocumentsPublicApi,
+  type LegalDocumentWithVersionsDto,
+} from '../../utils/apiClient';
+import { LegalMarkdownViewer } from '../legal/LegalMarkdownViewer';
 
 interface PolicyCentreModalProps {
   isOpen: boolean;
@@ -38,14 +43,35 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<PolicyDocument['category'] | 'All'>('All');
+  const [liveLegalDocs, setLiveLegalDocs] = useState<LegalDocumentWithVersionsDto[]>([]);
+  const [selectedLegalId, setSelectedLegalId] = useState<string | null>(null);
+const normalizePolicySlug = (slug?: string): string | undefined => {
+  if (slug === 'about-usedright') return 'about-urplug';
+  if (slug === 'usedright-rights-and-responsibilities') return 'urplug-rights-and-responsibilities';
+  return slug;
+};
+
   const [selectedSlug, setSelectedSlug] = useState<string>(
-    initialSlug || policies[0]?.slug || 'about-usedright'
+    normalizePolicySlug(initialSlug) || policies[0]?.slug || 'about-urplug'
   );
   const [mobileShowDoc, setMobileShowDoc] = useState(Boolean(initialSlug));
 
   useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void fetchLegalDocumentsPublicApi().then((res) => {
+      if (!cancelled && res.ok && res.data?.documents) {
+        setLiveLegalDocs(res.data.documents);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
     if (isOpen && initialSlug) {
-      setSelectedSlug(initialSlug);
+      setSelectedSlug(normalizePolicySlug(initialSlug) || initialSlug);
       setMobileShowDoc(true);
     } else if (isOpen && !initialSlug && policies.length > 0 && !policies.some((p) => p.slug === selectedSlug)) {
       setSelectedSlug(policies[0].slug);
@@ -77,8 +103,9 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
   }, [policies, searchQuery, selectedCategory]);
 
   const activeDoc = useMemo(() => {
+    const normalizedSlug = normalizePolicySlug(selectedSlug) || selectedSlug;
     return (
-      policies.find((p) => p.slug === selectedSlug) ||
+      policies.find((p) => p.slug === normalizedSlug || p.slug === selectedSlug) ||
       visiblePolicies[0] ||
       policies[0]
     );
@@ -96,7 +123,7 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="UsedRight Public Policy Centre"
+      aria-label="UrPlug Public Policy Centre"
       className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
     >
       <div className="bg-white rounded-2xl w-full max-w-6xl h-[92vh] border border-[#EAE6F0] shadow-2xl flex flex-col overflow-hidden">
@@ -107,8 +134,8 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
               <BookOpen className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-semibold text-[#211B2B] truncate">
-                UsedRight Public Policy Centre ({policies.filter((p) => p.status !== 'Archived').length} Policies)
+              <h2 className="text-sm sm:text-base font-semibold text-[#24212B] truncate">
+                UrPlug Public Policy Centre ({policies.filter((p) => p.status !== 'Archived').length} Policies)
               </h2>
               <p className="text-[11px] sm:text-xs text-[#716B7B] truncate">
                 Know Exactly What You’re Buying · Transparent terms, fees, verification, delivery & buyer protection
@@ -144,8 +171,8 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search policies (e.g. Delivery Verification Code, 0.7%, Vendor Fee, Foreign-Used, Refund, Privacy)..."
-              aria-label="Search UsedRight policies"
+              placeholder="Search policies (e.g. Delivery Verification Code, 0.5%, Vendor Fee, Foreign-Used, Refund, Privacy)..."
+              aria-label="Search UrPlug policies"
               className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-xs sm:text-sm text-[#211B2B] placeholder-[#716B7B] focus:outline-none focus:border-[#A981FF] focus:bg-white"
             />
             {searchQuery && (
@@ -189,18 +216,61 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
               mobileShowDoc ? 'hidden md:block' : 'block'
             }`}
           >
+            {liveLegalDocs.length > 0 && (
+              <div className="pb-2 mb-2 border-b border-[#EAE6F0] space-y-1.5">
+                <div className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#7E4EF2]">
+                  Live Legal Agreements &amp; Notices
+                </div>
+                {liveLegalDocs.map((ld) => {
+                  const isSelected = selectedLegalId === ld.id;
+                  return (
+                    <button
+                      key={ld.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedLegalId(ld.id);
+                        setMobileShowDoc(true);
+                      }}
+                      className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? 'bg-white border-2 border-[#A981FF] shadow-xs'
+                          : 'bg-white/90 border-[#EAE6F0] hover:border-[#B796FE]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#211B2B] truncate">
+                          {ld.title}
+                        </div>
+                        <div className="text-[10px] text-[#716B7B]">
+                          {ld.publishedVersion
+                            ? `v${ld.publishedVersion.versionNumber} · Effective ${ld.publishedVersion.effectiveDateLabel}`
+                            : 'Draft pending counsel publication'}
+                        </div>
+                      </div>
+                      <ChevronRight
+                        className={`w-4 h-4 shrink-0 ${
+                          isSelected ? 'text-[#A981FF]' : 'text-[#716B7B]'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {visiblePolicies.length === 0 ? (
               <div className="p-6 text-center text-xs text-[#716B7B]">
                 No policies match "{searchQuery}". Clear your search to view all 22 policy documents.
               </div>
             ) : (
               visiblePolicies.map((doc) => {
-                const isSelected = activeDoc?.slug === doc.slug;
+                const isSelected = !selectedLegalId && activeDoc?.slug === doc.slug;
                 return (
                   <button
                     key={doc.id}
                     type="button"
                     onClick={() => {
+                      setSelectedLegalId(null);
                       setSelectedSlug(doc.slug);
                       setMobileShowDoc(true);
                     }}
@@ -241,7 +311,61 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
               mobileShowDoc ? 'block' : 'hidden md:block'
             }`}
           >
-            {activeDoc && (
+            {selectedLegalId ? (
+              (() => {
+                const legalEntry = liveLegalDocs.find((ld) => ld.id === selectedLegalId);
+                const ver =
+                  legalEntry?.publishedVersion ||
+                  legalEntry?.activeVersion ||
+                  legalEntry?.latestDraftVersion ||
+                  legalEntry?.latestDraftPreview ||
+                  null;
+                if (!legalEntry) return null;
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setMobileShowDoc(false)}
+                      className="md:hidden inline-flex items-center gap-1.5 text-xs font-medium text-[#A981FF] pb-1"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      All Documents
+                    </button>
+                    <div className="space-y-2 pb-4 border-b border-[#EAE6F0]">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="px-2.5 py-1 rounded-full bg-[#F5F0FF] border border-[#D0BCFC] font-semibold text-[#30102F]">
+                          Live Legal Document
+                        </span>
+                        {ver && (
+                          <>
+                            <span className="px-2.5 py-1 rounded-full bg-[#FAF9FC] border border-[#EAE6F0] text-[#211B2B] font-medium">
+                              v{ver.versionNumber}
+                            </span>
+                            <span className="px-2.5 py-1 rounded-full bg-[#FAF9FC] border border-[#EAE6F0] text-[#716B7B]">
+                              Effective {ver.effectiveDateLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="text-lg sm:text-xl font-semibold text-[#211B2B]">
+                        {legalEntry.title}
+                      </h3>
+                      {ver?.changeSummary && (
+                        <p className="text-xs text-[#4A4356]">{ver.changeSummary}</p>
+                      )}
+                    </div>
+                    {ver ? (
+                      <LegalMarkdownViewer markdown={ver.markdownContent} />
+                    ) : (
+                      <p className="text-xs text-[#716B7B]">
+                        No published version available yet.
+                      </p>
+                    )}
+                  </>
+                );
+              })()
+            ) : (
+              activeDoc && (
               <>
                 <button
                   type="button"
@@ -355,6 +479,7 @@ export const PolicyCentreModal: React.FC<PolicyCentreModalProps> = ({
                   </div>
                 )}
               </>
+              )
             )}
           </main>
         </div>

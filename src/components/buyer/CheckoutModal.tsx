@@ -2,25 +2,32 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   ArrowLeft,
-  ShieldCheck,
   Lock,
-  CheckCircle2,
-  Truck,
-  MapPin,
   AlertOctagon,
   MessageSquare,
   Smartphone,
   ShoppingBag,
   Info,
-  Store,
   RefreshCw,
-  CreditCard,
   Clock,
   ChevronRight,
   Gift,
   EyeOff,
   ExternalLink,
+  CheckCircle2,
 } from 'lucide-react';
+import {
+  DeliverToMe3DIcon,
+  DeliveryTruck3DIcon,
+  GiftBox3DIcon,
+  InStorePickup3DIcon,
+  PaymentCard3DIcon,
+  PromoTag3DIcon,
+  ProtectedBag3DIcon,
+  ProtectionShield3DIcon,
+  VendorStore3DIcon,
+} from '../common/UrPlug3DIcons';
+import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
 import {
   AccessoryItem,
   CartItem,
@@ -53,8 +60,15 @@ import {
 import { createMultiVendorOrdersFromCheckout } from '../../utils/transactionEngine';
 import { createInitialMarketplaceState } from '../../data/marketplaceCatalog';
 import { toSimpleEnglish } from '../../utils/simpleEnglish';
+import { filterActualDisclosedIssues } from '../../utils/deviceCondition';
 import { NIGERIAN_COMMERCIAL_HUBS } from '../../utils/nigerianStates';
-import { initializeCheckoutPayment, verifyCheckoutPayment } from '../../utils/apiClient';
+import {
+  CampaignCheckoutEvaluation,
+  cancelPaymentSessionApi,
+  fetchCampaignCheckoutQuoteApi,
+  initializeCheckoutPayment,
+  verifyCheckoutPayment,
+} from '../../utils/apiClient';
 import { SmartImage } from '../common/SmartImage';
 
 export interface CheckoutDraftState {
@@ -71,6 +85,7 @@ interface CheckoutModalProps {
   onClose: () => void;
   onBackToShopping?: () => void;
   viewerRole?: DemoRole;
+  isDemoMode?: boolean;
   draft?: CheckoutDraftState;
   onDraftChange?: (next: CheckoutDraftState) => void;
   onQuickOtpComplete?: (details: { name: string; phone: string }) => void;
@@ -108,6 +123,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   onBackToShopping,
   viewerRole = 'buyer',
+  isDemoMode = false,
   draft,
   onDraftChange,
   onQuickOtpComplete,
@@ -223,6 +239,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [pendingRef, setPendingRef] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
+  // Promo Code & Non-Withdrawable Promotional Credits State
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [applyPromoCredits, setApplyPromoCredits] = useState(false);
+  const [campaignEval, setCampaignEval] = useState<CampaignCheckoutEvaluation | null>(null);
+  const [promoQuoteLoading, setPromoQuoteLoading] = useState(false);
+
   const [completedResult, setCompletedResult] = useState<{
     parentOrder: ParentOrderRecord;
     childOrders: Order[];
@@ -259,18 +282,45 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     [effectiveCartItems, deliveryMethod, listings, vendors, feeConfig, deliveryConfig]
   );
 
+  useEffect(() => {
+    if (!isOpen || effectiveCartItems.length === 0) return;
+    let cancelled = false;
+    setPromoQuoteLoading(true);
+    void fetchCampaignCheckoutQuoteApi({
+      cartItems: effectiveCartItems,
+      deliveryMethod,
+      promoCode: appliedPromoCode,
+      applyPromoCredits,
+    })
+      .then((res) => {
+        if (!cancelled && res.ok && res.data?.evaluation) {
+          setCampaignEval(res.data.evaluation);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPromoQuoteLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, effectiveCartItems, deliveryMethod, appliedPromoCode, applyPromoCredits]);
+
   if (!isOpen) return null;
   if (!completedResult && effectiveCartItems.length === 0) return null;
 
   const isGuestSession = viewerRole === 'visitor' && !otpVerified;
+  const finalPayableNaira = campaignEval ? campaignEval.finalPayableNaira : quote.totalAmount;
   const feePctText = `${(quote.customerFeeRate * 100).toFixed(1).replace(/\.0$/, '')}%`;
 
-  const disclosedIssues = Array.from(
-    new Set(
-      effectiveCartItems.flatMap((it) => [
-        ...(it.listing.disclosedFaults || []),
-        ...(it.selectedVariation?.disclosedFaults || []),
-      ])
+  const disclosedIssues = filterActualDisclosedIssues(
+    Array.from(
+      new Set(
+        effectiveCartItems.flatMap((it) =>
+          it.selectedVariation
+            ? it.selectedVariation.disclosedFaults || []
+            : it.listing.disclosedFaults || []
+        )
+      )
     )
   );
 
@@ -488,12 +538,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         isGift: isGiftOrder,
         giftDetails: giftPayload,
         deliveryAddress: addressPayload,
+        promoCode: appliedPromoCode,
+        applyPromoCredits,
         idempotencyKey,
         demoOutcome,
+        forceDemoMode: isDemoMode,
         acceptedPriceChanges: true,
       });
 
       if (initRes.backendUnavailable) {
+        if (!isDemoMode) {
+          setPaymentError(
+            'Live checkout verification server is currently unavailable. No order was created and no charge was made.'
+          );
+          return;
+        }
         if (demoOutcome === 'failed') {
           setPaymentError(
             'Simulated Paystack payment declined. Your cart is preserved — switch outcome or retry safely.'
@@ -606,6 +665,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleCloseReset = () => {
+    if (pendingRef && !pendingRef.startsWith('LOCAL-PEND-')) {
+      void cancelPaymentSessionApi(pendingRef);
+    }
     setCompletedResult(null);
     setShowOtpPopup(false);
     setOtpVerified(false);
@@ -618,29 +680,32 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Protected UsedRight checkout"
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      aria-label="Protected UrPlug checkout"
+      data-testid="fullscreen-checkout-view"
+      className="fixed inset-0 z-50 bg-[#FAF8F4] overflow-y-auto overscroll-contain"
     >
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto border border-[#EAE6F0] shadow-2xl p-4 sm:p-6 space-y-5 relative">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-[#EAE6F0] pb-3">
-          <div className="flex items-center gap-2.5">
+      {/* Sticky Full-Screen Header */}
+      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#EAE6F0]">
+        <div className="max-w-3xl mx-auto px-3 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             {!completedResult && (
               <button
                 type="button"
-                onClick={onBackToShopping || handleCloseReset}
-                aria-label="Back to shopping"
-                className="w-8 h-8 rounded-full border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] flex items-center justify-center text-[#211B2B] shrink-0"
+                onClick={handleCloseReset}
+                aria-label="Go back"
+                data-testid="checkout-back-button"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] text-xs font-semibold text-[#24212B] shrink-0 transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
               </button>
             )}
-            <div>
-              <h2 className="text-base font-semibold text-[#211B2B]">
-                {completedResult ? 'Order Confirmed & Payment Verified' : 'UsedRight Checkout (Demo Mode)'}
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-semibold text-[#24212B] truncate">
+                {completedResult ? 'Order Confirmed & Payment Verified' : 'UrPlug Checkout'}
               </h2>
-              <p className="text-xs text-[#716B7B]">
-                Demo Mode payment simulation · Authoritative server quote &amp; Delivery Verification Code protection
+              <p className="text-xs text-[#716B7B] truncate">
+                Server-verified order summary · Delivery PIN &amp; {inspectionHours}-hour inspection protection
               </p>
             </div>
           </div>
@@ -648,11 +713,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             type="button"
             onClick={handleCloseReset}
             aria-label="Close checkout"
-            className="p-2 rounded-lg text-[#716B7B] hover:bg-[#FAF9FC]"
+            className="p-2 rounded-xl border border-[#EAE6F0] bg-white text-[#716B7B] hover:border-[#A981FF] hover:text-[#24212B] shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+      </header>
+
+      <div className="max-w-3xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-20">
+        <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm p-4 sm:p-6 space-y-5 relative">
 
         {completedResult ? (
           <div className="space-y-4 py-1">
@@ -725,17 +794,21 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <span className="tabular-nums">{formatNaira(completedResult.parentOrder.subtotalAmount)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#716B7B]">Customer Platform Service Fee</span>
+                <span className="text-[#716B7B]">Service fee</span>
                 <span className="tabular-nums">
                   {formatNaira(completedResult.parentOrder.customer_platform_service_fee)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#716B7B]">Fixed Delivery Total</span>
+                <span className="text-[#716B7B]">
+                  {(completedResult.parentOrder.deliverySubsidyTotal ?? 0) > 0
+                    ? 'Fixed Delivery Total (₦5,000 Cap Applied)'
+                    : 'Fixed Delivery Total'}
+                </span>
                 <span className="tabular-nums">{formatNaira(completedResult.parentOrder.deliveryFeeTotal)}</span>
               </div>
               <div className="flex justify-between text-sm font-semibold text-[#211B2B] pt-1.5 border-t border-[#EAE6F0]">
-                <span>Total Paid (Demo Verified)</span>
+                <span>Total Paid</span>
                 <span data-testid="confirmation-total-paid" className="tabular-nums">
                   {formatNaira(completedResult.parentOrder.totalPaid)}
                 </span>
@@ -774,7 +847,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    Preview Gift Recipient Portal (Demo)
+                    {isDemoMode ? 'Preview Gift Recipient Portal (Demo)' : 'View Gift Recipient Portal'}
                   </button>
                 )}
               </div>
@@ -855,7 +928,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </p>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
+                        id="checkout-otp-phone"
                         type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
                         required
                         aria-label="Mobile number for OTP"
                         value={phone}
@@ -864,12 +940,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           updateField({ phone: e.target.value });
                         }}
                         placeholder="0803 123 4567"
-                        className="flex-1 px-3 py-2 rounded-xl border border-[#D0BCFC] bg-white text-[#211B2B]"
+                        className="flex-1 px-3 py-2.5 rounded-xl border border-[#D0BCFC] bg-white text-[#211B2B] text-base sm:text-xs"
                       />
                       <button
                         type="button"
                         onClick={handleRequestOtp}
-                        className="px-3.5 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold whitespace-nowrap min-h-[38px]"
+                        className="px-3.5 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold whitespace-nowrap min-h-[42px]"
                       >
                         Send Verification Code
                       </button>
@@ -894,8 +970,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#EAE6F0]">
-                    <div className="flex items-center gap-1.5 font-semibold text-[#211B2B]">
-                      <Store className="w-3.5 h-3.5 text-[#A981FF]" />
+                    <div className="flex items-center gap-2 font-semibold text-[#211B2B]">
+                      <VendorStore3DIcon className="w-6 h-6 shrink-0" />
                       <span>{group.vendorName}</span>
                     </div>
                     <span className="text-[11px] text-[#716B7B]">
@@ -909,17 +985,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <div key={item.cartItemId} className="flex gap-3 items-center">
                       <SmartImage
                         src={item.selectedVariation?.images?.[0] || item.listing.images[0]}
-                        alt={item.listing.title}
+                        alt={item.starterPackTitle || item.listing.title}
                         category={item.listing.category}
                         className="w-12 h-12 rounded-lg object-cover border border-[#EAE6F0] shrink-0"
                       />
                       <div className="flex-1 min-w-0 text-xs">
-                        <div className="font-medium text-[#211B2B] truncate">{item.listing.title}</div>
+                        <div className="font-medium text-[#211B2B] truncate">
+                          {item.starterPackTitle || item.listing.title}
+                        </div>
                         <div className="text-[11px] text-[#716B7B] truncate">
-                          {item.selectedVariation
-                            ? `${item.selectedVariation.color} · ${item.selectedVariation.storage || item.selectedVariation.ram || ''} · ${item.selectedVariation.grade}`
-                            : `${item.listing.color} · ${item.listing.cosmeticGrade}`}{' '}
-                          · Qty {item.quantity}
+                          {item.starterPackId
+                            ? `Starter Pack (${item.starterPackItems?.length || 1} items) · Qty ${item.quantity}`
+                            : `${
+                                item.selectedVariation
+                                  ? `${item.selectedVariation.color} · ${item.selectedVariation.storage || item.selectedVariation.ram || ''} · ${formatCustomerConditionLabel(item.selectedVariation.grade)}`
+                                  : `${item.listing.color} · ${formatCustomerConditionLabel(item.listing.cosmeticGrade)}`
+                              } · Qty ${item.quantity}`}
                         </div>
                       </div>
                       <div className="text-xs font-semibold text-[#211B2B] tabular-nums shrink-0">
@@ -950,13 +1031,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <button
                   type="button"
                   onClick={() => updateField({ deliveryMethod: 'usedright_delivery' })}
-                  className={`p-3 rounded-xl border text-left transition-all ${
+                  className={`p-3.5 rounded-2xl border text-left transition-all flex flex-col gap-1.5 ${
                     deliveryMethod === 'usedright_delivery'
                       ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
-                      : 'border-[#EAE6F0] bg-[#FAF9FC]'
+                      : 'border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#D0BCFC]'
                   }`}
                 >
-                  <Truck className="w-4 h-4 text-[#A981FF] mb-1" />
+                  <DeliveryTruck3DIcon className="w-8 h-8 shrink-0" />
                   <div className="font-semibold text-[#211B2B]">Vendor-Managed Delivery</div>
                   <div className="text-[11px] text-[#716B7B]">
                     {formatNaira(quote.fixedDeliveryFeePerVendor)} per vendor · Code protected
@@ -965,13 +1046,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <button
                   type="button"
                   onClick={() => updateField({ deliveryMethod: 'physical_pickup' })}
-                  className={`p-3 rounded-xl border text-left transition-all ${
+                  className={`p-3.5 rounded-2xl border text-left transition-all flex flex-col gap-1.5 ${
                     deliveryMethod === 'physical_pickup'
                       ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
-                      : 'border-[#EAE6F0] bg-[#FAF9FC]'
+                      : 'border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#D0BCFC]'
                   }`}
                 >
-                  <MapPin className="w-4 h-4 text-[#A981FF] mb-1" />
+                  <InStorePickup3DIcon className="w-8 h-8 shrink-0" />
                   <div className="font-semibold text-[#211B2B]">In-Store Pickup</div>
                   <div className="text-[11px] text-[#716B7B]">₦0 fee · Collect with Pickup Code</div>
                 </button>
@@ -994,13 +1075,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       updateField({ fullName: buyerInfo.name, phone: buyerInfo.phone });
                     }
                   }}
-                  className={`p-3 rounded-xl border text-left transition-all ${
+                  className={`p-3.5 rounded-2xl border text-left transition-all flex flex-col gap-1.5 ${
                     !isGiftOrder
                       ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
-                      : 'border-[#EAE6F0] bg-[#FAF9FC]'
+                      : 'border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#D0BCFC]'
                   }`}
                 >
-                  <CheckCircle2 className="w-4 h-4 text-[#A981FF] mb-1" />
+                  <DeliverToMe3DIcon className="w-8 h-8 shrink-0" />
                   <div className="font-semibold text-[#211B2B]">Deliver to Me</div>
                   <div className="text-[11px] text-[#716B7B]">
                     PIN &amp; order updates come straight to you
@@ -1020,13 +1101,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     });
                     setLandmark('');
                   }}
-                  className={`p-3 rounded-xl border text-left transition-all ${
+                  className={`p-3.5 rounded-2xl border text-left transition-all flex flex-col gap-1.5 ${
                     isGiftOrder
                       ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
-                      : 'border-[#EAE6F0] bg-[#FAF9FC]'
+                      : 'border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#D0BCFC]'
                   }`}
                 >
-                  <Gift className="w-4 h-4 text-[#A981FF] mb-1" />
+                  <GiftBox3DIcon className="w-8 h-8 shrink-0" />
                   <div className="font-semibold text-[#211B2B]">Send as a Gift</div>
                   <div className="text-[11px] text-[#716B7B]">
                     Hide price on package · Route PIN to recipient
@@ -1078,24 +1159,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">
+                  <label htmlFor="checkout-full-name" className="block font-medium text-[#211B2B] mb-1">
                     {isGiftOrder ? 'Gift Recipient Full Name *' : 'Recipient Full Name'}
                   </label>
                   <input
+                    id="checkout-full-name"
                     type="text"
+                    autoComplete="name"
                     required
                     value={fullName}
                     onChange={(e) => updateField({ fullName: e.target.value })}
                     placeholder={isGiftOrder ? 'e.g. Tomiwa Adeyemi' : ''}
-                    className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0]"
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] text-base sm:text-xs scroll-mb-24"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">
+                  <label htmlFor="checkout-phone" className="block font-medium text-[#211B2B] mb-1">
                     {isGiftOrder ? 'Recipient Nigerian Phone *' : 'Nigerian Mobile Number'}
                   </label>
                   <input
+                    id="checkout-phone"
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     required
                     value={phone}
                     onChange={(e) => {
@@ -1103,7 +1189,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       updateField({ phone: e.target.value });
                     }}
                     placeholder="0803 123 4567"
-                    className={`w-full px-3 py-2 rounded-xl border ${
+                    className={`w-full px-3 py-2.5 rounded-xl border text-base sm:text-xs scroll-mb-24 ${
                       phoneError ? 'border-[#D9534F]' : 'border-[#EAE6F0]'
                     }`}
                   />
@@ -1117,32 +1203,43 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 {deliveryMethod === 'usedright_delivery' && (
                   <>
                     <div className="sm:col-span-2">
-                      <label className="block font-medium text-[#211B2B] mb-1">Street Address</label>
+                      <label htmlFor="checkout-street" className="block font-medium text-[#211B2B] mb-1">
+                        Street Address
+                      </label>
                       <input
+                        id="checkout-street"
                         type="text"
+                        autoComplete="street-address"
                         required
                         value={street}
                         onChange={(e) => updateField({ street: e.target.value })}
                         placeholder="House number, street name, estate"
-                        className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0]"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] text-base sm:text-xs scroll-mb-24"
                       />
                     </div>
                     <div>
-                      <label className="block font-medium text-[#211B2B] mb-1">City / Area</label>
+                      <label htmlFor="checkout-city" className="block font-medium text-[#211B2B] mb-1">
+                        City / Area
+                      </label>
                       <input
+                        id="checkout-city"
                         type="text"
+                        autoComplete="address-level2"
                         required
                         value={city}
                         onChange={(e) => updateField({ city: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0]"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] text-base sm:text-xs scroll-mb-24"
                       />
                     </div>
                     <div>
-                      <label className="block font-medium text-[#211B2B] mb-1">State</label>
+                      <label htmlFor="checkout-state" className="block font-medium text-[#211B2B] mb-1">
+                        State
+                      </label>
                       <select
+                        id="checkout-state"
                         value={stateName}
                         onChange={(e) => updateField({ stateName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs scroll-mb-24"
                       >
                         {NIGERIAN_COMMERCIAL_HUBS.map((hub) => (
                           <option key={hub.value} value={hub.value}>
@@ -1152,15 +1249,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </select>
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block font-medium text-[#211B2B] mb-1">
+                      <label htmlFor="checkout-landmark" className="block font-medium text-[#211B2B] mb-1">
                         Nearest Landmark (Optional)
                       </label>
                       <input
+                        id="checkout-landmark"
                         type="text"
                         value={landmark}
                         onChange={(e) => setLandmark(e.target.value)}
                         placeholder="e.g. Opposite Admiralty Plaza"
-                        className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0]"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] text-base sm:text-xs scroll-mb-24"
                       />
                     </div>
                   </>
@@ -1172,9 +1270,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   data-testid="pickup-desk-instructions"
                   className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] space-y-2 text-[#30102F]"
                 >
-                  <div className="font-semibold flex items-center gap-1.5">
-                    <MapPin className="w-4 h-4 text-[#A981FF]" />
-                    Vendor Pickup Locations &amp; Collection Instructions
+                  <div className="font-semibold flex items-center gap-2">
+                    <InStorePickup3DIcon className="w-6 h-6 shrink-0" />
+                    <span>Vendor Pickup Locations &amp; Collection Instructions</span>
                   </div>
                   {quote.vendorGroups.map((group) => (
                     <div key={group.vendorId} className="p-2.5 rounded-lg bg-white border border-[#EAE6F0] space-y-0.5">
@@ -1209,16 +1307,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">
+                    <label htmlFor="checkout-gift-instructions" className="block font-medium text-[#211B2B] mb-1">
                       Delivery Instructions for Courier *
                     </label>
                     <input
+                      id="checkout-gift-instructions"
                       type="text"
                       required={isGiftOrder}
                       value={giftDeliveryInstructions}
                       onChange={(e) => setGiftDeliveryInstructions(e.target.value)}
                       placeholder="e.g. Call recipient at reception; confirm PIN in person"
-                      className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     />
                   </div>
 
@@ -1255,13 +1354,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-medium text-[#211B2B] mb-1">
+                      <label htmlFor="checkout-gift-occasion" className="block font-medium text-[#211B2B] mb-1">
                         Occasion (Optional)
                       </label>
                       <select
+                        id="checkout-gift-occasion"
                         value={giftOccasion}
                         onChange={(e) => setGiftOccasion(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                       >
                         <option value="Birthday">Birthday</option>
                         <option value="Graduation">Graduation</option>
@@ -1276,22 +1376,23 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                   {giftSenderVisibility === 'show_name' && (
                     <div>
-                      <label className="block font-medium text-[#211B2B] mb-1">
+                      <label htmlFor="checkout-gift-sender-name" className="block font-medium text-[#211B2B] mb-1">
                         Sender Display Name Shown to Recipient
                       </label>
                       <input
+                        id="checkout-gift-sender-name"
                         type="text"
                         value={giftSenderDisplayName}
                         onChange={(e) => setGiftSenderDisplayName(e.target.value)}
                         placeholder={buyerInfo.name}
-                        className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                       />
                     </div>
                   )}
 
                   <div>
                     <div className="flex justify-between mb-1">
-                      <label className="font-medium text-[#211B2B]">
+                      <label htmlFor="checkout-gift-message" className="font-medium text-[#211B2B]">
                         Gift Message (Optional)
                       </label>
                       <span className="text-[11px] text-[#716B7B] tabular-nums">
@@ -1299,12 +1400,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </span>
                     </div>
                     <textarea
+                      id="checkout-gift-message"
                       rows={2}
                       maxLength={MAX_GIFT_MESSAGE_LENGTH}
                       value={giftMessage}
                       onChange={(e) => setGiftMessage(e.target.value.slice(0, MAX_GIFT_MESSAGE_LENGTH))}
                       placeholder="Write a personal note for the recipient..."
-                      className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     />
                   </div>
 
@@ -1313,7 +1415,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       <strong>Privacy &amp; Packaging Notice:</strong> Vendors are instructed never to put item prices, service fees, or payment receipts inside gift packages.
                     </div>
                     <div>
-                      <strong>Special Gift Wrap Not Guaranteed:</strong> Standard protective UsedRight/courier packaging is used; decorative wrapping is not guaranteed. Refunds &amp; escrow authority remain with the purchaser.
+                      <strong>Special Gift Wrap Not Guaranteed:</strong> Standard protective UrPlug/courier packaging is used; decorative wrapping is not guaranteed. Refunds &amp; dispute authority remain with the purchaser.
                     </div>
                   </div>
 
@@ -1331,10 +1433,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="p-2.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F] flex items-start gap-2">
                 <Info className="w-4 h-4 text-[#A981FF] shrink-0 mt-0.5" />
                 <span>
-                  <strong className="font-semibold text-[#211B2B]">
+                  <strong className="font-semibold text-[#24212B]">
                     Payment Account Name Guidance:
                   </strong>{' '}
-                  To avoid automated payment verification holds, use your own bank account or card matching your UsedRight name ({fullName || buyerInfo.name}). If someone else is paying for this order, declare them below.
+                  To avoid automated payment verification holds, use your own bank account or card matching your UrPlug name ({fullName || buyerInfo.name}). If someone else is paying for this order, declare them below.
                 </span>
               </div>
 
@@ -1363,17 +1465,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {usingThirdPartyPayer && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                   <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">
+                    <label htmlFor="checkout-payer-relationship" className="block font-medium text-[#211B2B] mb-1">
                       Payer Relationship
                     </label>
                     <select
+                      id="checkout-payer-relationship"
                       value={payerRelationship}
                       onChange={(e) =>
                         setPayerRelationship(
                           e.target.value as ThirdPartyPayerDeclaration['relationship']
                         )
                       }
-                      className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     >
                       <option value="Parent">Parent / Guardian</option>
                       <option value="Spouse">Spouse</option>
@@ -1385,30 +1488,126 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">
+                    <label htmlFor="checkout-payer-name" className="block font-medium text-[#211B2B] mb-1">
                       Full Name on Paying Account / Card
                     </label>
                     <input
+                      id="checkout-payer-name"
                       type="text"
                       required={usingThirdPartyPayer}
                       value={payerFullName}
                       onChange={(e) => setPayerFullName(e.target.value)}
                       placeholder="e.g. Chinedu Olayinka"
-                      className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block font-medium text-[#211B2B] mb-1">
+                    <label htmlFor="checkout-payer-note" className="block font-medium text-[#211B2B] mb-1">
                       Payment Note for Verification (Optional)
                     </label>
                     <input
+                      id="checkout-payer-note"
                       type="text"
                       value={payerNote}
                       onChange={(e) => setPayerNote(e.target.value)}
                       placeholder="e.g. Gift purchase from brother's GTBank account"
-                      className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     />
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* Promo Code & Non-Withdrawable Credits */}
+            <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-xs space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#211B2B] flex items-center gap-2">
+                  <PromoTag3DIcon className="w-6 h-6 shrink-0" />
+                  Promo Code &amp; Promotional Credits
+                </span>
+                {promoQuoteLoading && <span className="text-[11px] text-[#716B7B]">Updating...</span>}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  placeholder="Enter store or campaign promo code"
+                  aria-label="Promo code"
+                  className="flex-1 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white uppercase font-mono text-xs"
+                />
+                {appliedPromoCode ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppliedPromoCode(null);
+                      setPromoInput('');
+                    }}
+                    className="px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white text-[#211B2B] font-medium"
+                  >
+                    Clear
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAppliedPromoCode(promoInput.trim().toUpperCase() || null)}
+                    disabled={!promoInput.trim()}
+                    className="px-3.5 py-2 rounded-xl bg-[#211B2B] disabled:opacity-40 text-white font-semibold"
+                  >
+                    Apply
+                  </button>
+                )}
+              </div>
+
+              {campaignEval?.promoCodeStatus === 'applied' && (
+                <div className="text-[11px] text-[#238653] font-medium">
+                  {campaignEval.promoCodeMessage}
+                </div>
+              )}
+              {campaignEval?.promoCodeStatus === 'invalid' && (
+                <div className="text-[11px] text-[#C53030] font-medium">
+                  {campaignEval.promoCodeMessage}
+                </div>
+              )}
+
+              {(campaignEval?.availablePromoCreditsNaira || 0) > 0 && (
+                <label className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white border border-[#D0BCFC] cursor-pointer">
+                  <span className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={applyPromoCredits}
+                      onChange={(e) => setApplyPromoCredits(e.target.checked)}
+                      className="accent-[#A981FF]"
+                    />
+                    <span className="text-[#211B2B] font-medium">
+                      Use Promotional Credits ({formatNaira(campaignEval!.availablePromoCreditsNaira)} available · non-withdrawable)
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-[#7E4EF2] tabular-nums">
+                    {applyPromoCredits
+                      ? `-${formatNaira(campaignEval!.promoCreditsAppliedNaira)}`
+                      : 'Optional'}
+                  </span>
+                </label>
+              )}
+
+              {campaignEval && campaignEval.appliedCampaigns.length > 0 && (
+                <div className="space-y-1 pt-1 border-t border-[#EAE6F0]">
+                  {campaignEval.appliedCampaigns.map((ac) => (
+                    <div key={`${ac.campaignId}-${ac.vendorId || 'p'}`} className="flex items-center justify-between text-[11px] text-[#30102F]">
+                      <span className="inline-flex items-center gap-1.5">
+                        {ac.campaignTitle}
+                        {ac.freeGiftTitle ? ` (+ Free ${ac.freeGiftTitle})` : ''}
+                      </span>
+                      <span className="font-semibold tabular-nums text-[#238653]">
+                        {ac.discountAppliedNaira > 0 && `-${formatNaira(ac.discountAppliedNaira)}`}
+                        {ac.freeDeliveryCoveredNaira > 0 && `-${formatNaira(ac.freeDeliveryCoveredNaira)} delivery`}
+                        {ac.cashbackAwardedNaira > 0 && `+${formatNaira(ac.cashbackAwardedNaira)} credit`}
+                        {ac.freeGiftTitle && ac.discountAppliedNaira === 0 && 'Included'}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1421,12 +1620,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-[#716B7B] inline-flex items-center gap-1">
-                  <span>Customer Platform Service Fee ({feePctText})</span>
+                  <span>Service fee ({feePctText})</span>
                   {onOpenFeeInfo && (
                     <button
                       type="button"
                       onClick={onOpenFeeInfo}
-                      aria-label="Learn about Customer Platform Service Fee"
+                      aria-label="Learn about Service fee"
                       className="text-[#A981FF] hover:text-[#7E4EF2]"
                     >
                       <Info className="w-3.5 h-3.5" />
@@ -1439,57 +1638,87 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <span className="text-[#716B7B]">
                   {deliveryMethod === 'physical_pickup'
                     ? 'In-Store Pickup'
+                    : quote.deliveryCapApplied && quote.deliverySubsidyTotal > 0
+                    ? `Vendor-Managed Delivery (₦5,000 cap · ${formatNaira(quote.deliverySubsidyTotal)} subsidized)`
                     : `Vendor-Managed Delivery (${formatNaira(quote.fixedDeliveryFeePerVendor)} × ${quote.vendorCount})`}
                 </span>
                 <span className="tabular-nums">
                   {quote.deliveryFeeTotal === 0 ? 'Free (₦0)' : formatNaira(quote.deliveryFeeTotal)}
                 </span>
               </div>
+              {(campaignEval?.campaignDiscountTotal || 0) > 0 && (
+                <div className="flex justify-between text-[#238653] font-medium">
+                  <span>Campaign Discounts</span>
+                  <span className="tabular-nums">-{formatNaira(campaignEval!.campaignDiscountTotal)}</span>
+                </div>
+              )}
+              {(campaignEval?.freeDeliverySavingsTotal || 0) > 0 && (
+                <div className="flex justify-between text-[#238653] font-medium">
+                  <span>Free Delivery Promotion</span>
+                  <span className="tabular-nums">-{formatNaira(campaignEval!.freeDeliverySavingsTotal)}</span>
+                </div>
+              )}
+              {(campaignEval?.promoCreditsAppliedNaira || 0) > 0 && (
+                <div className="flex justify-between text-[#7E4EF2] font-medium">
+                  <span>Promotional Credits Applied</span>
+                  <span className="tabular-nums">-{formatNaira(campaignEval!.promoCreditsAppliedNaira)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-semibold text-[#211B2B] pt-2 border-t border-[#EAE6F0]">
                 <span>Total Payable</span>
                 <span data-testid="checkout-total-payable" className="tabular-nums">
-                  {formatNaira(quote.totalAmount)}
+                  {formatNaira(finalPayableNaira)}
                 </span>
               </div>
+              {(campaignEval?.projectedCashbackNaira || 0) > 0 && (
+                <div className="text-[11px] text-[#7E4EF2] pt-1">
+                  Cashback reward on completion: {formatNaira(campaignEval!.projectedCashbackNaira)} non-withdrawable checkout credit.
+                </div>
+              )}
             </div>
 
-            {/* Isolated Demo Payment Simulator */}
-            <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#D0BCFC] space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#211B2B] flex items-center gap-1.5">
-                  <CreditCard className="w-4 h-4 text-[#A981FF]" />
-                  Demo Paystack Payment Outcome
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F5F0FF] text-[#30102F] font-medium">
-                  Demo Mode Only
-                </span>
+            {/* Isolated Demo Payment Simulator (Shown only in authorized Demo / Preview / Admin mode) */}
+            {isDemoMode && (
+              <div
+                data-testid="checkout-demo-outcome-panel"
+                className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#D0BCFC] space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#211B2B] flex items-center gap-2">
+                    <PaymentCard3DIcon className="w-6 h-6 shrink-0" />
+                    Paystack Payment Outcome
+                  </span>
+                  <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#F5F0FF] text-[#30102F] font-medium whitespace-nowrap shrink-0">
+                    Preview Simulator
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'success', label: 'Success' },
+                      { id: 'pending', label: 'Pending' },
+                      { id: 'failed', label: 'Failed' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setDemoOutcome(opt.id);
+                        setPaymentError(null);
+                      }}
+                      className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
+                        demoOutcome === opt.id
+                          ? 'border-[#A981FF] bg-[#A981FF] text-white'
+                          : 'border-[#EAE6F0] bg-white text-[#211B2B]'
+                      }`}
+                    >
+                      Simulate {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { id: 'success', label: 'Success' },
-                    { id: 'pending', label: 'Pending' },
-                    { id: 'failed', label: 'Failed' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setDemoOutcome(opt.id);
-                      setPaymentError(null);
-                    }}
-                    className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
-                      demoOutcome === opt.id
-                        ? 'border-[#A981FF] bg-[#A981FF] text-white'
-                        : 'border-[#EAE6F0] bg-white text-[#211B2B]'
-                    }`}
-                  >
-                    Simulate {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
             {pendingRef && (
               <div className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#A981FF] text-xs space-y-2">
@@ -1498,17 +1727,33 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   Payment Pending Confirmation ({pendingRef})
                 </div>
                 <p className="text-[#4A4356]">
-                  Payment has not cleared yet — no paid order has been issued. Re-verify once bank transfer completes.
+                  Payment has not cleared yet — no paid order has been issued. Re-verify once bank transfer completes or cancel to release your reserved stock.
                 </p>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleReverifyPending}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#A981FF] text-white font-semibold"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Re-verify &amp; Complete Payment
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={handleReverifyPending}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#A981FF] text-white font-semibold"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Re-verify &amp; Complete Payment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={async () => {
+                      if (!pendingRef.startsWith('LOCAL-PEND-')) {
+                        await cancelPaymentSessionApi(pendingRef);
+                      }
+                      setPendingRef(null);
+                      setIdempotencyKey(`idem-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#EAE6F0] bg-white text-[#211B2B] font-medium"
+                  >
+                    Cancel Session &amp; Release Stock
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1521,10 +1766,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             )}
 
-            <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F] flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#A981FF] shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F] flex items-center gap-2.5">
+              <ProtectionShield3DIcon className="w-7 h-7 shrink-0" />
               <span>
-                UsedRight holds funds safely under our approved payment arrangement. Your {inspectionHours}-hour inspection timer starts only when your Delivery Verification Code is confirmed at handover.
+                Protected by a {inspectionHours}-hour post-delivery inspection window starting only after verified physical delivery or pickup confirmation.
               </span>
             </div>
 
@@ -1539,8 +1784,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 {isSubmitting
                   ? 'Verifying Payment...'
                   : isGuestSession
-                  ? `Verify Phone & Continue (${formatNaira(quote.totalAmount)})`
-                  : `Pay ${formatNaira(quote.totalAmount)} (Demo Simulation)`}
+                  ? `Verify Phone & Continue (${formatNaira(finalPayableNaira)})`
+                  : finalPayableNaira === 0
+                  ? 'Confirm Order (Covered by Credits)'
+                  : `Pay ${formatNaira(finalPayableNaira)}`}
               </button>
 
               <button
@@ -1548,7 +1795,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 onClick={onBackToShopping || handleCloseReset}
                 className="w-full py-2.5 px-4 rounded-xl border border-[#EAE6F0] bg-white hover:border-[#A981FF] text-xs font-medium text-[#211B2B] inline-flex items-center justify-center gap-1.5"
               >
-                <ShoppingBag className="w-3.5 h-3.5 text-[#A981FF]" />
+                <ProtectedBag3DIcon className="w-5 h-5 shrink-0" />
                 ← Continue Shopping / Add More Items
               </button>
             </div>
@@ -1594,13 +1841,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
 
               <div>
-                <label className="block font-medium text-[#211B2B] mb-1">4-Digit SMS Code</label>
+                <label htmlFor="checkout-sms-otp" className="block font-medium text-[#211B2B] mb-1">
+                  4-Digit SMS Code
+                </label>
                 <input
+                  id="checkout-sms-otp"
                   type="text"
                   inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="one-time-code"
                   maxLength={4}
                   required
-                  autoFocus
                   value={otpInput}
                   onChange={(e) => {
                     setOtpError(null);
@@ -1621,6 +1872,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </form>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

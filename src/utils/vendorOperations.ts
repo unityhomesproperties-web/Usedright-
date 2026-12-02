@@ -128,7 +128,7 @@ export function buildListingsFromBulkAccessories(
     const cleanTitle = row.title.trim();
     const resolvedBrand =
       row.brand?.trim() ||
-      (cleanTitle.split(' ')[0]?.length >= 2 ? cleanTitle.split(' ')[0] : 'UsedRight Gear');
+      (cleanTitle.split(' ')[0]?.length >= 2 ? cleanTitle.split(' ')[0] : 'UrPlug Gear');
     const resolvedImage =
       row.imageUrl.trim() || ACCESSORY_STUDIO_PRESETS[row.accessoryType] || ACCESSORY_STUDIO_PRESETS.Charger;
 

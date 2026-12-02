@@ -23,14 +23,13 @@ import {
   ParentOrderRecord,
   PayerInfoRecord,
   PaymentHold,
-  PaymentRequestItemSnapshot,
-  PaymentRequestRecord,
   PlatformConfig,
   PlatformFeeConfig,
   PolicyDocument,
   ProductVariation,
   RecipientComplaintCategory,
   RecipientComplaintRecord,
+  StarterPackDto,
   ThirdPartyPayerDeclaration,
   VendorDispatchDetails,
   WarrantyClaim,
@@ -45,12 +44,9 @@ import {
   calculateSellerNetPayout,
   calculateSellerServiceCharge,
   DEFAULT_FIXED_DELIVERY_FEE,
-  DEFAULT_PAYMENT_REQUEST_VALIDITY_HOURS,
-  evaluatePaymentRequestAvailability,
   generateDeliveryVerificationCode,
   generateDisputeId,
   generateOrderId,
-  generatePaymentRequestRef,
   generatePickupOtp,
   generateRandomUrlToken,
   generateRecipientComplaintNumber,
@@ -58,9 +54,7 @@ import {
   generateTransactionId,
   generateVendorNumber,
   MAX_CUSTOMER_FEE_RATE,
-  MAX_PAYMENT_REQUEST_VALIDITY_HOURS,
   MAX_VENDOR_FEE_RATE,
-  MIN_PAYMENT_REQUEST_VALIDITY_HOURS,
   ModerationRiskLevel,
   sanitizeGiftMessage,
   SELLER_FEE_RATE,
@@ -118,8 +112,6 @@ export interface CreateOrderPayload {
   markPaidImmediately?: boolean;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
   payerInfo?: PayerInfoRecord;
-  paymentRequestId?: string;
-  paymentRequestReference?: string;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
 }
@@ -525,8 +517,12 @@ export function confirmPhysicalDeliveryOrReceipt(
     new Date(new Date(confirmedAtIso).getTime() + fullSeconds * 1000).toISOString();
 
   const warrantyCfg = state.warrantyConfig || DEFAULT_WARRANTY_POLICY_CONFIG;
-  const warrantyMonths = Math.max(3, order.warranty?.durationMonths || warrantyCfg.defaultDurationMonths || 3);
   const vendor = state.vendors.find((v) => v.id === (order.vendorId || order.listing.sellerId));
+  const explicitWarrantyMonths = order.warranty?.durationMonths ?? vendor?.additionalWarrantyMonths;
+  const warrantyMonths =
+    explicitWarrantyMonths !== undefined && explicitWarrantyMonths !== null
+      ? Math.max(0, Number(explicitWarrantyMonths))
+      : Math.max(0, warrantyCfg.defaultDurationMonths ?? 3);
   const baseWarranty =
     order.warranty ||
     createOrderWarrantySnapshot({
@@ -536,14 +532,22 @@ export function confirmPhysicalDeliveryOrReceipt(
       vendor,
       warrantyConfig: warrantyCfg,
     });
-  const wDates = calculateThreeMonthWarrantyDates(confirmedAtIso, warrantyMonths);
+  const wDates =
+    warrantyMonths > 0
+      ? calculateThreeMonthWarrantyDates(confirmedAtIso, warrantyMonths)
+      : undefined;
   const activatedWarranty = {
     ...baseWarranty,
     buyerId: order.buyerId,
     durationMonths: warrantyMonths,
-    startDate: baseWarranty.startDate || wDates.startDate,
-    expiryDate: baseWarranty.expiryDate || wDates.expiryDate,
-    status: baseWarranty.status === 'Claim Open' ? ('Claim Open' as const) : ('Active' as const),
+    startDate: baseWarranty.startDate || wDates?.startDate,
+    expiryDate: baseWarranty.expiryDate || wDates?.expiryDate,
+    status:
+      warrantyMonths === 0
+        ? baseWarranty.status
+        : baseWarranty.status === 'Claim Open'
+        ? ('Claim Open' as const)
+        : ('Active' as const),
   };
 
   const arrivalCopy = buildOrderArrivalNotificationCopy({
@@ -553,20 +557,25 @@ export function confirmPhysicalDeliveryOrReceipt(
     warrantyMonths,
   });
 
+  const warrantyStatusClause =
+    warrantyMonths > 0
+      ? ` and ${warrantyMonths}-month vendor warranty are now active.`
+      : ` is now active (30-day eligible return coverage applies).`;
+
   const msgText = order.isGift
     ? actor === 'buyer'
-      ? `Gift order ${order.orderNumber} receipt confirmed. ${inspectionHours}-hour inspection period and ${warrantyMonths}-month vendor warranty are now active.`
-      : `Gift delivery confirmed by recipient (${order.giftDetails?.recipientName || order.deliveryAddress.fullName}) for ${order.orderNumber}. ${inspectionHours}-hour inspection period and ${warrantyMonths}-month vendor warranty are now active.`
+      ? `Gift order ${order.orderNumber} receipt confirmed. ${inspectionHours}-hour inspection period${warrantyStatusClause}`
+      : `Gift delivery confirmed by recipient (${order.giftDetails?.recipientName || order.deliveryAddress.fullName}) for ${order.orderNumber}. ${inspectionHours}-hour inspection period${warrantyStatusClause}`
     : actor === 'buyer'
-    ? `Customer confirmed physical receipt for ${order.orderNumber}. ${inspectionHours}-hour inspection period and ${warrantyMonths}-month vendor warranty are now active.`
-    : `Delivery confirmed for ${order.orderNumber}. ${inspectionHours}-hour inspection period and ${warrantyMonths}-month vendor warranty are now active.`;
+    ? `Customer confirmed physical receipt for ${order.orderNumber}. ${inspectionHours}-hour inspection period${warrantyStatusClause}`
+    : `Delivery confirmed for ${order.orderNumber}. ${inspectionHours}-hour inspection period${warrantyStatusClause}`;
 
   const arrivalNotifications: AppNotification[] = [
     {
       id: `notif-arrival-${Date.now()}`,
       title: `${arrivalCopy.headline} (${order.orderNumber})`,
       message: order.isGift
-        ? `Your gift to ${order.giftDetails?.recipientName || order.deliveryAddress.fullName} (${order.listing.title}) has been delivered! ${inspectionHours}-hour inspection and ${warrantyMonths}-month vendor warranty are now active.`
+        ? `Your gift to ${order.giftDetails?.recipientName || order.deliveryAddress.fullName} (${order.listing.title}) has been delivered! ${inspectionHours}-hour inspection${warrantyMonths > 0 ? ` and ${warrantyMonths}-month vendor warranty are now active.` : ' is now active.'}`
         : arrivalCopy.notificationSummary,
       time: 'Just now',
       read: false,
@@ -781,7 +790,7 @@ export interface OpenDisputePayload {
 
 /**
  * Opens an in-chat dispute, freezes payout release, pauses inspection timer,
- * notifies customer, vendor, and UsedRight administrators.
+ * notifies customer, vendor, and UrPlug administrators.
  */
 export function openDisputeInChat(
   state: MarketplaceState,
@@ -835,7 +844,7 @@ export function openDisputeInChat(
     internalNotes: [],
   };
 
-  const chatAlert = `PROBLEM REPORTED (${disputeNumber}) for ${order.orderNumber}: "${payload.reason}". Automatic payment release is now paused while UsedRight Support reviews the conversation and evidence.`;
+  const chatAlert = `PROBLEM REPORTED (${disputeNumber}) for ${order.orderNumber}: "${payload.reason}". Automatic payment release is now paused while UrPlug Support reviews the conversation and evidence.`;
 
   const nextState: MarketplaceState = {
     ...state,
@@ -900,7 +909,7 @@ export function openDisputeInChat(
       {
         id: `notif-vnd-${Date.now() + 1}`,
         title: `Dispute Opened (${order.orderNumber})`,
-        message: `Payout release paused for ${order.orderNumber} while UsedRight Support reviews.`,
+        message: `Payout release paused for ${order.orderNumber} while UrPlug Support reviews.`,
         time: 'Just now',
         read: false,
         type: 'dispute',
@@ -931,7 +940,7 @@ export interface AdminUpdateDisputePayload {
 }
 
 /**
- * Allows UsedRight Support (Admin) to join chat publicly with "USED RIGHT SUPPORT"
+ * Allows UrPlug Support (Admin) to join chat publicly with "URPLUG SUPPORT"
  * while keeping internalNotes strictly separated from customer & vendor views.
  */
 export function adminJoinDisputeAndUpdate(
@@ -960,7 +969,7 @@ export function adminJoinDisputeAndUpdate(
       activityAdditions.push({
         id: `act-${Date.now()}-1`,
         actorRole: 'admin' as const,
-        actorName: `USED RIGHT SUPPORT (${payload.adminName})`,
+        actorName: `URPLUG SUPPORT (${payload.adminName})`,
         action: `Changed dispute status to ${payload.newStatus}`,
         timestamp: nowLabel(),
       });
@@ -969,7 +978,7 @@ export function adminJoinDisputeAndUpdate(
       activityAdditions.push({
         id: `act-${Date.now()}-2`,
         actorRole: 'admin' as const,
-        actorName: `USED RIGHT SUPPORT (${payload.adminName})`,
+        actorName: `URPLUG SUPPORT (${payload.adminName})`,
         action: `Posted official update in transaction chat`,
         timestamp: nowLabel(),
       });
@@ -990,7 +999,7 @@ export function adminJoinDisputeAndUpdate(
         c.id === dispute.conversationId || c.orderId === dispute.orderId
           ? {
               ...c,
-              lastMessage: `USED RIGHT SUPPORT: ${payload.publicMessage}`,
+              lastMessage: `URPLUG SUPPORT: ${payload.publicMessage}`,
               lastMessageTime: 'Just now',
               unreadCountBuyer: (c.unreadCountBuyer || 0) + 1,
               unreadCountVendor: (c.unreadCountVendor || 0) + 1,
@@ -999,7 +1008,7 @@ export function adminJoinDisputeAndUpdate(
                 {
                   id: `msg-${Date.now()}`,
                   sender: 'admin' as const,
-                  senderLabel: 'USED RIGHT SUPPORT',
+                  senderLabel: 'URPLUG SUPPORT',
                   disputeId: dispute.id,
                   orderNumber: dispute.orderNumber,
                   isOfficialUpdate: true,
@@ -1022,7 +1031,7 @@ export function adminJoinDisputeAndUpdate(
       actionType: 'dispute_updated',
       entityRef: dispute.disputeNumber,
       details: payload.publicMessage
-        ? `Posted official USED RIGHT SUPPORT message (${payload.newStatus || dispute.status}).`
+        ? `Posted official URPLUG SUPPORT message (${payload.newStatus || dispute.status}).`
         : `Updated ${dispute.disputeNumber} status/internal notes.`,
     }),
   };
@@ -1055,8 +1064,8 @@ export function adminResolveDispute(
     ? ` Refund routes back to original payment method (${targetOrder.transactionNumber}).`
     : '';
   const resolutionMsg = isRefund
-    ? `USED RIGHT SUPPORT resolved ${dispute.disputeNumber}: Full refund approved for customer. Order ${dispute.orderNumber} closed.${payerTrace}`
-    : `USED RIGHT SUPPORT resolved ${dispute.disputeNumber}: Payment approved for vendor release. Order ${dispute.orderNumber} completed.`;
+    ? `URPLUG SUPPORT resolved ${dispute.disputeNumber}: Full refund approved for customer. Order ${dispute.orderNumber} closed.${payerTrace}`
+    : `URPLUG SUPPORT resolved ${dispute.disputeNumber}: Payment approved for vendor release. Order ${dispute.orderNumber} completed.`;
 
   const extraNotifs: AppNotification[] = isRefund
     ? [
@@ -1102,7 +1111,7 @@ export function adminResolveDispute(
               {
                 id: `act-${Date.now()}`,
                 actorRole: 'admin',
-                actorName: `USED RIGHT SUPPORT (${payload.adminName})`,
+                actorName: `URPLUG SUPPORT (${payload.adminName})`,
                 action: payload.outcomeSummary || resolutionMsg,
                 timestamp: nowLabel(),
               },
@@ -1147,7 +1156,7 @@ export function adminResolveDispute(
               {
                 id: `msg-${Date.now()}`,
                 sender: 'admin',
-                senderLabel: 'USED RIGHT SUPPORT',
+                senderLabel: 'URPLUG SUPPORT',
                 disputeId: dispute.id,
                 orderNumber: dispute.orderNumber,
                 isOfficialUpdate: true,
@@ -1268,7 +1277,7 @@ export function configureAdminSettings(
     platformConfig: nextConfig,
     auditLog: appendAudit(state, {
       actorRole: 'admin',
-      actorName: payload.adminName || 'UsedRight Admin',
+      actorName: payload.adminName || 'UrPlug Admin',
       actionType: 'admin_config_changed',
       entityRef: 'PlatformConfig',
       details: `Updated config: inspectionHours=${nextHours}h, brandNewEnabled=${nextConfig.brandNewEnabled}, activeCategories=${nextConfig.categories.filter((c) => c.enabled).length}.`,
@@ -1371,10 +1380,9 @@ export interface MultiVendorCheckoutPayload {
   isDemoTransaction?: boolean;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
   payerInfo?: PayerInfoRecord;
-  paymentRequestId?: string;
-  paymentRequestReference?: string;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
+  starterPacks?: StarterPackDto[];
   deliveryAddress: {
     fullName: string;
     phone: string;
@@ -1422,6 +1430,7 @@ export function createMultiVendorOrdersFromCheckout(
     deliveryMethod: payload.deliveryMethod,
     listings: state.listings,
     vendors: state.vendors,
+    starterPacks: payload.starterPacks,
     feeConfig: state.feeConfig,
     deliveryConfig: state.deliveryConfig,
     referralDiscount: payload.referralDiscount || 0,
@@ -1529,6 +1538,13 @@ export function createMultiVendorOrdersFromCheckout(
         unitPriceSnapshot: item.unitPrice,
         conditionSummarySnapshot:
           item.selectedVariation?.conditionSummary || item.listing.cosmeticDescription,
+        ...(item.starterPackId
+          ? {
+              starterPackId: item.starterPackId,
+              starterPackTitle: item.starterPackTitle,
+              starterPackItems: item.starterPackItems,
+            }
+          : {}),
       })),
       buyerId: ownerId,
       orderOwnerId: ownerId,
@@ -1537,8 +1553,6 @@ export function createMultiVendorOrdersFromCheckout(
       buyerPhone: payload.buyerPhone,
       payerInfo: payload.payerInfo,
       thirdPartyPayer: payload.thirdPartyPayer,
-      paymentRequestId: payload.paymentRequestId,
-      paymentRequestReference: payload.paymentRequestReference,
       isGift: Boolean(normalizedGiftDetails),
       giftDetails: normalizedGiftDetails,
       deliveryMethod: payload.deliveryMethod,
@@ -1567,6 +1581,13 @@ export function createMultiVendorOrdersFromCheckout(
       buyerServiceCharge: group.customerFeeShare,
       deliveryFee: group.vendorDeliveryFee,
       fixedDeliveryFeeApplied: group.vendorDeliveryFee,
+      actualDeliveryCost: group.actualVendorDeliveryFee,
+      customerDeliveryCharge: group.vendorDeliveryFee,
+      deliverySubsidy: group.vendorDeliverySubsidy,
+      subsidyPayer: group.vendorDeliverySubsidy > 0 ? quote.subsidyPayer : 'none',
+      deliveryProvider: quote.deliveryProvider,
+      deliveryQuote: group.actualVendorDeliveryFee,
+      deliveryPaymentStatus: group.vendorDeliverySubsidy > 0 ? 'subsidized' : 'paid',
       totalAmount: subTotalAmount,
       paymentStatus: isDemo ? 'Paid (Demo Verified)' : 'Paid (Escrow Secured)',
       fulfillmentStatus: 'Order placed',
@@ -1778,12 +1799,11 @@ export function createMultiVendorOrdersFromCheckout(
     createdNotifications.unshift({
       id: `notif-pay-rcpt-${Date.now() + 2}`,
       title: `Electronic Payment Receipt · ${transactionNumber}`,
-      message: `Paid ₦${quote.totalAmount.toLocaleString('en-NG')} for ${payload.buyerName.split(' ')[0]}'s UsedRight order (${parentOrderNumber}).`,
+      message: `Paid ₦${quote.totalAmount.toLocaleString('en-NG')} for ${payload.buyerName.split(' ')[0]}'s UrPlug order (${parentOrderNumber}).`,
       time: 'Just now',
       read: false,
       type: 'order',
       recipientRole: 'payer',
-      paymentRequestId: payload.paymentRequestId,
       orderId: createdOrders[0]?.id,
     });
   }
@@ -1802,8 +1822,6 @@ export function createMultiVendorOrdersFromCheckout(
     buyerPhone: payload.buyerPhone,
     payerInfo: payload.payerInfo,
     thirdPartyPayer: payload.thirdPartyPayer,
-    paymentRequestId: payload.paymentRequestId,
-    paymentRequestReference: payload.paymentRequestReference,
     isGift: Boolean(payload.isGift && payload.giftDetails),
     giftDetails: createdOrders[0]?.giftDetails,
     deliveryMethod: payload.deliveryMethod,
@@ -1815,6 +1833,12 @@ export function createMultiVendorOrdersFromCheckout(
     customerFeeRate: quote.customerFeeRate,
     customer_platform_service_fee: quote.customer_platform_service_fee,
     deliveryFeeTotal: quote.deliveryFeeTotal,
+    actualDeliveryCostTotal: quote.actualDeliveryCostTotal,
+    deliverySubsidyTotal: quote.deliverySubsidyTotal,
+    subsidyPayer: quote.subsidyPayer,
+    deliveryProvider: quote.deliveryProvider,
+    deliveryQuote: quote.actualDeliveryCostTotal,
+    deliveryPaymentStatus: quote.deliverySubsidyTotal > 0 ? 'subsidized' : 'paid',
     referralDiscountApplied: quote.referralDiscount,
     totalPaid: quote.totalAmount,
     createdAt: isoNow(),
@@ -1901,7 +1925,7 @@ export function vendorArrangeDispatch(
     dispatchNotifs.push({
       id: `notif-gift-pin-${Date.now()}`,
       title: `Gift on the way! Delivery PIN: ${code} (${order.orderNumber})`,
-      message: `${recipientName}, a UsedRight gift (${order.listing.title}) ${senderPhrase} is on the way via ${dispatchDetails.dispatcherOrCourierName}. Share PIN ${code} ONLY after you physically receive and check the parcel.${
+      message: `${recipientName}, a UrPlug gift (${order.listing.title}) ${senderPhrase} is on the way via ${dispatchDetails.dispatcherOrCourierName}. Share PIN ${code} ONLY after you physically receive and check the parcel.${
         order.giftDetails?.giftMessage ? ` Gift Note: "${order.giftDetails.giftMessage}"` : ''
       }`,
       time: 'Just now',
@@ -2338,7 +2362,7 @@ export function adminUpdatePlatformFees(
       previousRate: prev?.customerFeeRate ?? BUYER_FEE_RATE,
       newRate: payload.customerFeeRate,
       effectiveDate,
-      reason: payload.reason || 'Admin updated default Customer Platform Service Fee',
+      reason: payload.reason || 'Admin updated default Service fee',
     });
   }
   if (!prev || prev.vendorFeeRate !== payload.vendorFeeRate) {
@@ -2505,7 +2529,7 @@ export function adminSavePolicyVersion(
     lastUpdated: nowDate,
     status: payload.status,
     requiresVendorReacceptance: Boolean(payload.requiresVendorReacceptance),
-    relatedSlugs: ['about-usedright'],
+    relatedSlugs: ['about-urplug'],
     sections: payload.sections,
     versions: [
       {
@@ -2557,7 +2581,7 @@ export function recordVendorAgreementAcceptance(
     status: 'Accepted' as const,
     declarationsAccepted: payload.declarationsAccepted,
     finalConsentAccepted: payload.finalConsentAccepted,
-    userAgentSummary: 'UsedRight Web Client',
+    userAgentSummary: 'UrPlug Web Client',
   };
 
   return {
@@ -3057,7 +3081,7 @@ export function adminUpdateWarrantyClaim(
   const claim = (state.warrantyClaims || []).find((c) => c.id === payload.claimId);
   if (!claim) return state;
 
-  const noteSummary = `USED RIGHT SUPPORT updated warranty claim ${claim.claimNumber} to ${payload.status}.${
+  const noteSummary = `URPLUG SUPPORT updated warranty claim ${claim.claimNumber} to ${payload.status}.${
     payload.resolutionSummary ? ` ${payload.resolutionSummary}` : ''
   }`;
 
@@ -3197,7 +3221,7 @@ export function flagOffPlatformAttempt(
       ],
       auditLog: appendAudit(state, {
         actorRole: 'system',
-        actorName: 'UsedRight Safety Filter',
+        actorName: 'UrPlug Safety Filter',
         actionType: 'moderation_flag_created',
         entityRef: payload.orderNumber || payload.userName,
         details: `${payload.riskLevel} risk flag created (${payload.triggers.join(', ')}).`,
@@ -3364,728 +3388,8 @@ export function toggleFollowVendor(
 }
 
 /**
- * Admin updates configurable Payment Request validity duration (1–168 hours, default 24 hours).
- */
-export function adminUpdatePaymentRequestConfig(
-  state: MarketplaceState,
-  payload: { validityHours: number; adminName: string }
-): MarketplaceState {
-  const rawHours = Number.isFinite(payload.validityHours)
-    ? Math.floor(payload.validityHours)
-    : DEFAULT_PAYMENT_REQUEST_VALIDITY_HOURS;
-  const clampedHours = Math.max(
-    MIN_PAYMENT_REQUEST_VALIDITY_HOURS,
-    Math.min(MAX_PAYMENT_REQUEST_VALIDITY_HOURS, rawHours)
-  );
-
-  return {
-    ...state,
-    platformConfig: {
-      ...state.platformConfig,
-      paymentRequestValidityHours: clampedHours,
-    },
-    auditLog: appendAudit(state, {
-      actorRole: 'admin',
-      actorName: payload.adminName,
-      actionType: 'admin_config_changed',
-      entityRef: 'PaymentRequestValidityHours',
-      details: `Updated Payment Request validity window to ${clampedHours} hours.`,
-    }),
-  };
-}
-
-export interface CreatePaymentRequestPayload {
-  orderOwnerId: string;
-  orderOwnerName: string;
-  orderOwnerEmail: string;
-  orderOwnerPhone: string;
-  cartItems: CartItem[];
-  deliveryMethod: DeliveryMethod;
-  deliveryAddress: {
-    fullName: string;
-    phone: string;
-    street: string;
-    city: string;
-    state: string;
-    landmark?: string;
-  };
-  isGift?: boolean;
-  giftInput?: Partial<{
-    recipientName: string;
-    recipientPhone: string;
-    street: string;
-    city: string;
-    state: string;
-    landmark?: string;
-    deliveryInstructions?: string;
-    giftMessage?: string;
-    senderVisibility?: 'show_name' | 'anonymous';
-    senderDisplayName?: string;
-    occasion?: string;
-  }>;
-  asDraft?: boolean;
-  validityHours?: number;
-  customRawToken?: string;
-}
-
-/**
- * Creates a persisted, locked Payment Request from a cart.
- * NEVER creates confirmed orders and NEVER notifies vendors before verified payment.
- */
-export function createPaymentRequestRecord(
-  state: MarketplaceState,
-  payload: CreatePaymentRequestPayload
-): { state: MarketplaceState; request?: PaymentRequestRecord; rawToken?: string; error?: string } {
-  if (!payload.cartItems || payload.cartItems.length === 0) {
-    return { state, error: 'Your cart is empty. Add at least one item before requesting payment.' };
-  }
-
-  let validatedGift: GiftOrderDetails | undefined;
-  let effectiveAddress = payload.deliveryAddress;
-
-  if (payload.isGift) {
-    const giftRes = validateGiftOrderDetails(
-      {
-        ...(payload.giftInput || {}),
-        recipientName: payload.giftInput?.recipientName ?? payload.deliveryAddress.fullName,
-        recipientPhone: payload.giftInput?.recipientPhone ?? payload.deliveryAddress.phone,
-        street: payload.giftInput?.street ?? payload.deliveryAddress.street,
-        city: payload.giftInput?.city ?? payload.deliveryAddress.city,
-        state: payload.giftInput?.state ?? payload.deliveryAddress.state,
-        landmark: payload.giftInput?.landmark ?? payload.deliveryAddress.landmark,
-        senderDisplayName: payload.giftInput?.senderDisplayName || payload.orderOwnerName,
-      },
-      payload.deliveryMethod
-    );
-    if (!giftRes.valid || !giftRes.giftDetails) {
-      return { state, error: giftRes.errors.join(' ') };
-    }
-    validatedGift = giftRes.giftDetails;
-    effectiveAddress = validatedGift.recipientAddress;
-  } else if (payload.deliveryMethod === 'usedright_delivery') {
-    if (!effectiveAddress.fullName?.trim() || !effectiveAddress.street?.trim() || !effectiveAddress.city?.trim()) {
-      return { state, error: 'Complete the delivery recipient name, street address, city, and state before requesting payment.' };
-    }
-  }
-
-  const quote = calculateMultiVendorCheckoutQuote({
-    cartItems: payload.cartItems,
-    deliveryMethod: payload.deliveryMethod,
-    listings: state.listings,
-    vendors: state.vendors,
-    feeConfig: state.feeConfig,
-    deliveryConfig: state.deliveryConfig,
-  });
-
-  if (quote.unavailableItemIds.length > 0) {
-    return {
-      state,
-      error: 'One or more cart items are currently out of stock or unavailable. Remove unavailable items first.',
-    };
-  }
-  if (quote.vendorGroups.length === 0) {
-    return { state, error: 'No active items available for payment request.' };
-  }
-
-  const rawToken = payload.customRawToken || generateRandomUrlToken(24);
-  const tokenHash = sha256Hex(rawToken);
-  const validityHours = Math.max(
-    MIN_PAYMENT_REQUEST_VALIDITY_HOURS,
-    Math.min(
-      MAX_PAYMENT_REQUEST_VALIDITY_HOURS,
-      Math.floor(payload.validityHours ?? state.platformConfig.paymentRequestValidityHours ?? DEFAULT_PAYMENT_REQUEST_VALIDITY_HOURS)
-    )
-  );
-  const createdAtIso = isoNow();
-  const expiresAtIso = new Date(Date.now() + validityHours * 3600 * 1000).toISOString();
-  const requestReference = generatePaymentRequestRef();
-  const reqId = `preq-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-
-  const itemsSnapshot: PaymentRequestItemSnapshot[] = quote.vendorGroups.flatMap((group) =>
-    group.items.map((line) => ({
-      cartItemId: line.cartItemId,
-      listingId: line.listing.id,
-      variationId: line.selectedVariation?.id,
-      title: line.listing.title,
-      brand: line.listing.brand,
-      model: line.listing.model,
-      category: line.listing.category,
-      condition: line.listing.condition,
-      cosmeticGrade: line.selectedVariation?.grade || line.listing.cosmeticGrade,
-      color: line.selectedVariation?.color || line.listing.color,
-      storage: line.selectedVariation?.storage || line.listing.storage,
-      ram: line.selectedVariation?.ram || line.listing.ram,
-      image: line.selectedVariation?.images?.[0] || line.listing.images[0] || '',
-      vendorId: group.vendorId,
-      vendorName: group.vendorName,
-      vendorState: group.vendorState,
-      vendorNumber: group.vendorNumber,
-      quantity: line.quantity,
-      unitPrice: line.unitPrice,
-      accessoriesTotal: line.accessoriesTotal,
-      lineSubtotal: line.lineSubtotal,
-      disclosedFaults: line.selectedVariation?.disclosedFaults || line.listing.disclosedFaults || [],
-      selectedAccessories: JSON.parse(JSON.stringify(line.selectedAccessories || [])),
-      includedFreeGift: line.listing.freeGift ? JSON.parse(JSON.stringify(line.listing.freeGift)) : undefined,
-    }))
-  );
-
-  const vendorGroupsSummary = quote.vendorGroups.map((g) => ({
-    vendorId: g.vendorId,
-    vendorName: g.vendorName,
-    vendorState: g.vendorState,
-    subtotal: g.vendorSubtotal,
-    deliveryFee: g.vendorDeliveryFee,
-    vendorFee: g.vendor_platform_service_fee,
-    customerFeeShare: g.customerFeeShare,
-  }));
-
-  const status = payload.asDraft ? ('Draft' as const) : ('Pending payment' as const);
-
-  const requestRecord: PaymentRequestRecord = {
-    id: reqId,
-    requestReference,
-    tokenHash,
-    shareTokenDemo: rawToken,
-    orderOwnerId: payload.orderOwnerId,
-    orderOwnerName: payload.orderOwnerName,
-    orderOwnerEmail: payload.orderOwnerEmail,
-    orderOwnerPhone: payload.orderOwnerPhone,
-    status,
-    createdAt: createdAtIso,
-    expiresAt: expiresAtIso,
-    validityHours,
-    deliveryMethod: payload.deliveryMethod,
-    deliveryAddress: effectiveAddress,
-    isGift: Boolean(validatedGift),
-    giftDetails: validatedGift,
-    cartItemsSnapshot: JSON.parse(JSON.stringify(payload.cartItems)),
-    itemsSnapshot,
-    vendorGroupsSummary,
-    subtotalAmount: quote.subtotal,
-    customerFeeRate: quote.customerFeeRate,
-    customer_platform_service_fee: quote.customer_platform_service_fee,
-    deliveryFeeTotal: quote.deliveryFeeTotal,
-    totalPayableAmount: quote.totalAmount,
-    currency: 'NGN',
-    suspiciousAttemptsCount: 0,
-    auditEvents: [
-      {
-        id: `paud-${Date.now()}`,
-        timestamp: createdAtIso,
-        actorRole: 'buyer',
-        actorName: payload.orderOwnerName,
-        action: status === 'Draft' ? 'Saved payment request draft' : 'Generated shareable payment request link',
-        note: `Locked total ₦${quote.totalAmount.toLocaleString('en-NG')} across ${quote.vendorCount} vendor(s). Expires in ${validityHours}h.`,
-      },
-    ],
-  };
-
-  return {
-    request: requestRecord,
-    rawToken,
-    state: {
-      ...state,
-      paymentRequests: [requestRecord, ...(state.paymentRequests || [])],
-      notifications: [
-        {
-          id: `notif-preq-crt-${Date.now()}`,
-          title: `Payment Request Created (${requestReference})`,
-          message: `Share link ready for ₦${quote.totalAmount.toLocaleString('en-NG')} (${itemsSnapshot.length} item(s)). Valid for ${validityHours} hours. Vendors are NOT notified until payment clears.`,
-          time: 'Just now',
-          read: false,
-          type: 'order',
-          recipientRole: 'buyer',
-          paymentRequestId: reqId,
-        },
-        ...state.notifications,
-      ],
-      auditLog: appendAudit(state, {
-        actorRole: 'buyer',
-        actorName: payload.orderOwnerName,
-        actionType: 'payment_request_created',
-        entityRef: requestReference,
-        details: `Created payment request ${requestReference} (${status}) for ₦${quote.totalAmount.toLocaleString('en-NG')}${validatedGift ? ` [Gift for ${validatedGift.recipientName}]` : ''}.`,
-      }),
-    },
-  };
-}
-
-/**
- * Checks a Payment Request against live expiry/stock/prices and transitions unpaid stale requests to Expired or Invalidated.
- */
-export function refreshPaymentRequestState(
-  state: MarketplaceState,
-  paymentRequestId: string,
-  nowMs: number = Date.now()
-): { state: MarketplaceState; request?: PaymentRequestRecord; availability: ReturnType<typeof evaluatePaymentRequestAvailability> } {
-  const existing = (state.paymentRequests || []).find((r) => r.id === paymentRequestId);
-  if (!existing) {
-    return {
-      state,
-      availability: {
-        valid: false,
-        reason: 'Payment request not found.',
-        priceChangedItems: [],
-        unavailableItems: [],
-      },
-    };
-  }
-
-  const evalRes = evaluatePaymentRequestAvailability({
-    request: existing,
-    listings: state.listings,
-    vendors: state.vendors,
-    nowMs,
-  });
-
-  if (evalRes.shouldExpire && existing.status !== 'Expired') {
-    const expiredReq: PaymentRequestRecord = {
-      ...existing,
-      status: 'Expired',
-      auditEvents: [
-        ...existing.auditEvents,
-        {
-          id: `paud-exp-${Date.now()}`,
-          timestamp: isoNow(),
-          actorRole: 'system',
-          actorName: 'Payment Request Expiry Guard',
-          action: 'Marked payment request Expired',
-          note: 'Validity window elapsed without verified payment.',
-        },
-      ],
-    };
-    return {
-      request: expiredReq,
-      availability: evalRes,
-      state: {
-        ...state,
-        paymentRequests: (state.paymentRequests || []).map((r) => (r.id === existing.id ? expiredReq : r)),
-        notifications: [
-          {
-            id: `notif-preq-exp-${Date.now()}`,
-            title: `Payment Request Expired (${existing.requestReference})`,
-            message: `Your payment request link (${existing.requestReference}) expired unpaid. Create a new link from Shared Payments & Gifts if needed.`,
-            time: 'Just now',
-            read: false,
-            type: 'order',
-            recipientRole: 'buyer',
-            paymentRequestId: existing.id,
-          },
-          ...state.notifications,
-        ],
-        auditLog: appendAudit(state, {
-          actorRole: 'system',
-          actorName: 'Payment Request Expiry Guard',
-          actionType: 'payment_request_expired',
-          entityRef: existing.requestReference,
-          details: `Payment request ${existing.requestReference} expired automatically.`,
-        }),
-      },
-    };
-  }
-
-  if (evalRes.shouldInvalidate && existing.status !== 'Invalidated') {
-    const invReq: PaymentRequestRecord = {
-      ...existing,
-      status: 'Invalidated',
-      invalidatedReason: evalRes.reason,
-      auditEvents: [
-        ...existing.auditEvents,
-        {
-          id: `paud-inv-${Date.now()}`,
-          timestamp: isoNow(),
-          actorRole: 'system',
-          actorName: 'Catalog Integrity Guard',
-          action: 'Invalidated payment request due to stock/price change',
-          note: evalRes.reason,
-        },
-      ],
-    };
-    return {
-      request: invReq,
-      availability: evalRes,
-      state: {
-        ...state,
-        paymentRequests: (state.paymentRequests || []).map((r) => (r.id === existing.id ? invReq : r)),
-        notifications: [
-          {
-            id: `notif-preq-inv-${Date.now()}`,
-            title: `Payment Link Needs Refresh (${existing.requestReference})`,
-            message: evalRes.reason || 'Product stock or price changed before payment. Review cart and issue a fresh payment link.',
-            time: 'Just now',
-            read: false,
-            type: 'order',
-            recipientRole: 'buyer',
-            paymentRequestId: existing.id,
-          },
-          ...state.notifications,
-        ],
-        auditLog: appendAudit(state, {
-          actorRole: 'system',
-          actorName: 'Catalog Integrity Guard',
-          actionType: 'payment_request_invalidated',
-          entityRef: existing.requestReference,
-          details: evalRes.reason || 'Stock or price changed before payment.',
-        }),
-      },
-    };
-  }
-
-  return { state, request: existing, availability: evalRes };
-}
-
-/**
- * Cancels an unpaid Payment Request strictly by the cart/order owner.
- */
-export function cancelPaymentRequestRecord(
-  state: MarketplaceState,
-  payload: { paymentRequestId: string; actorBuyerId: string }
-): { state: MarketplaceState; error?: string } {
-  const existing = (state.paymentRequests || []).find((r) => r.id === payload.paymentRequestId);
-  if (!existing) return { state, error: 'Payment request not found.' };
-  if (existing.orderOwnerId !== payload.actorBuyerId) {
-    return { state, error: 'Forbidden: Only the cart owner can cancel this payment request.' };
-  }
-  if (existing.status === 'Paid' || existing.status === 'Payment processing') {
-    return { state, error: 'Paid or processing requests cannot be cancelled from here; use Order Details / Support.' };
-  }
-  if (existing.status === 'Cancelled') {
-    return { state };
-  }
-
-  const cancelledAt = isoNow();
-  const updatedReq: PaymentRequestRecord = {
-    ...existing,
-    status: 'Cancelled',
-    cancelledAt,
-    auditEvents: [
-      ...existing.auditEvents,
-      {
-        id: `paud-can-${Date.now()}`,
-        timestamp: cancelledAt,
-        actorRole: 'buyer',
-        actorName: existing.orderOwnerName,
-        action: 'Cancelled unpaid payment request',
-      },
-    ],
-  };
-
-  return {
-    state: {
-      ...state,
-      paymentRequests: (state.paymentRequests || []).map((r) =>
-        r.id === existing.id ? updatedReq : r
-      ),
-      notifications: [
-        {
-          id: `notif-preq-can-${Date.now()}`,
-          title: `Payment Request Cancelled (${existing.requestReference})`,
-          message: `You cancelled payment request ${existing.requestReference}. Anyone opening the old link will be blocked.`,
-          time: 'Just now',
-          read: false,
-          type: 'order',
-          recipientRole: 'buyer',
-          paymentRequestId: existing.id,
-        },
-        ...state.notifications,
-      ],
-      auditLog: appendAudit(state, {
-        actorRole: 'buyer',
-        actorName: existing.orderOwnerName,
-        actionType: 'payment_request_cancelled',
-        entityRef: existing.requestReference,
-        details: `Cancelled unpaid payment request ${existing.requestReference}.`,
-      }),
-    },
-  };
-}
-
-/**
- * Atomically executes payment for a Payment Request:
- * - Enforces replay protection, expiry, stock/price integrity, and server-side amount verification
- * - Never allows a payer to change items, quantities, vendors, recipient, or cart owner account
- * - Records Cart Owner, Payer, and Recipient distinctly and notifies all parties appropriately
- */
-export function attemptPaymentRequestCheckout(
-  state: MarketplaceState,
-  payload: {
-    paymentRequestId: string;
-    payerName: string;
-    payerEmail: string;
-    payerPhone: string;
-    payerId?: string;
-    isAuthenticatedCustomer?: boolean;
-    outcome: 'success' | 'pending' | 'failed';
-    paymentProviderRef?: string;
-    idempotencyKey?: string;
-    expectedAmount?: number;
-    nowMs?: number;
-  }
-): {
-  state: MarketplaceState;
-  status: PaymentRequestRecord['status'];
-  parentOrder?: ParentOrderRecord;
-  childOrders?: Order[];
-  error?: string;
-} {
-  const existing = (state.paymentRequests || []).find((r) => r.id === payload.paymentRequestId);
-  if (!existing) {
-    return { state, status: 'Invalidated', error: 'Payment request not found.' };
-  }
-
-  // Tamper / Replay guard on Paid / Processing / Cancelled / Expired / Amount mismatch
-  const isAmountTampered =
-    payload.expectedAmount !== undefined &&
-    Math.round(payload.expectedAmount) !== Math.round(existing.totalPayableAmount);
-
-  if (
-    existing.status === 'Paid' ||
-    existing.status === 'Payment processing' ||
-    isAmountTampered
-  ) {
-    const suspiciousMsg = isAmountTampered
-      ? `Rejected manipulated payment amount (${payload.expectedAmount} vs expected ${existing.totalPayableAmount}) on ${existing.requestReference}.`
-      : `Blocked duplicate/replay payment attempt on ${existing.status} request ${existing.requestReference}.`;
-
-    const flaggedReq: PaymentRequestRecord = {
-      ...existing,
-      suspiciousAttemptsCount: (existing.suspiciousAttemptsCount || 0) + 1,
-      auditEvents: [
-        ...existing.auditEvents,
-        {
-          id: `paud-susp-${Date.now()}`,
-          timestamp: isoNow(),
-          actorRole: 'system',
-          actorName: 'Payment Security Guard',
-          action: suspiciousMsg,
-        },
-      ],
-    };
-
-    return {
-      status: existing.status,
-      error: suspiciousMsg,
-      state: {
-        ...state,
-        paymentRequests: (state.paymentRequests || []).map((r) =>
-          r.id === existing.id ? flaggedReq : r
-        ),
-        auditLog: appendAudit(state, {
-          actorRole: 'system',
-          actorName: 'Payment Security Guard',
-          actionType: 'payment_request_suspicious',
-          entityRef: existing.requestReference,
-          details: suspiciousMsg,
-        }),
-      },
-    };
-  }
-
-  // Run fresh stock/price/expiry check
-  const refreshed = refreshPaymentRequestState(state, existing.id, payload.nowMs);
-  if (!refreshed.availability.valid) {
-    return {
-      state: refreshed.state,
-      status: refreshed.request?.status || 'Invalidated',
-      error: refreshed.availability.reason || 'Payment request is no longer valid.',
-    };
-  }
-
-  let nextState = refreshed.state;
-  const payerName = payload.payerName.trim();
-  const payerEmail = payload.payerEmail.trim();
-  const payerPhone = payload.payerPhone.trim();
-
-  if (payerName.length < 2 || !payerEmail.includes('@') || payerPhone.length < 7) {
-    return {
-      state: nextState,
-      status: existing.status,
-      error: 'Enter the payer’s full name, email address (for receipt), and valid phone number.',
-    };
-  }
-
-  const providerRef = payload.paymentProviderRef || `UR-PSK-REQ-${Date.now()}`;
-  const payerInfo: PayerInfoRecord = {
-    payerId: payload.payerId,
-    payerName,
-    payerEmail,
-    payerPhone,
-    relationship: 'Shared Payment Request Payer',
-    isAuthenticatedCustomer: Boolean(payload.isAuthenticatedCustomer),
-    paymentProviderRef: providerRef,
-  };
-
-  if (payload.outcome === 'failed') {
-    const failReason = 'Payment authorization failed or was declined. No confirmed order was created.';
-    const failedReq: PaymentRequestRecord = {
-      ...existing,
-      status: 'Failed',
-      lastFailureReason: failReason,
-      payerInfo,
-      auditEvents: [
-        ...existing.auditEvents,
-        {
-          id: `paud-fail-${Date.now()}`,
-          timestamp: isoNow(),
-          actorRole: 'payer',
-          actorName: payerName,
-          action: 'Payment attempt failed (no order created)',
-          note: failReason,
-        },
-      ],
-    };
-    return {
-      status: 'Failed',
-      error: failReason,
-      state: {
-        ...nextState,
-        paymentRequests: (nextState.paymentRequests || []).map((r) =>
-          r.id === existing.id ? failedReq : r
-        ),
-        notifications: [
-          {
-            id: `notif-preq-fail-buy-${Date.now()}`,
-            title: `Shared Payment Failed (${existing.requestReference})`,
-            message: `${payerName}'s payment attempt for ₦${existing.totalPayableAmount.toLocaleString('en-NG')} failed. Vendors were not notified; link remains active until expiry.`,
-            time: 'Just now',
-            read: false,
-            type: 'order',
-            recipientRole: 'buyer',
-            paymentRequestId: existing.id,
-          },
-          {
-            id: `notif-preq-fail-pay-${Date.now() + 1}`,
-            title: `Payment Failed (${existing.requestReference})`,
-            message: failReason,
-            time: 'Just now',
-            read: false,
-            type: 'order',
-            recipientRole: 'payer',
-            paymentRequestId: existing.id,
-          },
-          ...nextState.notifications,
-        ],
-        auditLog: appendAudit(nextState, {
-          actorRole: payload.isAuthenticatedCustomer ? 'buyer' : 'visitor',
-          actorName: `Payer: ${payerName}`,
-          actionType: 'payment_request_failed',
-          entityRef: existing.requestReference,
-          details: failReason,
-        }),
-      },
-    };
-  }
-
-  if (payload.outcome === 'pending') {
-    const procReq: PaymentRequestRecord = {
-      ...existing,
-      status: 'Payment processing',
-      payerInfo,
-      paymentProviderRef: providerRef,
-      auditEvents: [
-        ...existing.auditEvents,
-        {
-          id: `paud-proc-${Date.now()}`,
-          timestamp: isoNow(),
-          actorRole: 'payer',
-          actorName: payerName,
-          action: 'Payment initiated and awaiting verification',
-          note: `Ref: ${providerRef}`,
-        },
-      ],
-    };
-    return {
-      status: 'Payment processing',
-      state: {
-        ...nextState,
-        paymentRequests: (nextState.paymentRequests || []).map((r) =>
-          r.id === existing.id ? procReq : r
-        ),
-      },
-    };
-  }
-
-  // Verified Success -> Create multi-vendor order(s) preserving distinct Owner, Payer & Recipient
-  const paidAtIso = isoNow();
-  const verifiedPayerInfo: PayerInfoRecord = {
-    ...payerInfo,
-    paidAt: paidAtIso,
-  };
-
-  const orderResult = createMultiVendorOrdersFromCheckout(nextState, {
-    buyerId: existing.orderOwnerId,
-    orderOwnerId: existing.orderOwnerId,
-    buyerName: existing.orderOwnerName,
-    buyerEmail: existing.orderOwnerEmail,
-    buyerPhone: existing.orderOwnerPhone,
-    cartItems: existing.cartItemsSnapshot,
-    deliveryMethod: existing.deliveryMethod,
-    idempotencyKey: payload.idempotencyKey || `preq-idem-${existing.id}`,
-    paymentProviderRef: providerRef,
-    isDemoTransaction: true,
-    payerInfo: verifiedPayerInfo,
-    thirdPartyPayer: {
-      relationship: 'Approved Third-Party Payer',
-      payerFullName: payerName,
-      note: `Paid via Payment Request ${existing.requestReference}`,
-      acknowledgedNameGuidance: true,
-      requiresVerificationFlag: false,
-    },
-    paymentRequestId: existing.id,
-    paymentRequestReference: existing.requestReference,
-    isGift: existing.isGift,
-    giftDetails: existing.giftDetails,
-    deliveryAddress: existing.deliveryAddress,
-  });
-
-  nextState = orderResult.state;
-
-  const paidReq: PaymentRequestRecord = {
-    ...existing,
-    status: 'Paid',
-    paidAt: paidAtIso,
-    payerInfo: verifiedPayerInfo,
-    paymentProviderRef: providerRef,
-    parentOrderId: orderResult.parentOrder.id,
-    parentOrderNumber: orderResult.parentOrder.parentOrderNumber,
-    childOrderIds: orderResult.childOrders.map((o) => o.id),
-    auditEvents: [
-      ...existing.auditEvents,
-      {
-        id: `paud-paid-${Date.now()}`,
-        timestamp: paidAtIso,
-        actorRole: 'payer',
-        actorName: payerName,
-        action: `Payment verified (${providerRef}) & order ${orderResult.parentOrder.parentOrderNumber} created`,
-        note: `Amount ₦${existing.totalPayableAmount.toLocaleString('en-NG')}. No duplicate customer fee charged.`,
-      },
-    ],
-  };
-
-  return {
-    status: 'Paid',
-    parentOrder: orderResult.parentOrder,
-    childOrders: orderResult.childOrders,
-    state: {
-      ...nextState,
-      paymentRequests: (nextState.paymentRequests || []).map((r) =>
-        r.id === existing.id ? paidReq : r
-      ),
-      auditLog: appendAudit(nextState, {
-        actorRole: payload.isAuthenticatedCustomer ? 'buyer' : 'visitor',
-        actorName: `Payer: ${payerName}`,
-        actionType: 'payment_request_paid',
-        entityRef: existing.requestReference,
-        details: `Paid ₦${existing.totalPayableAmount.toLocaleString('en-NG')} for ${existing.orderOwnerName}'s request ${existing.requestReference} -> ${orderResult.parentOrder.parentOrderNumber}${existing.isGift ? ` (Gift to ${existing.giftDetails?.recipientName})` : ''}.`,
-      }),
-    },
-  };
-}
-
-/**
  * Allows a Gift Recipient (without creating a customer account) to submit an order-scoped delivery or product complaint.
- * Notifies Purchaser, Vendor, and UsedRight Admin while preserving Purchaser's primary refund authority.
+ * Notifies Purchaser, Vendor, and UrPlug Admin while preserving Purchaser's primary refund authority.
  */
 export function submitRecipientProblemReport(
   state: MarketplaceState,

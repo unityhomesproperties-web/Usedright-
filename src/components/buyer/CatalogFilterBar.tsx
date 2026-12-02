@@ -156,10 +156,10 @@ export const CatalogFilterBar: React.FC<CatalogFilterBarProps> = ({
               }
               className={selectClass(filters.grade !== 'all')}
             >
-              <option value="all">Cosmetic Grade</option>
-              <option value="Grade A">Excellent (Grade A)</option>
-              <option value="Grade B">Very Good (Grade B)</option>
-              <option value="Grade C">Good (Grade C)</option>
+              <option value="all">Condition</option>
+              <option value="Grade A">Excellent</option>
+              <option value="Grade B">Very Good</option>
+              <option value="Grade C">Good</option>
             </select>
             <ChevronDown className="w-3.5 h-3.5 text-[#716B7B] pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
           </div>

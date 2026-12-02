@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Search,
   ShoppingCart,
@@ -23,6 +23,13 @@ import {
   Activity,
   Bell,
   CheckCheck,
+  Heart,
+  TrendingDown,
+  PackageCheck,
+  RefreshCw,
+  ShieldAlert,
+  ShoppingBag,
+  Wrench,
 } from 'lucide-react';
 import { AppNotification, CategoryConfig, DemoRole } from '../../types/marketplace';
 import { Logo } from './Logo';
@@ -64,6 +71,10 @@ interface NavbarProps {
   onMarkAllNotificationsRead?: () => void;
   onNotificationClick?: (notif: AppNotification) => void;
   unreadMessagesCount: number;
+  savedCount?: number;
+  wishlistAlertCount?: number;
+  onOpenWishlist?: () => void;
+  onRefreshNotifications?: () => void;
   vendorTab?: VendorNavTab;
   onSelectVendorTab?: (tab: VendorNavTab) => void;
 }
@@ -88,22 +99,114 @@ export const Navbar: React.FC<NavbarProps> = ({
   onMarkAllNotificationsRead,
   onNotificationClick,
   unreadMessagesCount,
+  savedCount = 0,
+  wishlistAlertCount = 0,
+  onOpenWishlist,
+  onRefreshNotifications,
   vendorTab = 'overview',
   onSelectVendorTab,
 }) => {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [vendorMoreOpen, setVendorMoreOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState<'all' | 'deals' | 'orders' | 'messages'>('all');
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [notifOpen]);
+
+  const activeRoleScope: 'admin' | 'vendor' | 'buyer' =
+    currentRole === 'admin'
+      ? 'admin'
+      : currentRole === 'seller_approved' || currentRole === 'seller_pending'
+      ? 'vendor'
+      : 'buyer';
 
   const roleNotifications = notifications.filter((n) => {
     if (!n.recipientRole) return true;
-    if (currentRole === 'admin') return n.recipientRole === 'admin';
-    if (currentRole === 'seller_approved' || currentRole === 'seller_pending') {
-      return n.recipientRole === 'vendor';
-    }
-    return n.recipientRole === 'buyer';
+    return n.recipientRole === activeRoleScope;
   });
   const unreadNotificationsCount = roleNotifications.filter((n) => !n.read).length;
+
+  const filteredRoleNotifications = roleNotifications.filter((n) => {
+    if (notifFilter === 'all') return true;
+    const cat = n.category || '';
+    if (notifFilter === 'deals') {
+      return (
+        cat === 'wishlist_deal' ||
+        cat === 'wishlist_restock' ||
+        cat === 'store_update' ||
+        cat === 'vendor_demand' ||
+        n.type === 'wishlist' ||
+        n.type === 'promotion' ||
+        n.type === 'store'
+      );
+    }
+    if (notifFilter === 'orders') {
+      return (
+        cat === 'order' ||
+        cat === 'inspection' ||
+        cat === 'dispute' ||
+        cat === 'warranty' ||
+        n.type === 'order' ||
+        n.type === 'inspection' ||
+        n.type === 'dispute' ||
+        n.type === 'warranty'
+      );
+    }
+    if (notifFilter === 'messages') {
+      return (
+        cat === 'message' ||
+        cat === 'verification' ||
+        cat === 'safety' ||
+        cat === 'system' ||
+        n.type === 'message' ||
+        n.type === 'admin' ||
+        n.type === 'safety'
+      );
+    }
+    return true;
+  });
+
+  const renderNotifIcon = (notif: AppNotification) => {
+    if (notif.category === 'wishlist_deal' || notif.type === 'promotion') {
+      return <TrendingDown className="w-3.5 h-3.5 text-[#238653] shrink-0 mt-0.5" />;
+    }
+    if (notif.category === 'wishlist_restock' || notif.type === 'wishlist') {
+      return <PackageCheck className="w-3.5 h-3.5 text-[#A981FF] shrink-0 mt-0.5" />;
+    }
+    if (notif.category === 'store_update' || notif.type === 'store') {
+      return <Store className="w-3.5 h-3.5 text-[#A981FF] shrink-0 mt-0.5" />;
+    }
+    if (notif.category === 'vendor_demand') {
+      return <Wrench className="w-3.5 h-3.5 text-[#A981FF] shrink-0 mt-0.5" />;
+    }
+    if (notif.type === 'message' || notif.category === 'message') {
+      return <MessageSquare className="w-3.5 h-3.5 text-[#A981FF] shrink-0 mt-0.5" />;
+    }
+    if (notif.type === 'dispute' || notif.type === 'warranty' || notif.type === 'safety') {
+      return <ShieldAlert className="w-3.5 h-3.5 text-[#C53030] shrink-0 mt-0.5" />;
+    }
+    if (notif.type === 'order' || notif.type === 'inspection') {
+      return <ShoppingBag className="w-3.5 h-3.5 text-[#4A4356] shrink-0 mt-0.5" />;
+    }
+    return <Tag className="w-3.5 h-3.5 text-[#716B7B] shrink-0 mt-0.5" />;
+  };
 
   const isApprovedVendor = currentRole === 'seller_approved';
   const isCategoryRoute = activeCategories.some((c) => c.id === activeView);
@@ -127,6 +230,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     if (
       activeView === 'explore' ||
       activeView === 'deals' ||
+      activeView === 'customise' ||
       isCategoryRoute ||
       activeView === 'vendors' ||
       activeView === 'vendor_storefront'
@@ -146,7 +250,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={() => onNavigate(isApprovedVendor ? 'seller_dashboard' : 'home')}
               className="flex items-center focus:outline-none text-left shrink-0 min-h-[44px]"
-              aria-label="UsedRight Home"
+              aria-label="UrPlug Home"
             >
               <Logo size="header" showTagline={false} />
             </button>
@@ -265,6 +369,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                 Vendors
               </button>
 
+              <button
+                type="button"
+                onClick={() => onNavigate('customise')}
+                className={`text-sm font-medium flex items-center gap-1 py-1.5 border-b-2 transition-colors ${
+                  activeView === 'customise'
+                    ? 'border-[#A981FF] text-[#A981FF]'
+                    : 'border-transparent text-[#211B2B] hover:text-[#A981FF]'
+                }`}
+              >
+                <Wrench className="w-4 h-4" />
+                Customise
+              </button>
+
               {currentRole === 'buyer' && (
                 <>
                   <button
@@ -345,8 +462,37 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <Search className="w-5 h-5" />
               </button>
 
+              {(currentRole === 'visitor' || currentRole === 'buyer') && onOpenWishlist && (
+                <button
+                  type="button"
+                  aria-label={`Saved wishlist (${savedCount} saved)`}
+                  onClick={() => {
+                    setNotifOpen(false);
+                    onOpenWishlist();
+                  }}
+                  data-testid="navbar-wishlist-btn"
+                  className="relative p-2 rounded-xl text-[#4A4356] hover:bg-[#FAF9FC] hover:text-[#A981FF] transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center"
+                >
+                  <Heart className="w-5 h-5" />
+                  {savedCount > 0 && (
+                    <span
+                      data-testid="navbar-wishlist-count"
+                      className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#211B2B] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums"
+                    >
+                      {savedCount > 9 ? '9+' : savedCount}
+                    </span>
+                  )}
+                  {wishlistAlertCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-1 right-1 w-2 h-2 rounded-full bg-[#238653] ring-2 ring-white"
+                    />
+                  )}
+                </button>
+              )}
+
               {currentRole !== 'visitor' && (
-                <div className="relative">
+                <div ref={notifContainerRef} className="relative">
                   <button
                     type="button"
                     aria-label={`Notifications${unreadNotificationsCount > 0 ? ` (${unreadNotificationsCount} unread)` : ''}`}
@@ -359,7 +505,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {unreadNotificationsCount > 0 && (
                       <span
                         data-testid="notifications-unread-badge"
-                        className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#A981FF] text-white text-[10px] font-semibold flex items-center justify-center"
+                        className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#A981FF] text-white text-[10px] font-semibold flex items-center justify-center tabular-nums"
                       >
                         {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                       </span>
@@ -370,25 +516,30 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <div
                       role="dialog"
                       aria-label="Account notifications"
-                      className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 sm:w-96 bg-white rounded-2xl border border-[#EAE6F0] shadow-2xl z-50 overflow-hidden"
+                      className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 sm:w-[400px] bg-white rounded-2xl border border-[#EAE6F0] shadow-2xl z-50 overflow-hidden"
                     >
                       <div className="px-4 py-3 border-b border-[#EAE6F0] bg-[#FAF9FC] flex items-center justify-between gap-2">
                         <div>
-                          <div className="text-xs font-semibold text-[#211B2B]">
+                          <div className="text-xs font-semibold text-[#211B2B] tabular-nums">
                             Notifications ({roleNotifications.length})
                           </div>
                           <div className="text-[11px] text-[#716B7B]">
-                            Order updates, Delivery Codes &amp; inspection alerts
+                            {activeRoleScope === 'vendor'
+                              ? 'Orders, anonymized wishlist demand & verification alerts'
+                              : activeRoleScope === 'admin'
+                              ? 'Disputes, verification queue & platform alerts'
+                              : 'Price drops, restocks, delivery codes & order updates'}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 shrink-0">
                           {unreadNotificationsCount > 0 && onMarkAllNotificationsRead && (
                             <button
                               type="button"
                               onClick={() => onMarkAllNotificationsRead()}
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A981FF] hover:underline"
+                              data-testid="notifications-mark-all-read"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A981FF] hover:underline whitespace-nowrap shrink-0"
                             >
-                              <CheckCheck className="w-3.5 h-3.5" />
+                              <CheckCheck className="w-3.5 h-3.5 shrink-0" />
                               Mark all read
                             </button>
                           )}
@@ -403,16 +554,50 @@ export const Navbar: React.FC<NavbarProps> = ({
                         </div>
                       </div>
 
+                      {/* Category Filter Tabs */}
+                      <div className="px-3 py-2 border-b border-[#EAE6F0] bg-white flex items-center gap-1 overflow-x-auto">
+                        {(
+                          activeRoleScope === 'vendor'
+                            ? ([
+                                { key: 'all', label: 'All' },
+                                { key: 'orders', label: 'Orders' },
+                                { key: 'deals', label: 'Demand' },
+                                { key: 'messages', label: 'Alerts' },
+                              ] as const)
+                            : ([
+                                { key: 'all', label: 'All' },
+                                { key: 'deals', label: activeRoleScope === 'admin' ? 'Catalogue' : 'Deals & Stock' },
+                                { key: 'orders', label: 'Orders' },
+                                { key: 'messages', label: activeRoleScope === 'admin' ? 'System' : 'Messages' },
+                              ] as const)
+                        ).map((tab) => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => setNotifFilter(tab.key)}
+                            data-testid={`notif-filter-${tab.key}`}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
+                              notifFilter === tab.key
+                                ? 'bg-[#F5F0FF] text-[#30102F] border border-[#D0BCFC]'
+                                : 'text-[#716B7B] hover:bg-[#FAF9FC]'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+
                       <div className="max-h-80 overflow-y-auto divide-y divide-[#EAE6F0]">
-                        {roleNotifications.length === 0 ? (
+                        {filteredRoleNotifications.length === 0 ? (
                           <div className="p-6 text-center text-xs text-[#716B7B]">
-                            No notifications yet. Important order, dispatch, and verification alerts appear here.
+                            No notifications in this filter yet. Important price drops, restocks, and order alerts appear here.
                           </div>
                         ) : (
-                          roleNotifications.slice(0, 12).map((notif) => (
+                          filteredRoleNotifications.slice(0, 15).map((notif) => (
                             <button
                               key={notif.id}
                               type="button"
+                              data-testid={`notification-item-${notif.id}`}
                               onClick={() => {
                                 onMarkNotificationRead?.(notif.id);
                                 onNotificationClick?.(notif);
@@ -427,7 +612,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                                   notif.read ? 'bg-[#EAE6F0]' : 'bg-[#A981FF]'
                                 }`}
                               />
-                              <div className="min-w-0 flex-1 space-y-0.5">
+                              {renderNotifIcon(notif)}
+                              <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="text-xs font-semibold text-[#211B2B] truncate">
                                     {notif.title}
@@ -437,9 +623,41 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 <p className="text-[11px] text-[#4A4356] leading-relaxed">
                                   {notif.message}
                                 </p>
+                                {notif.actionLabel && (
+                                  <span className="inline-flex items-center text-[10px] font-semibold text-[#6B3FA0]">
+                                    {notif.actionLabel} →
+                                  </span>
+                                )}
                               </div>
                             </button>
                           ))
+                        )}
+                      </div>
+
+                      <div className="px-4 py-2.5 border-t border-[#EAE6F0] bg-[#FAF9FC] flex items-center justify-between gap-2 text-[11px]">
+                        {currentRole === 'buyer' && onOpenWishlist ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotifOpen(false);
+                              onOpenWishlist();
+                            }}
+                            className="font-semibold text-[#A981FF] hover:underline"
+                          >
+                            Open Saved Watchlist ({savedCount}) →
+                          </button>
+                        ) : (
+                          <span className="text-[#716B7B]">Real-time platform updates</span>
+                        )}
+                        {onRefreshNotifications && (
+                          <button
+                            type="button"
+                            onClick={() => onRefreshNotifications()}
+                            className="inline-flex items-center gap-1 text-[#4A4356] hover:text-[#211B2B] font-medium"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            Check alerts
+                          </button>
                         )}
                       </div>
                     </div>
@@ -462,6 +680,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
                 </button>
               )}
+
+              {currentRole === 'visitor' && (
+                <button
+                  type="button"
+                  data-testid="navbar-signin-btn"
+                  onClick={() => onOpenAuthModal('login')}
+                  className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#A981FF] hover:bg-[#9366FA] text-white text-xs font-semibold transition-colors min-h-[38px] whitespace-nowrap shrink-0"
+                >
+                  <User className="w-3.5 h-3.5" />
+                  Sign In
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -471,7 +701,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {isApprovedVendor ? (
         <nav
           aria-label="Vendor mobile navigation"
-          className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 right-4 z-50 rounded-full bg-white/95 backdrop-blur-md shadow-2xl border border-[#EAE6F0] py-2 px-4 flex items-center justify-around"
+          className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 right-4 z-[60] rounded-full bg-white/95 backdrop-blur-md shadow-2xl border border-[#EAE6F0] py-2 px-4 flex items-center justify-around"
         >
           <button
             type="button"
@@ -625,7 +855,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       ) : currentRole !== 'admin' && activeView !== 'product_details' ? (
         <nav
           aria-label="Customer mobile navigation"
-          className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 right-4 z-50 rounded-full bg-white/95 backdrop-blur-md shadow-2xl border border-[#EAE6F0] py-2 px-4 flex items-center justify-around"
+          className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 right-4 z-[60] rounded-full bg-white/95 backdrop-blur-md shadow-2xl border border-[#EAE6F0] py-2 px-4 flex items-center justify-around"
         >
           {/* 1. Home */}
           <button
@@ -826,7 +1056,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 { id: 'promotions', label: 'Promotions', icon: Tag },
                 { id: 'storefront', label: 'Storefront', icon: Store },
                 { id: 'reviews', label: 'Reviews', icon: Star },
-                { id: 'marketing', label: 'Marketing with UsedRight', icon: Megaphone },
+                { id: 'marketing', label: 'Marketing with UrPlug', icon: Megaphone },
                 { id: 'evidence', label: 'Foreign-Use Proof', icon: FileCheck },
                 { id: 'settings', label: 'Settings', icon: Settings },
               ].map((item) => {

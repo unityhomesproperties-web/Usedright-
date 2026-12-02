@@ -175,7 +175,6 @@ export const FLAGSHIP_IPHONE_15_PRO_MAX_LISTING: DeviceListing = {
   ],
   foreignUsedStatus: 'Verified Foreign-Used',
   originEvidenceReviewed: true,
-  usedRightInspected: false,
   functionalTestStatus: 'Fully Functional',
   sourceCountry: 'United States',
   batchReference: 'US-AWB-99482-PRO',

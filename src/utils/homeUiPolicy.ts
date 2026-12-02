@@ -42,13 +42,11 @@ export function selectPopularDevices(
     const scoreA =
       (a.views || 0) +
       (a.modelReviewCount || 0) * 4 +
-      (a.sellerSalesCount || 0) +
-      (a.usedRightInspected ? 40 : 0);
+      (a.sellerSalesCount || 0);
     const scoreB =
       (b.views || 0) +
       (b.modelReviewCount || 0) * 4 +
-      (b.sellerSalesCount || 0) +
-      (b.usedRightInspected ? 40 : 0);
+      (b.sellerSalesCount || 0);
     if (scoreB !== scoreA) return scoreB - scoreA;
     return a.id.localeCompare(b.id);
   });

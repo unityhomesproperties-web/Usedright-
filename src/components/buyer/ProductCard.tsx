@@ -1,19 +1,33 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, BadgeCheck, Heart, MapPin, Star } from 'lucide-react';
-import { DeviceListing, ProductColorSwatch } from '../../types/marketplace';
 import {
-  buildConditionStatement,
-  getPrimaryCardWarning,
-  mapCosmeticGrade,
+  DeviceListing,
+  ProductColorSwatch,
+  VendorStorefront,
+} from '../../types/marketplace';
+import {
+  getFrontCardFaultDisclosure,
+  getNonDuplicatedCardStorage,
 } from '../../utils/deviceCondition';
 import { formatNaira } from '../../utils/marketplace';
-import { getCardReviewDisplay } from '../../utils/homeUiPolicy';
-import { getListingVendorState, getShortStateLabel } from '../../utils/nigerianStates';
-import { resolveColorHex } from '../../utils/productConfig';
+import {
+  getListingVendorState,
+  getShortStateLabel,
+} from '../../utils/nigerianStates';
+import {
+  getListingStartingPrice,
+  isBodyReplacedListing,
+  isCustomisedListing,
+  resolveColorHex,
+} from '../../utils/productConfig';
+import type { CampaignDto } from '../../utils/apiClient';
 import { SmartImage } from '../common/SmartImage';
+import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
 
 interface ProductCardProps {
   listing: DeviceListing;
+  vendors?: VendorStorefront[];
+  activeCampaigns?: CampaignDto[];
   onViewDetails: (listing: DeviceListing) => void;
   onAddToCart?: (listing: DeviceListing) => void;
   isSaved?: boolean;
@@ -65,8 +79,31 @@ function formatCardTitle(
   return `${listing.title} (${activeColor})`;
 }
 
+function resolveCampaignBadgeForListing(
+  listing: DeviceListing,
+  activeCampaigns: CampaignDto[] = []
+): string | undefined {
+  const matches = activeCampaigns.filter((c) => {
+    if (c.status !== 'active') return false;
+    if (c.vendorId && c.vendorId !== listing.sellerId) return false;
+    if (c.eligibleListingIds.length > 0) {
+      return c.eligibleListingIds.includes(listing.id);
+    }
+    if (c.eligibleCategories.length > 0) {
+      return c.eligibleCategories.includes(listing.category);
+    }
+    return c.campaignType === 'black_friday' || c.campaignType === 'starter_pack';
+  });
+  if (matches.some((c) => c.campaignType === 'starter_pack')) return 'STARTER PACK';
+  if (matches.some((c) => c.campaignType === 'black_friday')) return 'BLACK FRIDAY';
+  if (matches.some((c) => c.campaignType === 'flash_sale')) return 'FLASH SALE';
+  return undefined;
+}
+
 export const ProductCard: React.FC<ProductCardProps> = ({
   listing,
+  vendors,
+  activeCampaigns,
   onViewDetails,
   onAddToCart,
   isSaved = false,
@@ -82,35 +119,62 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const displayImage = activeSwatch?.image || listing.images[0];
   const displayTitle = formatCardTitle(listing, swatches, activeSwatch?.name || listing.color);
 
-  const { modelRating, modelReviewCount, sellerRating } = useMemo(
-    () => getCardReviewDisplay(listing),
+  const startingPriceSummary = useMemo(
+    () => getListingStartingPrice(listing),
     [listing]
   );
+  const effectiveCardPrice = startingPriceSummary.price;
+  const showStartingPrefix = Boolean(
+    listing.priceHasStartingPrefix || startingPriceSummary.hasMultiplePrices || startingPriceSummary.hasMultipleOptions
+  );
 
-  const promoLabel = listing.promoBadge || (listing.freeGift ? 'FREE GIFT' : undefined);
+  const isCustomised = isCustomisedListing(listing);
+  const isBodyReplaced = isBodyReplacedListing(listing);
+
+  const campaignBadge = useMemo(
+    () => resolveCampaignBadgeForListing(listing, activeCampaigns),
+    [listing, activeCampaigns]
+  );
+  const promoLabel =
+    listing.promoBadge ||
+    campaignBadge ||
+    (isCustomised ? 'CUSTOMISED' : undefined) ||
+    (isBodyReplaced ? 'BODY REPLACED' : undefined) ||
+    (listing.freeGift ? 'FREE GIFT' : undefined);
   const isDealOfWeek = promoLabel === 'DEAL OF THE WEEK';
+  const isBlackFriday = promoLabel === 'BLACK FRIDAY';
+  const isFlashSale = promoLabel === 'FLASH SALE';
+  const isStarterPackBadge = promoLabel === 'STARTER PACK';
   const isComboBundle = Boolean(listing.bundleItems && listing.bundleItems.length >= 2);
-  const vendorShortState = getShortStateLabel(getListingVendorState(listing));
 
-  const mappedGrade = useMemo(
-    () => mapCosmeticGrade(listing.cosmeticGrade),
-    [listing.cosmeticGrade]
+  const nonDuplicatedStorage = useMemo(
+    () => getNonDuplicatedCardStorage(listing, displayTitle),
+    [listing, displayTitle]
   );
-  const conditionStatement = useMemo(
-    () => buildConditionStatement({ listing }),
+
+  const frontFaultDisclosure = useMemo(
+    () => getFrontCardFaultDisclosure(listing),
     [listing]
   );
-  const primaryWarning = useMemo(
-    () => getPrimaryCardWarning(listing),
-    [listing]
+
+  const vendorLocation = useMemo(
+    () => getShortStateLabel(getListingVendorState(listing, vendors)),
+    [listing, vendors]
   );
-  const storageLabel = listing.storage || listing.storageCapacity;
+
+  const hasSellerRating =
+    typeof listing.sellerRating === 'number' &&
+    Number.isFinite(listing.sellerRating) &&
+    listing.sellerRating > 0;
 
   return (
-    <article className="group bg-white rounded-2xl border border-[#EAE6F0] shadow-sm hover:shadow-md hover:border-[#A981FF] transition-all duration-200 p-3 flex flex-col justify-between">
+    <article
+      data-testid={`product-card-${listing.id}`}
+      className="group bg-white rounded-2xl border border-[#EAE6F0] hover:border-[#A981FF] transition-all duration-200 p-3 flex flex-col justify-between"
+    >
       <div>
-        {/* 1. Image Container */}
-        <div className="aspect-square bg-[#F7F6FA] rounded-xl relative flex items-center justify-center p-2 overflow-hidden">
+        {/* 1. Clean Aspect-Square Image Stage (Promo/Deal Badge Top-Left + Wishlist Heart Top-Right; No Condition Grade Badges) */}
+        <div className="aspect-square bg-[#F7F6FA] rounded-xl relative flex items-center justify-center p-2.5 overflow-hidden">
           <button
             type="button"
             onClick={() => onViewDetails(listing)}
@@ -146,16 +210,37 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             )}
           </button>
 
-          {/* Cosmetic Grade Micro-Tag (Top-left) */}
-          <span
-            data-testid="card-cosmetic-grade"
-            className="absolute top-1.5 left-1.5 max-w-[calc(100%-2.75rem)] px-1.5 py-0.5 rounded-md bg-white/95 border border-[#D0BCFC] text-[8.5px] sm:text-[9px] font-semibold tracking-wide text-[#30102F] truncate pointer-events-none"
-          >
-            <span className="sm:hidden">{mappedGrade.shortBadge}</span>
-            <span className="hidden sm:inline">{mappedGrade.badgeText}</span>
-          </span>
+          {/* Promotions / Deals / Classification Badges Top-Left */}
+          {(promoLabel || (isCustomised && isBodyReplaced)) && (
+            <div className="absolute top-2 left-2 max-w-[calc(100%-3rem)] flex flex-wrap items-center gap-1 pointer-events-none">
+              {promoLabel && (
+                <span
+                  data-testid="card-promo-badge"
+                  className={`px-2 py-0.5 rounded-md text-[9px] font-semibold tracking-wide truncate ${
+                    isBlackFriday || isDealOfWeek
+                      ? 'bg-[#24212B] text-white border border-[#A981FF]/60'
+                      : isFlashSale || isStarterPackBadge
+                      ? 'bg-[#A981FF] text-white border border-[#B796FE]'
+                      : promoLabel === 'GIFT PACK'
+                      ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
+                      : 'bg-[#F5F0FF] text-[#24212B] border border-[#D0BCFC]'
+                  }`}
+                >
+                  {isDealOfWeek ? '🔥 DEAL OF THE WEEK' : isFlashSale ? '🔥 FLASH SALE' : promoLabel}
+                </span>
+              )}
+              {isBodyReplaced && promoLabel !== 'BODY REPLACED' && (
+                <span
+                  data-testid="card-body-replaced-badge"
+                  className="px-1.5 py-0.5 rounded-md bg-[#24212B] text-[#D0BCFC] border border-[#A981FF]/45 text-[9px] font-semibold tracking-wide truncate"
+                >
+                  BODY REPLACED
+                </span>
+              )}
+            </div>
+          )}
 
-          {/* Save Heart Button (Top-right) */}
+          {/* Save Heart Button (Top-Right) */}
           {onToggleSave && (
             <button
               type="button"
@@ -164,7 +249,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 onToggleSave(listing.id);
               }}
               aria-label={isSaved ? `Remove ${listing.title} from saved` : `Save ${listing.title}`}
-              className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center border transition-colors ${
+              className={`absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center border transition-colors ${
                 isSaved
                   ? 'bg-[#A981FF] border-[#A981FF] text-white'
                   : 'bg-white/95 border-[#EAE6F0] text-[#716B7B] hover:border-[#A981FF] hover:text-[#A981FF]'
@@ -173,85 +258,106 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
             </button>
           )}
+        </div>
 
-          {/* Vendor Promo / Deal Overlay Pill (Bottom-right) */}
-          {promoLabel && (
-            <span
-              className={`absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md text-[9px] font-semibold tracking-wide pointer-events-none ${
-                isDealOfWeek
-                  ? 'bg-[#FEF3C7] text-[#92400E] border border-[#FDE68A]'
-                  : promoLabel === 'GIFT PACK'
-                  ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
-                  : 'bg-[#F5F0FF] text-[#30102F] border border-[#D0BCFC]'
-              }`}
-            >
-              {promoLabel}
+        {/* 2. Vendor Store Name & Rating (Unboxed, Scannable Seller Credibility) */}
+        <div
+          data-testid="card-vendor-row"
+          className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-[#4A4356]"
+        >
+          <span className="inline-flex items-center gap-1 font-medium truncate min-w-0">
+            {listing.sellerVerified && (
+              <BadgeCheck className="w-3.5 h-3.5 text-[#7E4EF2] shrink-0" aria-hidden="true" />
+            )}
+            <span className="truncate">{listing.sellerName}</span>
+          </span>
+          {hasSellerRating && (
+            <span className="inline-flex items-center gap-0.5 font-semibold text-[#211B2B] tabular-nums shrink-0">
+              <Star className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" aria-hidden="true" />
+              <span>{listing.sellerRating.toFixed(1)}</span>
             </span>
           )}
         </div>
 
-        {/* 2. Brand & Storage Capacity Row */}
-        <div className="flex items-center justify-between gap-1.5 mt-2.5 text-[11px] min-h-[20px]">
-          <span className="text-[#716B7B] font-medium truncate">{listing.brand}</span>
-          {storageLabel && (
-            <span className="px-1.5 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0] text-[10px] font-medium text-[#30102F] shrink-0">
-              {storageLabel}
-            </span>
-          )}
-        </div>
-
-        {/* 3. Product Title */}
+        {/* 3. Crisp Product Title (plus non-duplicated storage only if missing from title & description) */}
         <button
           type="button"
           onClick={() => onViewDetails(listing)}
           className="text-left block w-full mt-1"
         >
-          <h3 className="text-[13px] font-medium text-[#211B2B] group-hover:text-[#A981FF] transition-colors line-clamp-2 leading-snug min-h-[2.25rem]">
+          <h3 className="text-[13px] font-medium text-[#211B2B] group-hover:text-[#7E4EF2] transition-colors line-clamp-2 leading-snug min-h-[2.25rem]">
             {displayTitle}
+            {nonDuplicatedStorage ? ` · ${nonDuplicatedStorage}` : ''}
           </h3>
         </button>
 
-        {/* 4. Concise Qualified Condition Statement */}
-        <p
-          data-testid="card-condition-statement"
-          className="mt-1 text-[11px] text-[#4A4356] line-clamp-2 leading-snug min-h-[1.875rem]"
-        >
-          {conditionStatement}
-        </p>
-
-        {/* Direct Card Warning Callout for Limitations / SIM Lock / Replaced Part / Untested */}
-        {primaryWarning && (
+        {/* Customised / Replaced-Body & Multi-Grade Compact Line */}
+        {isCustomised && listing.customisationSpec && (
+          <div className="mt-1 text-[10px] font-medium text-[#5B37B7] truncate">
+            Base: {listing.customisationSpec.originalManufacturer} {listing.customisationSpec.originalModel}
+          </div>
+        )}
+        {!isCustomised && isBodyReplaced && listing.replacedBodySpec && (
+          <div className="mt-1 text-[10px] font-medium text-[#4A4356] truncate">
+            Housing: {listing.replacedBodySpec.partOrigin} replacement
+          </div>
+        )}
+        {startingPriceSummary.availableGrades.length > 1 && (
           <div
-            data-testid="card-limitation-warning"
-            className={`mt-1.5 px-2 py-1 rounded-lg border text-[10px] font-medium flex items-center gap-1.5 ${
-              primaryWarning.tone === 'danger'
-                ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
-                : 'bg-[#FEF3C7]/60 border-[#FDE68A] text-[#92400E]'
-            }`}
+            data-testid="card-grade-summary"
+            className="mt-1 text-[10px] text-[#716B7B] truncate"
           >
-            <AlertTriangle className="w-3 h-3 shrink-0" />
-            <span className="truncate">{primaryWarning.label}</span>
+            {startingPriceSummary.availableGrades
+              .map((g) => formatCustomerConditionLabel(g))
+              .join(' · ')}
           </div>
         )}
 
-        {/* 5. Pricing Row (13px semi-bold + optional strikethrough) */}
-        <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5 tabular-nums">
-          <span className="text-[13px] font-semibold text-[#211B2B]">
-            {listing.priceHasStartingPrefix ? 'From ' : ''}
-            {formatNaira(listing.price)}
+        {/* 4. Concise Fault Note ONLY for Explicit Single-Unit (quantity === 1) Disclosed-Fault Listings */}
+        {frontFaultDisclosure.primary && (
+          <div
+            data-testid="card-limitation-warning"
+            className={`mt-1.5 px-2 py-1 rounded-lg border text-[10px] font-medium flex items-center gap-1.5 ${
+              frontFaultDisclosure.primary.tone === 'danger'
+                ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                : 'bg-[#FAF8F4] border-[#D0BCFC] text-[#24212B]'
+            }`}
+          >
+            <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              {frontFaultDisclosure.primary.label}
+              {frontFaultDisclosure.extraCount > 0
+                ? ` · +${frontFaultDisclosure.extraCount} more`
+                : ''}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Price, Vendor Location & Swatch/Bundle Row */}
+      <div className="pt-2 mt-1.5 space-y-2">
+        {/* 5. Dominant Naira Price + Genuine Strikethrough Only */}
+        <div className="flex flex-wrap items-baseline gap-1.5 tabular-nums">
+          <span className="text-[14px] font-semibold text-[#211B2B]">
+            {showStartingPrefix ? 'From ' : ''}
+            {formatNaira(effectiveCardPrice)}
           </span>
-          {listing.originalPrice && listing.originalPrice > listing.price && (
+          {listing.originalPrice && listing.originalPrice > effectiveCardPrice && (
             <span className="text-[11px] text-[#716B7B] line-through">
               {formatNaira(listing.originalPrice)}
             </span>
           )}
         </div>
 
-        {/* 6. Interactive Color Swatch Dots or 1-Tap Add Bundle */}
+        {/* 6. Vendor Location & Color Swatches (or Add Bundle Action) */}
         {isComboBundle && onAddToCart ? (
-          <div className="mt-2 space-y-1.5">
-            <div className="text-[10px] text-[#716B7B] truncate">
-              Includes {listing.bundleItems?.length} bundled items
+          <div className="space-y-1.5">
+            <div
+              data-testid="card-vendor-location"
+              className="inline-flex items-center gap-1 text-[11px] text-[#716B7B]"
+            >
+              <MapPin className="w-3 h-3 text-[#716B7B] shrink-0" aria-hidden="true" />
+              <span className="truncate">{vendorLocation}</span>
             </div>
             <button
               type="button"
@@ -265,80 +371,41 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </button>
           </div>
         ) : (
-          swatches.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 mt-2" role="group" aria-label="Color swatches">
-              {swatches.slice(0, 5).map((sw) => {
-                const isActive = sw.name.toLowerCase() === (activeSwatch?.name || '').toLowerCase();
-                return (
-                  <button
-                    key={sw.name}
-                    type="button"
-                    title={sw.name}
-                    aria-label={`Preview ${listing.model} in ${sw.name}`}
-                    aria-pressed={isActive}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedColor(sw.name);
-                    }}
-                    className={`w-4 h-4 rounded-full border border-black/15 transition-all ${
-                      isActive ? 'ring-2 ring-[#A981FF] ring-offset-1 scale-105' : 'hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: sw.hex }}
-                  />
-                );
-              })}
+          <div className="flex flex-wrap items-center justify-between gap-1.5 min-h-[20px]">
+            <div
+              data-testid="card-vendor-location"
+              className="inline-flex items-center gap-1 text-[11px] text-[#716B7B] min-w-0"
+            >
+              <MapPin className="w-3 h-3 text-[#716B7B] shrink-0" aria-hidden="true" />
+              <span className="truncate">{vendorLocation}</span>
             </div>
-          )
+            {swatches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0" role="group" aria-label="Color swatches">
+                {swatches.slice(0, 5).map((sw) => {
+                  const isActive = sw.name.toLowerCase() === (activeSwatch?.name || '').toLowerCase();
+                  return (
+                    <button
+                      key={sw.name}
+                      type="button"
+                      title={sw.name}
+                      aria-label={`Preview ${listing.model} in ${sw.name}`}
+                      aria-pressed={isActive}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedColor(sw.name);
+                      }}
+                      className={`w-4 h-4 rounded-full border border-black/15 transition-all ${
+                        isActive ? 'ring-2 ring-[#A981FF] ring-offset-1 scale-105' : 'hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: sw.hex }}
+                    />
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </div>
-
-      {/* 7. Separated Model Reviews & Vendor Identity Footer */}
-      <button
-        type="button"
-        onClick={() => onViewDetails(listing)}
-        className="border-t border-[#EAE6F0] pt-2 mt-2.5 flex flex-col gap-1 text-left w-full"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 w-full text-[9.5px] sm:text-[10px] text-[#716B7B]">
-          {modelRating !== null ? (
-            <span
-              data-testid="card-model-review"
-              className="inline-flex items-center gap-1 text-[#238653] font-medium tabular-nums whitespace-nowrap"
-            >
-              <Star className="w-2.5 h-2.5 fill-[#238653] text-[#238653] shrink-0" />
-              <span>
-                Model {modelRating.toFixed(2)}
-                {modelReviewCount !== null ? ` (${modelReviewCount})` : ''}
-              </span>
-            </span>
-          ) : (
-            <span data-testid="card-model-review-empty" className="text-[#716B7B] whitespace-nowrap">
-              No device reviews yet
-            </span>
-          )}
-          {sellerRating !== null && (
-            <span
-              data-testid="card-seller-rating"
-              className="inline-flex items-center gap-0.5 font-medium text-[#211B2B] tabular-nums whitespace-nowrap shrink-0"
-            >
-              <Star className="w-2.5 h-2.5 fill-[#211B2B] text-[#211B2B]" />
-              <span>Seller {sellerRating.toFixed(1)}</span>
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between gap-1.5 w-full">
-          <span className="inline-flex items-center gap-1 text-[11px] text-[#4A4356] font-medium truncate min-w-0">
-            <span className="truncate">{listing.sellerName}</span>
-            {listing.sellerVerified && (
-              <BadgeCheck className="w-3.5 h-3.5 text-[#A981FF] shrink-0" />
-            )}
-          </span>
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#F5F0FF] text-[#30102F] text-[10px] font-medium shrink-0">
-            <MapPin className="w-2.5 h-2.5 text-[#A981FF] shrink-0" />
-            {vendorShortState}
-          </span>
-        </div>
-      </button>
     </article>
   );
 };

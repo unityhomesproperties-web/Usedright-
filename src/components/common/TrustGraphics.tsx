@@ -1,4 +1,13 @@
 import React from 'react';
+import {
+  DeliveryTruck3DIcon,
+  FaultDisclosure3DIcon,
+  InspectionChecklist3DIcon,
+  InspectionClock3DIcon,
+  ProvenanceGlobe3DIcon,
+  SecurityLock3DIcon,
+  VendorStore3DIcon,
+} from './UrPlug3DIcons';
 
 export type TrustGraphicVariant =
   | 'provenance'
@@ -35,152 +44,21 @@ interface TrustTileIconProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
-const TRUST_CONTAINER_TONES: Record<TrustGraphicVariant, string> = {
-  provenance: 'bg-[#F5F0FF] border-[#D0BCFC]',
-  disclosure: 'bg-[#FFF5F5] border-[#FED7D7]',
-  vendor: 'bg-[#F5F0FF] border-[#D0BCFC]',
-  escrow: 'bg-[#ECFDF5] border-[#A7F3D0]',
-  inspection: 'bg-[#F5F0FF] border-[#D0BCFC]',
-  lock: 'bg-[#F5F0FF] border-[#D0BCFC]',
-  delivery: 'bg-[#F5F0FF] border-[#D0BCFC]',
-};
-
 export const TrustTileIcon: React.FC<TrustTileIconProps> = ({ variant, size = 'md' }) => {
-  const boxClass =
+  const iconClass =
     size === 'lg'
-      ? 'w-12 h-12 rounded-2xl'
+      ? 'w-12 h-12 shrink-0'
       : size === 'sm'
-      ? 'w-9 h-9 rounded-xl'
-      : 'w-11 h-11 rounded-xl';
-  const svgClass = size === 'lg' ? 'w-7 h-7' : size === 'sm' ? 'w-5 h-5' : 'w-6 h-6';
+      ? 'w-10 h-10 shrink-0'
+      : 'w-11 h-11 shrink-0';
 
-  return (
-    <div
-      className={`${boxClass} ${TRUST_CONTAINER_TONES[variant]} border flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(33,27,43,0.04)]`}
-    >
-      {variant === 'provenance' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <circle cx="15.5" cy="16.5" r="10.5" fill="#D0BCFC" stroke="#A981FF" strokeWidth="1.6" />
-          <ellipse cx="15.5" cy="16.5" rx="4.8" ry="10.5" stroke="#7E4EF2" strokeWidth="1.3" />
-          <path d="M5.5 16.5h20M7 12h17M7 21h17" stroke="#7E4EF2" strokeWidth="1.2" />
-          <circle cx="24" cy="8.5" r="4.8" fill="#238653" stroke="#FFFFFF" strokeWidth="1.5" />
-          <path
-            d="M22.1 8.5l1.3 1.3 2.5-2.5"
-            stroke="#FFFFFF"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-
-      {variant === 'disclosure' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <rect
-            x="5.5"
-            y="4.5"
-            width="18.5"
-            height="23"
-            rx="3.5"
-            fill="#FFFFFF"
-            stroke="#D9534F"
-            strokeWidth="1.6"
-          />
-          <rect x="9" y="8.5" width="9" height="2.4" rx="1.2" fill="#FED7D7" />
-          <path d="M9.5 14h9.5M9.5 18h6.5" stroke="#211B2B" strokeWidth="1.5" strokeLinecap="round" />
-          <circle cx="23.5" cy="21.5" r="5.5" fill="#D9534F" stroke="#FFFFFF" strokeWidth="1.5" />
-          <path d="M23.5 19v2.8M23.5 24.1h.01" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" />
-        </svg>
-      )}
-
-      {variant === 'vendor' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <path
-            d="M5.5 12l2.5-5.5h15.5L26 12v2a3 3 0 0 1-5 2.2A3 3 0 0 1 16 14a3 3 0 0 1-5 2.2A3 3 0 0 1 5.5 14v-2z"
-            fill="#D0BCFC"
-            stroke="#A981FF"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          <path d="M7.5 16.5V25h16.5v-8.5" fill="#FFFFFF" stroke="#7E4EF2" strokeWidth="1.5" strokeLinejoin="round" />
-          <rect x="12" y="19" width="5" height="6" rx="1" fill="#F5F0FF" stroke="#A981FF" strokeWidth="1.2" />
-          <circle cx="23.5" cy="23" r="5" fill="#A981FF" stroke="#FFFFFF" strokeWidth="1.5" />
-          <path
-            d="M21.5 23l1.4 1.4 2.7-2.8"
-            stroke="#FFFFFF"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-
-      {variant === 'escrow' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <path
-            d="M16 4.5L25 8v7c0 6-3.8 10.7-9 12.5-5.2-1.8-9-6.5-9-12.5V8l9-3.5z"
-            fill="#D1FAE5"
-            stroke="#238653"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-          <circle cx="16" cy="15.5" r="4.8" fill="#FFFFFF" stroke="#238653" strokeWidth="1.4" />
-          <path d="M16 13.3v2.3l1.7 1.1" stroke="#238653" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      )}
-
-      {variant === 'inspection' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <rect x="7" y="4.5" width="16" height="23" rx="3.5" fill="#FFFFFF" stroke="#A981FF" strokeWidth="1.6" />
-          <rect x="10" y="8" width="10" height="13" rx="1.5" fill="#F5F0FF" stroke="#D0BCFC" strokeWidth="1.2" />
-          <path
-            d="M12.5 14.5l1.8 1.8 3.5-3.6"
-            stroke="#7E4EF2"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <circle cx="23" cy="23" r="5" fill="#A981FF" stroke="#FFFFFF" strokeWidth="1.4" />
-          <path d="M21.2 23h3.6M23 21.2v3.6" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      )}
-
-      {variant === 'lock' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <path
-            d="M11 14v-3.2a5 5 0 0 1 10 0V14"
-            stroke="#7E4EF2"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          />
-          <rect x="7" y="14" width="18" height="13" rx="3.5" fill="#D0BCFC" stroke="#A981FF" strokeWidth="1.6" />
-          <circle cx="16" cy="19.5" r="2.2" fill="#FFFFFF" stroke="#7E4EF2" strokeWidth="1.2" />
-          <path d="M16 21.5v2.2" stroke="#7E4EF2" strokeWidth="1.5" strokeLinecap="round" />
-        </svg>
-      )}
-
-      {variant === 'delivery' && (
-        <svg viewBox="0 0 32 32" className={svgClass} fill="none" aria-hidden="true">
-          <path
-            d="M16 5L26 10v11.5L16 27 6 21.5V10L16 5z"
-            fill="#D0BCFC"
-            stroke="#A981FF"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-          />
-          <path d="M6 10l10 5.5L26 10M16 15.5V27" stroke="#7E4EF2" strokeWidth="1.4" strokeLinejoin="round" />
-          <circle cx="24" cy="22.5" r="4.8" fill="#238653" stroke="#FFFFFF" strokeWidth="1.4" />
-          <path
-            d="M22.2 22.5l1.2 1.2 2.4-2.4"
-            stroke="#FFFFFF"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      )}
-    </div>
-  );
+  if (variant === 'provenance') return <ProvenanceGlobe3DIcon className={iconClass} />;
+  if (variant === 'disclosure') return <FaultDisclosure3DIcon className={iconClass} />;
+  if (variant === 'vendor') return <VendorStore3DIcon className={iconClass} />;
+  if (variant === 'escrow') return <InspectionClock3DIcon className={iconClass} />;
+  if (variant === 'inspection') return <InspectionChecklist3DIcon className={iconClass} />;
+  if (variant === 'lock') return <SecurityLock3DIcon className={iconClass} />;
+  return <DeliveryTruck3DIcon className={iconClass} />;
 };
 
 interface VendorToolGraphicProps {

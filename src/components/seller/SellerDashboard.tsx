@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Cake,
   Store,
   PlusCircle,
   Package,
@@ -36,6 +37,8 @@ import {
   MapPin,
   BookOpen,
   KeyRound,
+  RotateCcw,
+  Wrench,
 } from 'lucide-react';
 import { VendorToolGraphic, VendorToolGraphicKey } from '../common/TrustGraphics';
 import {
@@ -47,6 +50,8 @@ import {
   AuditLogEntry,
   Category,
   CosmeticGrade,
+  CustomiseRequestDto,
+  CustomiseServiceDto,
   DeviceCondition,
   DeviceListing,
   DisputeRecord,
@@ -60,6 +65,11 @@ import {
   PlatformFeeConfig,
   PolicyDocument,
   ProductVariation,
+  ReplacedBodyComponent,
+  ReplacedBodyPartOrigin,
+  ReplacedBodySpec,
+  ReturnCaseDto,
+  StarterPackDto,
   UserReport,
   VendorPromotion,
   VendorStorefront,
@@ -73,12 +83,20 @@ import {
   calculateSellerServiceCharge,
   formatCountdown,
   formatNaira,
+  getSubcategoriesForCategory,
   NIGERIAN_BANKS,
   SELLER_FEE_RATE,
+  validateCustomisedDeviceIdentity,
   validateDeviceListing,
   validateNigerianBankAccount,
 } from '../../utils/marketplace';
+import {
+  getListingStartingPrice,
+  isBodyReplacedListing,
+  isCustomisedListing,
+} from '../../utils/productConfig';
 import { PLAIN_ENGLISH_ISSUE_PRESETS, toSimpleEnglish } from '../../utils/simpleEnglish';
+import { buildAutoPopulatedCategorySpecs } from '../../utils/deviceSpecs';
 import { VendorNavTab } from '../common/Navbar';
 import { SmartImage } from '../common/SmartImage';
 import { UnifiedTransactionChat } from '../chat/UnifiedTransactionChat';
@@ -89,6 +107,31 @@ import { reorderVendorListingSequence } from '../../utils/vendorBulk';
 import { computeVendorFinancialLedger } from '../../utils/vendorOperations';
 import { canRolePerformOrderAction } from '../../utils/transactionEngine';
 import { SAMPLE_COLLABORATION_CAMPAIGNS } from '../../data/marketingData';
+import {
+  CampaignDto,
+  CampaignType,
+  createVendorCampaignApi,
+  createVendorCustomisedListingApi,
+  createVendorCustomiseServiceApi,
+  createVendorStarterPackApi,
+  fetchCustomiseRequestsApi,
+  fetchCustomiseServicesApi,
+  fetchReturnCasesApi,
+  fetchVendorCampaignsApi,
+  fetchVendorStarterPacksApi,
+  fetchVerificationStatusApi,
+  getAuthSessionToken,
+  linkVendorCompatibleAccessoryApi,
+  proposeCustomiseScopeChangeApi,
+  quoteCustomiseRequestApi,
+  recordCustomiseHandoverApi,
+  respondReturnCaseApi,
+  saveVendorOnboardingPoliciesApi,
+  setVendorCampaignStatusApi,
+  updateBirthdayPrefsApi,
+  updateCustomiseProgressApi,
+  updateVendorStarterPackApi,
+} from '../../utils/apiClient';
 
 interface SellerDashboardProps {
   activeTab: VendorNavTab;
@@ -103,6 +146,7 @@ interface SellerDashboardProps {
   feeConfig?: PlatformFeeConfig;
   policies?: PolicyDocument[];
   evidenceBatches: ForeignUseEvidenceBatch[];
+  listingWishlistCounts?: Record<string, number>;
   auditLog?: AuditLogEntry[];
   onUpdateVendor: (updated: VendorStorefront) => void;
   onAddListing: (newListing: DeviceListing) => void;
@@ -169,6 +213,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   feeConfig,
   policies = [],
   evidenceBatches,
+  listingWishlistCounts = {},
   auditLog = [],
   onUpdateVendor,
   onAddListing,
@@ -236,9 +281,42 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [editingListing, setEditingListing] = useState<DeviceListing | null>(null);
   const [editPrice, setEditPrice] = useState<number>(0);
   const [editStock, setEditStock] = useState<number>(1);
+  const [editStatus, setEditStatus] = useState<DeviceListing['status']>('Active');
   const [editReason, setEditReason] = useState<string>('Market price update');
   const [editVariations, setEditVariations] = useState<ProductVariation[]>([]);
   const [editSavedMsg, setEditSavedMsg] = useState<string | null>(null);
+  const [newVarGrade, setNewVarGrade] = useState<CosmeticGrade>('Grade B');
+  const [newVarColor, setNewVarColor] = useState<string>('');
+  const [newVarStorage, setNewVarStorage] = useState<string>('128GB');
+  const [newVarPrice, setNewVarPrice] = useState<string>('');
+  const [newVarStock, setNewVarStock] = useState<string>('1');
+  const [newVarBattery, setNewVarBattery] = useState<string>('88');
+  const [addVarError, setAddVarError] = useState<string | null>(null);
+  const [editSpecs, setEditSpecs] = useState<Record<string, string>>({});
+
+  // Vendor Representative Birthday & Alert Preferences (Day & Month only)
+  const [vendorBirthDay, setVendorBirthDay] = useState('');
+  const [vendorBirthMonth, setVendorBirthMonth] = useState('');
+  const [vendorBirthdayOptIn, setVendorBirthdayOptIn] = useState(false);
+  const [vendorMarketingOptIn, setVendorMarketingOptIn] = useState(false);
+  const [vendorBdaySavedMsg, setVendorBdaySavedMsg] = useState<string | null>(null);
+  const [savingVendorBday, setSavingVendorBday] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'settings' || !getAuthSessionToken()) return;
+    let cancelled = false;
+    void fetchVerificationStatusApi().then((res) => {
+      if (cancelled || !res.ok || !res.data?.customer) return;
+      const c = res.data.customer;
+      setVendorBirthDay(c.birthDay ? String(c.birthDay) : '');
+      setVendorBirthMonth(c.birthMonth ? String(c.birthMonth) : '');
+      setVendorBirthdayOptIn(Boolean(c.birthdayOptIn));
+      setVendorMarketingOptIn(Boolean(c.marketingOptIn));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
 
   // Add Product wizard state
   const activeCategories = useMemo(
@@ -246,6 +324,26 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     [platformConfig.categories]
   );
   const [newCategory, setNewCategory] = useState<Category>(activeCategories[0]?.id || 'phones');
+  const [newSubcategory, setNewSubcategory] = useState<string>(
+    getSubcategoriesForCategory(activeCategories[0]?.id || 'phones')[0]?.id || ''
+  );
+  const [newIsCustomised, setNewIsCustomised] = useState(false);
+  const [newOrigManufacturer, setNewOrigManufacturer] = useState('Apple');
+  const [newOrigModel, setNewOrigModel] = useState('');
+  const [newRequestedFinish, setNewRequestedFinish] = useState('');
+  const [newModifiedParts, setNewModifiedParts] = useState('Back glass / outer housing');
+  const [newOriginalPartsRetained, setNewOriginalPartsRetained] = useState('Logic board, Face ID, display & cameras');
+  const [newWarrantyImpactNotes, setNewWarrantyImpactNotes] = useState(
+    'Original Apple manufacturer warranty no longer applies; UrPlug vendor workmanship warranty covers modification.'
+  );
+  const [newCustomDisclosureStatement, setNewCustomDisclosureStatement] = useState('');
+  const [newIsBodyReplaced, setNewIsBodyReplaced] = useState(false);
+  const [newReplacedComponents, setNewReplacedComponents] = useState<ReplacedBodyComponent[]>(['rear_housing']);
+  const [newBodyPartOrigin, setNewBodyPartOrigin] = useState<ReplacedBodyPartOrigin>('Original');
+  const [newBodyEvidenceAvailable, setNewBodyEvidenceAvailable] = useState(true);
+  const [newBodyAffectsFit, setNewBodyAffectsFit] = useState(false);
+  const [newBodyDisclosureSummary, setNewBodyDisclosureSummary] = useState('');
+  const [newBodyLimitations, setNewBodyLimitations] = useState('');
   const [newCondition, setNewCondition] = useState<DeviceCondition>('Foreign-Used');
   const [newTitle, setNewTitle] = useState('');
   const [newBrand, setNewBrand] = useState('Apple');
@@ -282,8 +380,50 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [newSelectedIssues, setNewSelectedIssues] = useState<string[]>([]);
   const [newCustomIssue, setNewCustomIssue] = useState('');
   const [newImageUrl, setNewImageUrl] = useState('');
+  const [newSeries, setNewSeries] = useState('');
+  const [newScreenSize, setNewScreenSize] = useState('');
+  const [newScreenType, setNewScreenType] = useState('');
+  const [newOsChip, setNewOsChip] = useState('');
+  const [newReleaseDate, setNewReleaseDate] = useState('');
+  const [newConnectivity, setNewConnectivity] = useState('');
+  const [newWeight, setNewWeight] = useState('');
+  const [specsManuallyEdited, setSpecsManuallyEdited] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState<string[]>([]);
   const [addFormSuccess, setAddFormSuccess] = useState<string | null>(null);
+
+  const syncAutoPopulatedAddSpecs = () => {
+    const autoSpecs = buildAutoPopulatedCategorySpecs({
+      category: newCategory,
+      brand: newBrand,
+      model: newModel,
+      title: newTitle,
+      storage: newStorage,
+      ram: newRam,
+      color: newColor,
+      modelYear: newModelYear ? Number(newModelYear) : undefined,
+      yearMade: newYearMade ? Number(newYearMade) : undefined,
+      isWifiOnly: newSimLockStatus === 'Wi-Fi Only',
+      simStatus:
+        newSimLockStatus === 'Wi-Fi Only'
+          ? 'Wi-Fi Only'
+          : newSimLockStatus === 'Carrier Locked'
+          ? 'Carrier Locked'
+          : 'Unlocked (Physical + eSIM)',
+    });
+    setNewSeries(autoSpecs.Series || '');
+    setNewScreenSize(autoSpecs['Screen Size'] || '');
+    setNewScreenType(autoSpecs['Screen Type'] || '');
+    setNewOsChip(autoSpecs['Operating System / Chip'] || '');
+    setNewReleaseDate(autoSpecs['Release Date'] || '');
+    setNewConnectivity(autoSpecs['Connectivity / 5G'] || '');
+    setNewWeight(autoSpecs.Weight || '');
+  };
+
+  useEffect(() => {
+    if (specsManuallyEdited) return;
+    syncAutoPopulatedAddSpecs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newCategory, newBrand, newModel, newModelYear, newStorage, newRam, newSimLockStatus, specsManuallyEdited]);
 
   // Evidence inline form state (no window.prompt)
   const [showEvidenceForm, setShowEvidenceForm] = useState(false);
@@ -295,7 +435,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [evFileName, setEvFileName] = useState('');
   const [evFeedback, setEvFeedback] = useState<string | null>(null);
 
-  // Storefront edit state
+  // Storefront & Return/Warranty Policy edit state
   const [storeDesc, setStoreDesc] = useState(vendor.description);
   const [storeLocation, setStoreLocation] = useState(vendor.location);
   const [storeState, setStoreState] = useState(
@@ -309,12 +449,107 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [storePickupLoc, setStorePickupLoc] = useState(vendor.pickupLocation || '');
   const [storeSaved, setStoreSaved] = useState(false);
   const [settingsLocationSaved, setSettingsLocationSaved] = useState(false);
+  const [storeAddWarrantyMonths, setStoreAddWarrantyMonths] = useState<0 | 3 | 6 | 12>(
+    ([0, 3, 6, 12].includes(Number(vendor.additionalWarrantyMonths))
+      ? Number(vendor.additionalWarrantyMonths)
+      : 3) as 0 | 3 | 6 | 12
+  );
+  const [storeWarrantyCoverage, setStoreWarrantyCoverage] = useState(
+    vendor.warrantyCoverage || 'Motherboard, display failure (non-impact), battery, charging port, speakers & mic'
+  );
+  const [storeWarrantyExclusions, setStoreWarrantyExclusions] = useState(
+    vendor.warrantyExclusions || 'Cracked screens, drops, liquid spills, and pre-disclosed listing faults'
+  );
+  const [storeWarrantyClaimProcess, setStoreWarrantyClaimProcess] = useState(
+    vendor.warrantyClaimProcess || 'Message vendor via Order Chat with photo/video within warranty window'
+  );
+  const [storePoliciesFeedback, setStorePoliciesFeedback] = useState<string | null>(null);
 
-  // Promotions & Combo Deal state
-  const [promoTitle, setPromoTitle] = useState('');
-  const [promoCode, setPromoCode] = useState('');
-  const [promoDiscount, setPromoDiscount] = useState('5');
-  const [promoNotice, setPromoNotice] = useState<string | null>(null);
+  // Compatible Accessories Linker & Starter Packs state
+  const [compatDeviceId, setCompatDeviceId] = useState('');
+  const [compatAccId, setCompatAccId] = useState('');
+  const [compatNote, setCompatNote] = useState('Tested exact fit & charging power compatibility');
+  const [compatFeedback, setCompatFeedback] = useState<string | null>(null);
+
+  const [vendorStarterPacks, setVendorStarterPacks] = useState<
+    Array<StarterPackDto & { ordersCount?: number; revenueNaira?: number }>
+  >([]);
+  const [spLoading, setSpLoading] = useState(false);
+  const [spTitle, setSpTitle] = useState('');
+  const [spMainId, setSpMainId] = useState('');
+  const [spAccessoryIds, setSpAccessoryIds] = useState<string[]>([]);
+  const [spPrice, setSpPrice] = useState('');
+  const [spStock, setSpStock] = useState('5');
+  const [spPromoLabel, setSpPromoLabel] = useState('Starter Pack');
+  const [spError, setSpError] = useState<string | null>(null);
+  const [spSuccess, setSpSuccess] = useState<string | null>(null);
+  const [editingSpId, setEditingSpId] = useState<string | null>(null);
+  const [editSpPrice, setEditSpPrice] = useState('');
+  const [editSpStock, setEditSpStock] = useState('');
+  const [editSpPromoLabel, setEditSpPromoLabel] = useState('');
+  const [editSpSaving, setEditSpSaving] = useState(false);
+
+  // 30-Day Return Queue state
+  const [vendorReturns, setVendorReturns] = useState<ReturnCaseDto[]>([]);
+  const [returnRespDraft, setReturnRespDraft] = useState<Record<string, string>>({});
+  const [returnCostDraft, setReturnCostDraft] = useState<Record<string, string>>({});
+  const [returnFeedback, setReturnFeedback] = useState<string | null>(null);
+
+  // Customise Studio Tools state
+  const [customiseServices, setCustomiseServices] = useState<CustomiseServiceDto[]>([]);
+  const [customiseRequests, setCustomiseRequests] = useState<CustomiseRequestDto[]>([]);
+  const [csTitle, setCsTitle] = useState('');
+  const [csDesc, setCsDesc] = useState('');
+  const [csModels, setCsModels] = useState('iPhone 13 Pro Max, iPhone 14 Pro Max');
+  const [csPricingType, setCsPricingType] = useState<'fixed' | 'quote_based'>('fixed');
+  const [csPrice, setCsPrice] = useState('85000');
+  const [csTurnaround, setCsTurnaround] = useState('5');
+  const [csWorkMonths, setCsWorkMonths] = useState('3');
+  const [csPartsMonths, setCsPartsMonths] = useState('3');
+  const [csFeedback, setCsFeedback] = useState<string | null>(null);
+
+  const [clTitle, setClTitle] = useState('');
+  const [clCategory, setClCategory] = useState<'phones' | 'laptops' | 'tablets' | 'smartwatches' | 'gaming'>('phones');
+  const [clBrand, setClBrand] = useState('Apple');
+  const [clModel, setClModel] = useState('iPhone 13 Pro Max');
+  const [clOrigMfr, setClOrigMfr] = useState('Apple');
+  const [clOrigModel, setClOrigModel] = useState('iPhone 13 Pro Max');
+  const [clFinish, setClFinish] = useState('17 Pro Cosmic Orange Style Housing');
+  const [clPrice, setClPrice] = useState('690000');
+  const [clStock, setClStock] = useState('2');
+  const [clModParts, setClModParts] = useState('Custom rear chassis housing & camera bezel');
+  const [clRetainedParts, setClRetainedParts] = useState('Original Apple A15 logic board, Face ID, display & cameras');
+  const [clWarrantyImpact, setClWarrantyImpact] = useState('Original OEM warranty void; 3-month vendor workmanship warranty applies.');
+  const [clDisclosure, setClDisclosure] = useState('Built on an original foreign-used iPhone 13 Pro Max logic board with custom rear housing conversion.');
+  const [clFeedback, setClFeedback] = useState<string | null>(null);
+
+  const [quoteAmountDraft, setQuoteAmountDraft] = useState<Record<string, string>>({});
+  const [quoteNotesDraft, setQuoteNotesDraft] = useState<Record<string, string>>({});
+  const [handoverDirDraft, setHandoverDirDraft] = useState<Record<string, 'inbound_to_vendor' | 'outbound_to_customer'>>({});
+  const [handoverImeiDraft, setHandoverImeiDraft] = useState<Record<string, string>>({});
+  const [handoverCondDraft, setHandoverCondDraft] = useState<Record<string, string>>({});
+  const [scopeDescDraft, setScopeDescDraft] = useState<Record<string, string>>({});
+  const [scopeCostDraft, setScopeCostDraft] = useState<Record<string, string>>({});
+  const [custReqFeedback, setCustReqFeedback] = useState<string | null>(null);
+
+  // Promotions & Combo Deal state (Full 9-type Independent Vendor Campaign Centre)
+  const [vendorCampaigns, setVendorCampaigns] = useState<CampaignDto[]>([]);
+  const [campaignsLoading, setCampaignsLoading] = useState(false);
+  const [campTitle, setCampTitle] = useState('');
+  const [campType, setCampType] = useState<CampaignType>('product_discount');
+  const [campDiscountType, setCampDiscountType] = useState<'percentage' | 'fixed' | 'free_delivery' | 'cashback' | 'free_gift'>('percentage');
+  const [campDiscountValue, setCampDiscountValue] = useState('10');
+  const [campPromoCode, setCampPromoCode] = useState('');
+  const [campBudgetNaira, setCampBudgetNaira] = useState('100000');
+  const [campMaxUses, setCampMaxUses] = useState('50');
+  const [campMinQty, setCampMinQty] = useState('1');
+  const [campCashbackPct, setCampCashbackPct] = useState('5');
+  const [campFreeDelThresh, setCampFreeDelThresh] = useState('150000');
+  const [campFreeGiftListingId, setCampFreeGiftListingId] = useState('');
+  const [campStartsAt, setCampStartsAt] = useState('');
+  const [campEndsAt, setCampEndsAt] = useState('');
+  const [campLaunchDraft, setCampLaunchDraft] = useState(false);
+  const [promoNotice, setPromoNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const [comboPrimaryId, setComboPrimaryId] = useState<string>(vendorListings[0]?.id || '');
   const [comboSecondaryId, setComboSecondaryId] = useState<string>(vendorListings[1]?.id || '');
   const [comboBundlePrice, setComboBundlePrice] = useState<string>('');
@@ -322,6 +557,64 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [comboTitle, setComboTitle] = useState<string>('');
   const [comboError, setComboError] = useState<string | null>(null);
   const [comboSuccess, setComboSuccess] = useState<string | null>(null);
+
+  const loadVendorCampaigns = async () => {
+    if (!getAuthSessionToken()) return;
+    setCampaignsLoading(true);
+    try {
+      const res = await fetchVendorCampaignsApi();
+      if (res.ok && res.data?.campaigns) {
+        setVendorCampaigns(res.data.campaigns);
+      }
+    } finally {
+      setCampaignsLoading(false);
+    }
+  };
+
+  const loadVendorStarterPacks = async () => {
+    if (!getAuthSessionToken()) return;
+    setSpLoading(true);
+    try {
+      const res = await fetchVendorStarterPacksApi(vendor.id);
+      if (res.ok && res.data?.starterPacks) {
+        setVendorStarterPacks(res.data.starterPacks);
+      }
+    } finally {
+      setSpLoading(false);
+    }
+  };
+
+  const loadVendorReturns = async () => {
+    if (!getAuthSessionToken()) return;
+    const res = await fetchReturnCasesApi();
+    if (res.ok && res.data?.returnCases) {
+      setVendorReturns(res.data.returnCases.filter((r) => r.vendorId === vendor.id));
+    }
+  };
+
+  const loadVendorCustomiseStudio = async () => {
+    if (!getAuthSessionToken()) return;
+    const [svcRes, reqRes] = await Promise.all([
+      fetchCustomiseServicesApi(vendor.id, true),
+      fetchCustomiseRequestsApi(),
+    ]);
+    if (svcRes.ok && svcRes.data?.services) setCustomiseServices(svcRes.data.services);
+    if (reqRes.ok && reqRes.data?.requests) {
+      setCustomiseRequests(reqRes.data.requests.filter((r) => r.vendorId === vendor.id));
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'promotions') {
+      void loadVendorCampaigns();
+      void loadVendorStarterPacks();
+    } else if (activeTab === 'orders') {
+      void loadVendorReturns();
+      void loadVendorCustomiseStudio();
+    } else if (activeTab === 'products') {
+      void loadVendorCustomiseStudio();
+    }
+  }, [activeTab]);
 
   // Bank Payouts & Escrow state
   const [payoutBankName, setPayoutBankName] = useState<string>(
@@ -432,11 +725,70 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     setEditingListing(listing);
     setEditPrice(listing.price);
     setEditStock(listing.stockQuantity ?? listing.totalStock ?? 1);
+    setEditStatus(listing.status);
     setEditReason('Market adjustment');
     setEditVariations(
       listing.variations ? listing.variations.map((v) => ({ ...v })) : []
     );
+    setNewVarGrade('Grade B');
+    setNewVarColor(listing.color || 'Space Black');
+    setNewVarStorage(listing.storage || '128GB');
+    setNewVarPrice(String(listing.price));
+    setNewVarStock('1');
+    setNewVarBattery(String(listing.batteryHealth || 88));
+    setAddVarError(null);
     setEditSavedMsg(null);
+    const baseAuto = buildAutoPopulatedCategorySpecs({
+      category: listing.category,
+      brand: listing.brand,
+      model: listing.model,
+      title: listing.title,
+      storage: listing.storage,
+      ram: listing.ram,
+      color: listing.color,
+      modelYear: listing.modelYear,
+      yearMade: listing.yearMade,
+      operatingSystem: listing.operatingSystem,
+      processor: listing.processor,
+      screenSize: listing.screenSize,
+      simStatus: listing.simStatus,
+      isWifiOnly: listing.isWifiOnly,
+      categorySpecs: listing.categorySpecs,
+    });
+    setEditSpecs({
+      ...baseAuto,
+      ...(listing.categorySpecs || {}),
+    });
+  };
+
+  const handleAddVariationInModal = () => {
+    if (!editingListing) return;
+    setAddVarError(null);
+    const parsedPrice = Number(newVarPrice);
+    const parsedStock = Math.max(0, Number(newVarStock) || 0);
+    const parsedBattery = Math.min(100, Math.max(50, Number(newVarBattery) || 88));
+    if (!newVarColor.trim()) {
+      setAddVarError('Enter a colour name for the new configuration.');
+      return;
+    }
+    if (!Number.isFinite(parsedPrice) || parsedPrice < 1000) {
+      setAddVarError('Enter a valid Naira price (at least ₦1,000).');
+      return;
+    }
+    const newVar: ProductVariation = {
+      id: `var-${editingListing.id}-${Date.now()}`,
+      color: newVarColor.trim(),
+      storage: newVarStorage.trim() || undefined,
+      grade: newVarGrade,
+      cosmeticGrade: newVarGrade,
+      price: Math.round(parsedPrice),
+      stockQuantity: parsedStock,
+      isAvailable: parsedStock > 0,
+      batteryHealth: parsedBattery,
+      conditionSummary: `${newVarGrade} configuration added by vendor`,
+    };
+    setEditVariations((prev) => [...prev, newVar]);
+    setNewVarStock('1');
   };
 
   const handleSaveListingEdits = (e: React.FormEvent) => {
@@ -453,13 +805,31 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       ? nextVariations.reduce((sum, v) => sum + v.stockQuantity, 0)
       : Math.max(0, editStock);
 
+    const availableVarPrices = nextVariations
+      ? nextVariations
+          .filter((v) => v.stockQuantity > 0 && v.price >= 1000)
+          .map((v) => v.price)
+      : [];
+    const fallbackVarPrices = nextVariations
+      ? nextVariations.filter((v) => v.price >= 1000).map((v) => v.price)
+      : [];
+    const effectiveBasePrice =
+      availableVarPrices.length > 0
+        ? Math.min(...availableVarPrices)
+        : fallbackVarPrices.length > 0
+          ? Math.min(...fallbackVarPrices)
+          : Math.max(1000, editPrice);
+
     onUpdateListing(
       editingListing.id,
       {
-        price: Math.max(1000, editPrice),
+        price: effectiveBasePrice,
         stockQuantity: totalStock,
         totalStock,
+        status: editStatus,
         variations: nextVariations,
+        categorySpecs: editSpecs,
+        screenSize: editSpecs['Screen Size'] || editingListing.screenSize,
       },
       editReason
     );
@@ -476,8 +846,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     );
   };
 
-  const handleCreateListing = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitNewListing = (targetStatus: 'Active' | 'Draft') => {
     setAddFormErrors([]);
     setAddFormSuccess(null);
 
@@ -541,9 +910,24 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       otherRepairsNotes: newPreviousRepairs.trim() || 'Tested clean.',
     };
 
+    const replacedBodySpecCandidate: ReplacedBodySpec | undefined = newIsBodyReplaced
+      ? {
+          hasReplacedBody: true,
+          replacedComponents: newReplacedComponents,
+          partOrigin: newBodyPartOrigin,
+          evidenceAvailable: newBodyEvidenceAvailable,
+          affectsStandardAccessoryFit: newBodyAffectsFit,
+          disclosureSummary:
+            newBodyDisclosureSummary.trim() ||
+            `Device body/housing component(s) (${newReplacedComponents.map((c) => c.replace(/_/g, ' ')).join(', ')}) replaced; ${newBodyPartOrigin} part origin.`,
+          limitations: newBodyLimitations.trim() || undefined,
+        }
+      : undefined;
+
     const candidate: Partial<DeviceListing> = {
       title: newTitle.trim() || `${newBrand} ${newModel} (Pre-Owned)`,
       category: newCategory,
+      subcategory: newSubcategory || undefined,
       condition: newCondition,
       brand: newBrand.trim(),
       model: newModel.trim(),
@@ -576,17 +960,53 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       batteryHealth: newCategory === 'phones' ? Number(newBatteryHealth) || 85 : undefined,
       batchReference: newBatchRef.trim(),
       imeiOrSerial: newImeiOrSerial.trim(),
+      isBodyReplaced: newIsBodyReplaced,
+      replacedBodySpec: replacedBodySpecCandidate,
     };
 
-    const validation = validateDeviceListing(candidate, platformConfig);
-    if (!validation.valid) {
-      setAddFormErrors(validation.errors);
-      return;
+    const customCheck = newIsCustomised
+      ? validateCustomisedDeviceIdentity({
+          isCustomised: true,
+          title: candidate.title || '',
+          brand: candidate.brand,
+          model: candidate.model,
+          originalManufacturer: newOrigManufacturer,
+          originalModel: newOrigModel || newModel,
+          customisationSpec: {
+            originalManufacturer: newOrigManufacturer,
+            originalModel: newOrigModel || newModel,
+            requestedFinish: newRequestedFinish,
+          },
+        })
+      : { valid: true, errors: [] as string[] };
+
+    if (targetStatus === 'Draft') {
+      const draftErrors: string[] = [...customCheck.errors];
+      if (!candidate.brand?.trim() || !candidate.model?.trim()) {
+        draftErrors.push('Brand and Model are required even when saving a draft.');
+      }
+      if (!candidate.price || candidate.price < 1000) {
+        draftErrors.push('Enter a valid starting Naira price (at least ₦1,000) for your draft.');
+      }
+      if (newIsBodyReplaced && newReplacedComponents.length === 0) {
+        draftErrors.push('Select at least one replaced body component for Replaced-Body disclosure.');
+      }
+      if (draftErrors.length > 0) {
+        setAddFormErrors(draftErrors);
+        return;
+      }
+    } else {
+      const validation = validateDeviceListing(candidate, platformConfig);
+      if (!validation.valid || !customCheck.valid) {
+        setAddFormErrors([...customCheck.errors, ...validation.errors]);
+        return;
+      }
     }
 
     const newListing: DeviceListing = {
       id: `dev-${Date.now()}`,
       category: newCategory,
+      subcategory: newSubcategory || undefined,
       condition: newCondition,
       title: candidate.title!,
       brand: candidate.brand!,
@@ -618,7 +1038,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       originEvidenceReviewed: evidenceBatches.some(
         (b) => b.batchNumber === newBatchRef.trim() && b.status === 'Verified'
       ),
-      usedRightInspected: false,
       sourceCountry: newSourceCountry,
       batchReference: newBatchRef.trim(),
       imeiOrSerial: newImeiOrSerial.trim(),
@@ -647,21 +1066,70 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       warrantyPolicyNotes: vendor.warrantyPolicy,
       deliveryFee: 3000,
       freeDeliveryEligible: candidate.price! >= 500000,
-      status: 'Active',
+      status: targetStatus,
       createdAt: new Date().toISOString().slice(0, 10),
       views: 1,
       stockQuantity: Math.max(1, Number(newStock) || 1),
       totalStock: Math.max(1, Number(newStock) || 1),
+      isCustomised: newIsCustomised,
+      customisationSpec: newIsCustomised
+        ? {
+            originalManufacturer: newOrigManufacturer.trim(),
+            originalModel: (newOrigModel || newModel).trim(),
+            requestedFinish: newRequestedFinish.trim() || 'Custom Finish',
+            modifiedParts: newModifiedParts
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+            originalPartsRetained: newOriginalPartsRetained
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+            warrantyImpactNotes: newWarrantyImpactNotes.trim(),
+            disclosureStatement:
+              newCustomDisclosureStatement.trim() ||
+              `Customised ${newOrigManufacturer} ${newOrigModel || newModel} with ${newRequestedFinish || 'custom housing'}.`,
+          }
+        : undefined,
+      isBodyReplaced: newIsBodyReplaced,
+      replacedBodySpec: replacedBodySpecCandidate,
+      screenSize: newScreenSize.trim() || undefined,
+      operatingSystem: newOsChip.split('·')[0]?.trim() || undefined,
+      processor: newOsChip.split('·')[1]?.trim() || undefined,
+      categorySpecs: {
+        ...(newSeries.trim() ? { Series: newSeries.trim() } : {}),
+        ...(newScreenSize.trim() ? { 'Screen Size': newScreenSize.trim() } : {}),
+        ...(newScreenType.trim() ? { 'Screen Type': newScreenType.trim() } : {}),
+        ...(newOsChip.trim() ? { 'Operating System / Chip': newOsChip.trim() } : {}),
+        ...(newReleaseDate.trim() ? { 'Release Date': newReleaseDate.trim() } : {}),
+        ...(newConnectivity.trim() ? { 'Connectivity / 5G': newConnectivity.trim() } : {}),
+        ...(newWeight.trim() ? { Weight: newWeight.trim() } : {}),
+        ...(newRam.trim() ? { 'RAM / Memory': newRam.trim() } : {}),
+      },
     };
 
     onAddListing(newListing);
-    setAddFormSuccess(`Published "${newListing.title}" cleanly to the marketplace.`);
+    setAddFormSuccess(
+      targetStatus === 'Draft'
+        ? `Saved "${newListing.title}" as a Draft in your inventory.`
+        : `Published "${newListing.title}" cleanly to the marketplace.`
+    );
     setNewTitle('');
     setNewModel('');
     setNewImeiOrSerial('');
     setNewSelectedIssues([]);
     setNewCustomIssue('');
+    setNewIsCustomised(false);
+    setNewIsBodyReplaced(false);
+    setNewBodyDisclosureSummary('');
+    setNewBodyLimitations('');
+    setSpecsManuallyEdited(false);
     setShowAddForm(false);
+  };
+
+  const handleCreateListing = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitNewListing('Active');
   };
 
   const handleSubmitEvidenceBatch = (e: React.FormEvent) => {
@@ -694,28 +1162,80 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     setEvFeedback(`Batch ${newBatch.batchNumber} submitted for verification.`);
   };
 
-  const handleCreatePromo = (e: React.FormEvent) => {
+  const handleCreatePromo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!promoTitle.trim()) return;
+    if (!campTitle.trim()) return;
+    setPromoNotice(null);
+
+    if (getAuthSessionToken()) {
+      const res = await createVendorCampaignApi({
+        title: campTitle.trim(),
+        campaignType: campType,
+        discountType: campDiscountType,
+        discountValue: Number(campDiscountValue) || 0,
+        status: campLaunchDraft ? 'draft' : 'active',
+        fundingSource: 'vendor_funded',
+        fundingShares: { vendorPct: 100, platformPct: 0 },
+        promoCode: campPromoCode.trim() ? campPromoCode.trim().toUpperCase() : null,
+        budgetNaira: Math.max(0, Number(campBudgetNaira) || 0),
+        maxUses: Math.max(0, Number(campMaxUses) || 0),
+        perBuyerLimit: 1,
+        minPurchaseQuantity:
+          campType === 'buy_more_save_more' ? Math.max(2, Number(campMinQty) || 2) : Math.max(1, Number(campMinQty) || 1),
+        cashbackPercent: campType === 'cashback' ? Math.max(1, Number(campCashbackPct) || 5) : 0,
+        freeDeliveryThresholdNaira:
+          campType === 'free_delivery' ? Math.max(0, Number(campFreeDelThresh) || 0) : 0,
+        freeGiftListingId:
+          campType === 'free_gift_accessory' && campFreeGiftListingId ? campFreeGiftListingId : null,
+        startsAt: campStartsAt ? new Date(campStartsAt).toISOString() : null,
+        endsAt: campEndsAt ? new Date(campEndsAt).toISOString() : null,
+      });
+      if (!res.ok) {
+        setPromoNotice({ tone: 'error', text: res.error || 'Could not launch vendor campaign.' });
+        return;
+      }
+      setPromoNotice({
+        tone: 'info',
+        text: `Campaign "${res.data?.campaign.title}" is ${res.data?.campaign.status === 'draft' ? 'saved as draft' : 'live immediately'} (100% Vendor-Funded · No pre-approval required).`,
+      });
+      setCampTitle('');
+      setCampPromoCode('');
+      await loadVendorCampaigns();
+      return;
+    }
+
     const nextPromo: VendorPromotion = {
       id: `promo-${Date.now()}`,
-      name: promoTitle.trim(),
-      description: `Vendor discount of ${promoDiscount}% across selected foreign-used tech.`,
-      code: promoCode.trim().toUpperCase() || undefined,
-      discountType: 'percentage',
-      discountValue: Math.max(1, Number(promoDiscount) || 5),
+      name: campTitle.trim(),
+      description: `Vendor-funded ${campType.replace(/_/g, ' ')} campaign.`,
+      code: campPromoCode.trim().toUpperCase() || undefined,
+      discountType: campDiscountType === 'fixed' ? 'fixed' : 'percentage',
+      discountValue: Math.max(1, Number(campDiscountValue) || 5),
       startDate: new Date().toISOString().slice(0, 10),
       endDate: '2026-12-31',
-      active: true,
+      active: !campLaunchDraft,
       eligibleCategories: ['phones', 'laptops'],
     };
     onUpdateVendor({
       ...vendor,
       promotions: [nextPromo, ...vendor.promotions],
     });
-    setPromoTitle('');
-    setPromoCode('');
-    setPromoNotice(`Promotion "${nextPromo.name}" is now active on your storefront.`);
+    setCampTitle('');
+    setCampPromoCode('');
+    setPromoNotice({ tone: 'info', text: `Campaign "${nextPromo.name}" is now active on your storefront.` });
+  };
+
+  const handleToggleVendorCampaignStatus = async (
+    id: string,
+    nextStatus: 'active' | 'paused' | 'ended'
+  ) => {
+    const res = await setVendorCampaignStatusApi(id, nextStatus);
+    if (!res.ok) {
+      setPromoNotice({ tone: 'error', text: res.error || 'Unable to update campaign status.' });
+      return;
+    }
+    setPromoNotice({ tone: 'info', text: `Campaign status updated to ${nextStatus}.` });
+    await loadVendorCampaigns();
   };
 
   const comboPrimaryListing =
@@ -1352,7 +1872,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   <label className="block font-medium text-[#211B2B] mb-1">Category</label>
                   <select
                     value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value as Category)}
+                    onChange={(e) => {
+                      const nextCat = e.target.value as Category;
+                      setNewCategory(nextCat);
+                      setNewSubcategory(getSubcategoriesForCategory(nextCat)[0]?.id || '');
+                    }}
                     className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
                   >
                     {activeCategories.map((c) => (
@@ -1361,6 +1885,205 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                {getSubcategoriesForCategory(newCategory).length > 0 && (
+                  <div>
+                    <label className="block font-medium text-[#211B2B] mb-1">Subcategory</label>
+                    <select
+                      aria-label="Subcategory"
+                      value={newSubcategory}
+                      onChange={(e) => setNewSubcategory(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                    >
+                      {getSubcategoriesForCategory(newCategory).map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 lg:col-span-3 p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5">
+                  <label className="flex items-center gap-2 font-semibold text-[#211B2B] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newIsCustomised}
+                      onChange={(e) => setNewIsCustomised(e.target.checked)}
+                      className="accent-[#A981FF]"
+                    />
+                    <span>Customised / Body-Converted Device (e.g. iPhone 13 Pro Max in 17 Pro Housing)</span>
+                  </label>
+                  {newIsCustomised && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Original Manufacturer *</label>
+                        <input
+                          type="text"
+                          value={newOrigManufacturer}
+                          onChange={(e) => setNewOrigManufacturer(e.target.value)}
+                          placeholder="e.g. Apple"
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Original Base Model *</label>
+                        <input
+                          type="text"
+                          value={newOrigModel}
+                          onChange={(e) => setNewOrigModel(e.target.value)}
+                          placeholder="e.g. iPhone 13 Pro Max"
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Custom Finish / Style *</label>
+                        <input
+                          type="text"
+                          value={newRequestedFinish}
+                          onChange={(e) => setNewRequestedFinish(e.target.value)}
+                          placeholder="e.g. 17 Pro Cosmic Orange Style"
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Modified Parts (comma separated)</label>
+                        <input
+                          type="text"
+                          value={newModifiedParts}
+                          onChange={(e) => setNewModifiedParts(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Original Parts Retained</label>
+                        <input
+                          type="text"
+                          value={newOriginalPartsRetained}
+                          onChange={(e) => setNewOriginalPartsRetained(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Warranty Impact Disclosure</label>
+                        <input
+                          type="text"
+                          value={newWarrantyImpactNotes}
+                          onChange={(e) => setNewWarrantyImpactNotes(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 lg:col-span-3">
+                        <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Honest Customer Disclosure Statement</label>
+                        <input
+                          type="text"
+                          value={newCustomDisclosureStatement}
+                          onChange={(e) => setNewCustomDisclosureStatement(e.target.value)}
+                          placeholder="e.g. Original Apple iPhone 13 Pro Max internals inside custom rear housing."
+                          className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-[#EAE6F0] space-y-2.5">
+                    <label className="flex items-center gap-2 font-semibold text-[#211B2B] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newIsBodyReplaced}
+                        onChange={(e) => setNewIsBodyReplaced(e.target.checked)}
+                        className="accent-[#A981FF]"
+                      />
+                      <span>Replaced-Body Device (Back Glass, Frame, Housing, or Hinge Replaced)</span>
+                    </label>
+                    {newIsBodyReplaced && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+                        <div className="sm:col-span-2 lg:col-span-3">
+                          <div className="text-[11px] font-medium text-[#211B2B] mb-1">Replaced Body Components *</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                { id: 'full_body', label: 'Full Body / Housing' },
+                                { id: 'rear_housing', label: 'Rear Housing' },
+                                { id: 'front_frame', label: 'Front Frame' },
+                                { id: 'back_cover', label: 'Back Glass / Cover' },
+                              ] as Array<{ id: ReplacedBodyComponent; label: string }>
+                            ).map((comp) => {
+                              const active = newReplacedComponents.includes(comp.id);
+                              return (
+                                <button
+                                  key={comp.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setNewReplacedComponents((prev) =>
+                                      active ? prev.filter((c) => c !== comp.id) : [...prev, comp.id]
+                                    )
+                                  }
+                                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
+                                    active
+                                      ? 'bg-[#24212B] text-white border-[#24212B]'
+                                      : 'bg-white text-[#4A4356] border-[#EAE6F0]'
+                                  }`}
+                                >
+                                  {comp.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Part Origin *</label>
+                          <select
+                            value={newBodyPartOrigin}
+                            onChange={(e) => setNewBodyPartOrigin(e.target.value as ReplacedBodyPartOrigin)}
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                          >
+                            <option value="Original">Original / OEM Donor Part</option>
+                            <option value="Aftermarket">Aftermarket Replacement Part</option>
+                            <option value="Unknown">Unknown / Undisclosed Origin</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Replaced-Body Disclosure Summary</label>
+                          <input
+                            type="text"
+                            value={newBodyDisclosureSummary}
+                            onChange={(e) => setNewBodyDisclosureSummary(e.target.value)}
+                            placeholder="e.g. Rear glass and titanium frame replaced with OEM donor housing; Face ID original."
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                          />
+                        </div>
+                        <label className="flex items-center gap-2 text-[11px] text-[#211B2B]">
+                          <input
+                            type="checkbox"
+                            checked={newBodyEvidenceAvailable}
+                            onChange={(e) => setNewBodyEvidenceAvailable(e.target.checked)}
+                            className="accent-[#A981FF]"
+                          />
+                          <span>Repair / part invoice evidence available</span>
+                        </label>
+                        <label className="flex items-center gap-2 text-[11px] text-[#211B2B]">
+                          <input
+                            type="checkbox"
+                            checked={newBodyAffectsFit}
+                            onChange={(e) => setNewBodyAffectsFit(e.target.checked)}
+                            className="accent-[#A981FF]"
+                          />
+                          <span>Affects standard case/water-resistance fit</span>
+                        </label>
+                        <div>
+                          <input
+                            type="text"
+                            value={newBodyLimitations}
+                            onChange={(e) => setNewBodyLimitations(e.target.value)}
+                            placeholder="Optional water-resistance / fit note"
+                            className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -1649,6 +2372,131 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 </div>
               </div>
 
+              {/* Automatic Product Specifications (Vendor-Editable) */}
+              <div
+                data-testid="vendor-auto-specs-panel"
+                className="p-4 rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#24212B]">
+                      Product Specifications (Auto-Populated — Editable)
+                    </div>
+                    <p className="text-[11px] text-[#716B7B]">
+                      Automatically matched from Brand &amp; Model for the Product Detail specs table. Adjust any field if needed.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpecsManuallyEdited(false);
+                      syncAutoPopulatedAddSpecs();
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-white hover:bg-[#F5F0FF] text-[11px] font-semibold text-[#5B37B7]"
+                  >
+                    Reset to Auto Specs
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">Series</label>
+                    <input
+                      type="text"
+                      aria-label="Specification Series"
+                      value={newSeries}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewSeries(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">Screen Size</label>
+                    <input
+                      type="text"
+                      aria-label="Specification Screen Size"
+                      value={newScreenSize}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewScreenSize(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">Screen Type</label>
+                    <input
+                      type="text"
+                      aria-label="Specification Screen Type"
+                      value={newScreenType}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewScreenType(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">
+                      Operating System / Chip
+                    </label>
+                    <input
+                      type="text"
+                      aria-label="Specification Operating System and Chip"
+                      value={newOsChip}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewOsChip(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">Release Date</label>
+                    <input
+                      type="text"
+                      aria-label="Specification Release Date"
+                      value={newReleaseDate}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewReleaseDate(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">
+                      Connectivity / 5G
+                    </label>
+                    <input
+                      type="text"
+                      aria-label="Specification Connectivity"
+                      value={newConnectivity}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewConnectivity(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#24212B] mb-1">Weight</label>
+                    <input
+                      type="text"
+                      aria-label="Specification Weight"
+                      value={newWeight}
+                      onChange={(e) => {
+                        setSpecsManuallyEdited(true);
+                        setNewWeight(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Plain-English Disclosed Issues */}
               <div className="p-4 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] space-y-2.5">
                 <div className="font-semibold text-[#C53030] flex items-center gap-1.5">
@@ -1733,13 +2581,20 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 </div>
               )}
 
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setShowAddForm(false)}
                     className="px-4 py-2.5 rounded-xl border border-[#EAE6F0] text-[#211B2B] font-medium"
                   >
                     Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => submitNewListing('Draft')}
+                    className="px-4 py-2.5 rounded-xl border border-[#D0BCFC] bg-[#FAF8F4] hover:bg-[#F5F0FF] text-[#24212B] font-semibold"
+                  >
+                    Save as Draft
                   </button>
                   <button
                     type="submit"
@@ -1917,13 +2772,32 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                               <div className="text-[11px] text-[#716B7B]">
                                 {item.cosmeticGrade}
                                 {item.variations && item.variations.length > 0
-                                  ? ` · ${item.variations.length} variants`
+                                  ? ` · ${item.variations.length} variants (From ${formatNaira(getListingStartingPrice(item).price)})`
                                   : ''}
                                 {item.batchReference ? ` · ${item.batchReference}` : ''}
                               </div>
+                              {(isCustomisedListing(item) || isBodyReplacedListing(item)) && (
+                                <div className="flex flex-wrap gap-1 mt-0.5">
+                                  {isCustomisedListing(item) && (
+                                    <span className="px-1.5 py-0.5 rounded bg-[#24212B] text-[#D0BCFC] text-[9px] font-bold uppercase tracking-wider">
+                                      Customised
+                                    </span>
+                                  )}
+                                  {isBodyReplacedListing(item) && (
+                                    <span className="px-1.5 py-0.5 rounded bg-[#F5F0FF] border border-[#D0BCFC] text-[#24212B] text-[9px] font-bold uppercase tracking-wider">
+                                      Body Replaced
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                               {item.disclosedFaults && item.disclosedFaults.length > 0 && (
                                 <div className="text-[10px] text-[#C53030] truncate max-w-[220px]">
                                   Disclosed: {item.disclosedFaults.join(', ')}
+                                </div>
+                              )}
+                              {(listingWishlistCounts[item.id] ?? 0) > 0 && (
+                                <div className="text-[10px] font-medium text-[#6B3FA0] tabular-nums">
+                                  ♥ {listingWishlistCounts[item.id]} buyer{listingWishlistCounts[item.id] === 1 ? '' : 's'} saved
                                 </div>
                               )}
                             </div>
@@ -1992,37 +2866,56 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                         </td>
                         <td className="py-3 px-3 align-middle whitespace-nowrap text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextStatus = isPaused ? 'Active' : 'Paused';
-                                onUpdateListing(
-                                  item.id,
-                                  { status: nextStatus },
-                                  `Vendor toggled status to ${nextStatus}`
-                                );
-                                setInventoryToast(
-                                  `${item.title} is now ${nextStatus === 'Paused' ? 'Paused (hidden from buyers)' : 'Active live on storefront'}.`
-                                );
-                              }}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-medium ${
-                                isPaused
-                                  ? 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
-                                  : 'bg-white border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
-                              }`}
-                            >
-                              {isPaused ? (
-                                <>
-                                  <Play className="w-3 h-3 text-[#A981FF]" />
-                                  Resume
-                                </>
-                              ) : (
-                                <>
-                                  <Pause className="w-3 h-3 text-[#716B7B]" />
-                                  Pause
-                                </>
-                              )}
-                            </button>
+                            {item.status === 'Draft' ? (
+                              <button
+                                type="button"
+                                data-testid={`vendor-publish-draft-${item.id}`}
+                                onClick={() => {
+                                  onUpdateListing(
+                                    item.id,
+                                    { status: 'Active' },
+                                    'Vendor published draft listing'
+                                  );
+                                  setInventoryToast(`${item.title} is now published live on the marketplace.`);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+                              >
+                                <Play className="w-3 h-3" />
+                                Publish
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextStatus = isPaused ? 'Active' : 'Paused';
+                                  onUpdateListing(
+                                    item.id,
+                                    { status: nextStatus },
+                                    `Vendor toggled status to ${nextStatus}`
+                                  );
+                                  setInventoryToast(
+                                    `${item.title} is now ${nextStatus === 'Paused' ? 'Paused (hidden from buyers)' : 'Active live on storefront'}.`
+                                  );
+                                }}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-medium ${
+                                  isPaused
+                                    ? 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
+                                    : 'bg-white border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
+                                }`}
+                              >
+                                {isPaused ? (
+                                  <>
+                                    <Play className="w-3 h-3 text-[#A981FF]" />
+                                    Resume
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pause className="w-3 h-3 text-[#716B7B]" />
+                                    Pause
+                                  </>
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => openEditModal(item)}
@@ -2038,6 +2931,350 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   })}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Compatible Accessories Linker (Same-Vendor Priority) */}
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-[#A981FF]" />
+                  Link Compatible Accessories (Complete Your Setup)
+                </h3>
+                <p className="text-[#716B7B] mt-0.5">
+                  Explicitly pair your devices with chargers, cases, audio gear, or sleeves so they appear first in buyers&apos; Complete Your Setup panel.
+                </p>
+              </div>
+            </div>
+            {compatFeedback && (
+              <div className="p-2.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
+                {compatFeedback}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setCompatFeedback(null);
+                const dId =
+                  compatDeviceId ||
+                  vendorListings.find(
+                    (l) => !['accessories', 'computer_accessories', 'audio'].includes(l.category)
+                  )?.id;
+                const aId =
+                  compatAccId ||
+                  vendorListings.find((l) =>
+                    ['accessories', 'computer_accessories', 'audio'].includes(l.category)
+                  )?.id;
+                if (!dId || !aId) {
+                  setCompatFeedback('Add at least one device and one accessory listing to link them.');
+                  return;
+                }
+                const res = await linkVendorCompatibleAccessoryApi(dId, {
+                  accessoryListingId: aId,
+                  compatibilityNotes: compatNote.trim() || undefined,
+                });
+                if (!res.ok) {
+                  setCompatFeedback(res.error || 'Could not link compatible accessory.');
+                  return;
+                }
+                setCompatFeedback('Linked compatible accessory cleanly — now prioritized on product page.');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end"
+            >
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Device Listing</label>
+                <select
+                  value={compatDeviceId}
+                  onChange={(e) => setCompatDeviceId(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                >
+                  <option value="">Select device...</option>
+                  {vendorListings
+                    .filter((l) => !['accessories', 'computer_accessories', 'audio'].includes(l.category))
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.title}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Compatible Accessory</label>
+                <select
+                  value={compatAccId}
+                  onChange={(e) => setCompatAccId(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                >
+                  <option value="">Select accessory...</option>
+                  {vendorListings
+                    .filter((l) => ['accessories', 'computer_accessories', 'audio'].includes(l.category))
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.title} ({formatNaira(l.price)})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Compatibility Note</label>
+                <input
+                  type="text"
+                  value={compatNote}
+                  onChange={(e) => setCompatNote(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+              >
+                Link Accessory
+              </button>
+            </form>
+          </div>
+
+          {/* Customise Studio: Services & Verified Customised Listings */}
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6F0] pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-[#A981FF]" />
+                  UrPlug Customise Studio (Bespoke Services &amp; Converted Builds)
+                </h3>
+                <p className="text-[#716B7B] mt-0.5">
+                  Offer transparent conversion/customisation services or list ready-made customised builds while always naming the original base model.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#FAF8F4] border border-[#D0BCFC] text-[#24212B] font-medium">
+                {customiseServices.length} Service(s) · {customiseRequests.length} Request(s)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Publish Customise Service */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setCsFeedback(null);
+                  const res = await createVendorCustomiseServiceApi({
+                    title: csTitle.trim(),
+                    description: csDesc.trim(),
+                    compatibleModels: csModels
+                      .split(',')
+                      .map((m) => m.trim())
+                      .filter(Boolean),
+                    pricingType: csPricingType,
+                    basePriceNaira: Math.max(0, Number(csPrice) || 0),
+                    turnaroundDays: Math.max(1, Number(csTurnaround) || 5),
+                    workmanshipWarrantyMonths: Math.max(0, Number(csWorkMonths) || 3),
+                    partsWarrantyMonths: Math.max(0, Number(csPartsMonths) || 3),
+                    isActive: true,
+                  });
+                  if (!res.ok) {
+                    setCsFeedback(res.error || 'Could not publish customise service.');
+                    return;
+                  }
+                  setCsTitle('');
+                  setCsDesc('');
+                  setCsFeedback('Customisation service published to UrPlug Customise Marketplace.');
+                  await loadVendorCustomiseStudio();
+                }}
+                className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5"
+              >
+                <div className="font-semibold text-[#211B2B]">Publish Customisation Service</div>
+                {csFeedback && (
+                  <div className="p-2 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
+                    {csFeedback}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  required
+                  value={csTitle}
+                  onChange={(e) => setCsTitle(e.target.value)}
+                  placeholder="Service Title (e.g. iPhone 13 Pro -> 17 Pro Titanium Housing)"
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  value={csDesc}
+                  onChange={(e) => setCsDesc(e.target.value)}
+                  placeholder="Describe housing swap, tolerances, retained OEM parts..."
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <input
+                  type="text"
+                  required
+                  value={csModels}
+                  onChange={(e) => setCsModels(e.target.value)}
+                  placeholder="Compatible base models (comma separated)"
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <select
+                    value={csPricingType}
+                    onChange={(e) => setCsPricingType(e.target.value as 'fixed' | 'quote_based')}
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  >
+                    <option value="fixed">Fixed Price</option>
+                    <option value="quote_based">Quote-Based</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    value={csPrice}
+                    onChange={(e) => setCsPrice(e.target.value)}
+                    placeholder="Base ₦"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={csTurnaround}
+                    onChange={(e) => setCsTurnaround(e.target.value)}
+                    placeholder="Days"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={csWorkMonths}
+                    onChange={(e) => setCsWorkMonths(e.target.value)}
+                    placeholder="Work Warranty (mo)"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+                >
+                  Publish Customise Service
+                </button>
+              </form>
+
+              {/* Publish Ready Customised Device Listing */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setClFeedback(null);
+                  const res = await createVendorCustomisedListingApi({
+                    title: clTitle.trim(),
+                    category: clCategory,
+                    brand: clBrand.trim(),
+                    model: clModel.trim(),
+                    price: Math.max(1000, Number(clPrice) || 0),
+                    stockQuantity: Math.max(1, Number(clStock) || 1),
+                    cosmeticGrade: 'Grade A',
+                    images: [],
+                    originalManufacturer: clOrigMfr.trim(),
+                    originalModel: clOrigModel.trim(),
+                    requestedFinish: clFinish.trim(),
+                    modifiedParts: clModParts.split(',').map((s) => s.trim()).filter(Boolean),
+                    originalPartsRetained: clRetainedParts.split(',').map((s) => s.trim()).filter(Boolean),
+                    warrantyImpactNotes: clWarrantyImpact.trim(),
+                    disclosureStatement: clDisclosure.trim(),
+                  });
+                  if (!res.ok) {
+                    setClFeedback(res.error || 'Could not publish customised device listing.');
+                    return;
+                  }
+                  setClTitle('');
+                  setClFeedback('Verified customised device published with honest original base model disclosure.');
+                }}
+                className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5"
+              >
+                <div className="font-semibold text-[#211B2B]">Publish Ready-Made Customised Device</div>
+                {clFeedback && (
+                  <div className="p-2 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
+                    {clFeedback}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  required
+                  value={clTitle}
+                  onChange={(e) => setClTitle(e.target.value)}
+                  placeholder="Title MUST include base model (e.g. Customised iPhone 13 Pro Max — 17 Pro Finish)"
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  <select
+                    value={clCategory}
+                    onChange={(e) => setClCategory(e.target.value as any)}
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  >
+                    <option value="phones">Phones</option>
+                    <option value="laptops">Laptops</option>
+                    <option value="tablets">Tablets</option>
+                    <option value="smartwatches">Smartwatches</option>
+                    <option value="gaming">Gaming</option>
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={clOrigMfr}
+                    onChange={(e) => {
+                      setClOrigMfr(e.target.value);
+                      setClBrand(e.target.value);
+                    }}
+                    placeholder="Original Brand"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={clOrigModel}
+                    onChange={(e) => {
+                      setClOrigModel(e.target.value);
+                      setClModel(e.target.value);
+                    }}
+                    placeholder="Original Base Model"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={clFinish}
+                    onChange={(e) => setClFinish(e.target.value)}
+                    placeholder="Custom finish"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                  <input
+                    type="number"
+                    required
+                    value={clPrice}
+                    onChange={(e) => setClPrice(e.target.value)}
+                    placeholder="Price ₦"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    value={clStock}
+                    onChange={(e) => setClStock(e.target.value)}
+                    placeholder="Stock"
+                    className="px-2 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={clDisclosure}
+                  onChange={(e) => setClDisclosure(e.target.value)}
+                  placeholder="Disclosure statement"
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#24212B] hover:bg-[#3A3545] text-white font-semibold"
+                >
+                  Publish Customised Build
+                </button>
+              </form>
             </div>
           </div>
         </div>
@@ -2563,6 +3800,339 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* 30-Day Return Requests Queue */}
+          <div className="pt-4 border-t border-[#EAE6F0] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-[#A981FF]" />
+                  Mandatory 30-Day Returns &amp; Delivery Cost Queue ({vendorReturns.length})
+                </h3>
+                <p className="text-[11px] text-[#716B7B]">
+                  Defective, wrong, missing, or undisclosed-fault returns carry 100% vendor return delivery responsibility. Voluntary goodwill change-of-mind returns split delivery 50% vendor / 50% buyer.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadVendorReturns()}
+                className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] text-[11px] font-medium text-[#211B2B]"
+              >
+                Refresh Returns
+              </button>
+            </div>
+            {returnFeedback && (
+              <div className="p-2.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B]">
+                {returnFeedback}
+              </div>
+            )}
+            {vendorReturns.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-xs text-[#716B7B]">
+                No 30-day return requests filed for your storefront orders.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {vendorReturns.map((ret) => (
+                  <div
+                    key={ret.id}
+                    className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-semibold text-[#211B2B]">
+                          {ret.orderNumber}
+                        </span>{' '}
+                        · {ret.reason.replace(/_/g, ' ')}
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-white border border-[#EAE6F0] text-[11px] font-medium capitalize">
+                        {ret.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <p className="text-[#4A4356]">{ret.description}</p>
+                    <div className="text-[11px] text-[#716B7B]">
+                      {ret.isVoluntaryGoodwill
+                        ? 'Voluntary Goodwill Return · 50% / 50% delivery split'
+                        : 'Vendor-Responsible Return · 100% vendor delivery share'}{' '}
+                      · Refund: {formatNaira(ret.refundAmountNaira)}
+                    </div>
+                    {['requested', 'vendor_responded'].includes(ret.status) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={returnRespDraft[ret.id] || ''}
+                          onChange={(e) =>
+                            setReturnRespDraft((p) => ({ ...p, [ret.id]: e.target.value }))
+                          }
+                          placeholder="Response & return drop-off/pickup instructions..."
+                          className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={returnCostDraft[ret.id] || ''}
+                          onChange={(e) =>
+                            setReturnCostDraft((p) => ({ ...p, [ret.id]: e.target.value }))
+                          }
+                          placeholder="Delivery ₦"
+                          className="w-28 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await respondReturnCaseApi(ret.id, {
+                              decision: 'approved',
+                              response:
+                                (returnRespDraft[ret.id] || '').trim() ||
+                                'Return approved under 30-day policy.',
+                              returnDeliveryCostNaira: returnCostDraft[ret.id]
+                                ? Number(returnCostDraft[ret.id])
+                                : undefined,
+                            });
+                            setReturnFeedback(
+                              res.ok ? 'Return approved.' : res.error || 'Failed to update return.'
+                            );
+                            await loadVendorReturns();
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
+                        >
+                          Approve Return
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await respondReturnCaseApi(ret.id, {
+                              decision: 'rejected',
+                              response:
+                                (returnRespDraft[ret.id] || '').trim() ||
+                                'Rejected with inspection evidence.',
+                            });
+                            setReturnFeedback(
+                              res.ok ? 'Response recorded.' : res.error || 'Failed to update return.'
+                            );
+                            await loadVendorReturns();
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-medium"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Incoming Customise Requests Queue */}
+          <div className="pt-4 border-t border-[#EAE6F0] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-[#A981FF]" />
+                Bespoke Customisation Requests ({customiseRequests.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => void loadVendorCustomiseStudio()}
+                className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] text-[11px] font-medium text-[#211B2B]"
+              >
+                Sync Requests
+              </button>
+            </div>
+            {custReqFeedback && (
+              <div className="p-2.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B]">
+                {custReqFeedback}
+              </div>
+            )}
+            {customiseRequests.length === 0 ? (
+              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-xs text-[#716B7B]">
+                No customisation requests received yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {customiseRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <strong className="text-[#211B2B]">
+                          {req.originalManufacturer} {req.originalModel} → {req.requestedFinish}
+                        </strong>
+                        <span className="ml-2 text-[#716B7B]">({req.customerName})</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-white border border-[#EAE6F0] capitalize font-medium">
+                        {req.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <p className="text-[#4A4356]">{req.workScope}</p>
+
+                    {req.status === 'submitted' && (
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="number"
+                          min={1000}
+                          value={quoteAmountDraft[req.id] || ''}
+                          onChange={(e) =>
+                            setQuoteAmountDraft((p) => ({ ...p, [req.id]: e.target.value }))
+                          }
+                          placeholder="Quote ₦"
+                          className="w-32 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                        <input
+                          type="text"
+                          value={quoteNotesDraft[req.id] || ''}
+                          onChange={(e) =>
+                            setQuoteNotesDraft((p) => ({ ...p, [req.id]: e.target.value }))
+                          }
+                          placeholder="Scope & turnaround notes..."
+                          className="flex-1 min-w-[200px] px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await quoteCustomiseRequestApi(req.id, {
+                              quoteAmountNaira: Number(quoteAmountDraft[req.id]) || 85000,
+                              quoteNotes:
+                                (quoteNotesDraft[req.id] || '').trim() ||
+                                'Includes housing, seals, and workmanship warranty.',
+                            });
+                            setCustReqFeedback(
+                              res.ok ? 'Quote sent to buyer.' : res.error || 'Quote failed.'
+                            );
+                            await loadVendorCustomiseStudio();
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
+                        >
+                          Send Quote
+                        </button>
+                      </div>
+                    )}
+
+                    {['paid', 'in_progress', 'quote_accepted'].includes(req.status) && (
+                      <div className="space-y-2 pt-1 border-t border-[#EAE6F0]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            value={handoverDirDraft[req.id] || 'inbound_to_vendor'}
+                            onChange={(e) =>
+                              setHandoverDirDraft((p) => ({
+                                ...p,
+                                [req.id]: e.target.value as any,
+                              }))
+                            }
+                            className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                          >
+                            <option value="inbound_to_vendor">Inbound Handover</option>
+                            <option value="outbound_to_customer">Outbound Return</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={handoverImeiDraft[req.id] || ''}
+                            onChange={(e) =>
+                              setHandoverImeiDraft((p) => ({ ...p, [req.id]: e.target.value }))
+                            }
+                            placeholder="IMEI / Serial (stored masked)"
+                            className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono"
+                          />
+                          <input
+                            type="text"
+                            value={handoverCondDraft[req.id] || ''}
+                            onChange={(e) =>
+                              setHandoverCondDraft((p) => ({ ...p, [req.id]: e.target.value }))
+                            }
+                            placeholder="Condition check notes"
+                            className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await recordCustomiseHandoverApi(req.id, {
+                                direction: handoverDirDraft[req.id] || 'inbound_to_vendor',
+                                deviceIdentity: `${req.originalManufacturer} ${req.originalModel}`,
+                                imeiOrSerial: handoverImeiDraft[req.id] || undefined,
+                                existingCondition:
+                                  (handoverCondDraft[req.id] || '').trim() ||
+                                  'Verified power on & Face ID intact',
+                              });
+                              setCustReqFeedback(
+                                res.ok
+                                  ? 'Handover logged with masked device serial.'
+                                  : res.error || 'Handover failed.'
+                              );
+                              await loadVendorCustomiseStudio();
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-medium text-[#211B2B]"
+                          >
+                            Log Handover
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextStage =
+                                req.status === 'in_progress' ? 'completed' : 'in_progress';
+                              const res = await updateCustomiseProgressApi(req.id, {
+                                stage: nextStage,
+                                note: `Marked ${nextStage.replace(/_/g, ' ')} by workshop`,
+                              });
+                              setCustReqFeedback(
+                                res.ok ? `Progress updated to ${nextStage}.` : res.error || 'Update failed.'
+                              );
+                              await loadVendorCustomiseStudio();
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#24212B] text-white font-semibold"
+                          >
+                            {req.status === 'in_progress' ? 'Mark Completed' : 'Start Work'}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={scopeDescDraft[req.id] || ''}
+                            onChange={(e) =>
+                              setScopeDescDraft((p) => ({ ...p, [req.id]: e.target.value }))
+                            }
+                            placeholder="Scope change reason (requires customer approval)"
+                            className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                          />
+                          <input
+                            type="number"
+                            min={1000}
+                            value={scopeCostDraft[req.id] || ''}
+                            onChange={(e) =>
+                              setScopeCostDraft((p) => ({ ...p, [req.id]: e.target.value }))
+                            }
+                            placeholder="Extra ₦"
+                            className="w-28 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const res = await proposeCustomiseScopeChangeApi(req.id, {
+                                description:
+                                  (scopeDescDraft[req.id] || '').trim() ||
+                                  'Additional internal flex replacement',
+                                additionalCostNaira: Number(scopeCostDraft[req.id]) || 15000,
+                              });
+                              setCustReqFeedback(
+                                res.ok
+                                  ? 'Scope change sent to buyer for explicit approval.'
+                                  : res.error || 'Could not propose scope change.'
+                              );
+                              await loadVendorCustomiseStudio();
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-[#F5F0FF] text-[#24212B] font-medium"
+                          >
+                            Propose Scope Change
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -3178,58 +4748,606 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             </form>
           </div>
 
-          {/* Discount Promo Codes */}
+          {/* Independent Vendor Campaign Centre (Direct Launch — Zero Pre-Approval) */}
           <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
-            <h2 className="text-base font-semibold text-[#211B2B]">Store Discount Codes</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#211B2B]">
+                  Independent Vendor Campaign Centre
+                </h2>
+                <p className="text-[11px] text-[#716B7B]">
+                  Launch 100% vendor-funded storefront campaigns directly without waiting for admin approval. Platform/shared subsidies remain restricted to UrPlug authorization.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] font-semibold text-[#30102F]">
+                Funding Attribution: 100% Vendor-Funded
+              </span>
+            </div>
+
             {promoNotice && (
-              <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
-                {promoNotice}
+              <div
+                className={`p-3 rounded-xl border font-medium ${
+                  promoNotice.tone === 'error'
+                    ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
+                }`}
+              >
+                {promoNotice.text}
               </div>
             )}
-            <form onSubmit={handleCreatePromo} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-              <input
-                type="text"
-                required
-                value={promoTitle}
-                onChange={(e) => setPromoTitle(e.target.value)}
-                placeholder="Promotion title"
-                className="sm:col-span-2 px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
-              />
-              <input
-                type="text"
-                value={promoCode}
-                onChange={(e) => setPromoCode(e.target.value)}
-                placeholder="Promo code (optional)"
-                className="px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] uppercase"
-              />
-              <div className="flex gap-2">
+
+            <form onSubmit={handleCreatePromo} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-[#211B2B] mb-1">Campaign Headline</label>
+                <input
+                  type="text"
+                  required
+                  value={campTitle}
+                  onChange={(e) => setCampTitle(e.target.value)}
+                  placeholder="e.g. Weekend Flagship Flash Drop"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Campaign Type (All 9 Types)</label>
+                <select
+                  value={campType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as CampaignType;
+                    setCampType(nextType);
+                    if (nextType === 'free_delivery') setCampDiscountType('free_delivery');
+                    else if (nextType === 'cashback') setCampDiscountType('cashback');
+                    else if (nextType === 'free_gift_accessory') setCampDiscountType('free_gift');
+                    else setCampDiscountType('percentage');
+                  }}
+                  aria-label="Campaign type"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                >
+                  <option value="product_discount">Product Discount / Markdown</option>
+                  <option value="black_friday">Black Friday Deal</option>
+                  <option value="starter_pack">Starter Pack Bundle</option>
+                  <option value="flash_sale">Flash Sale</option>
+                  <option value="free_delivery">Free Delivery Campaign</option>
+                  <option value="combo_deal">Combo / Bundle Deal</option>
+                  <option value="free_gift_accessory">Free Gift Accessory</option>
+                  <option value="buy_more_save_more">Buy More Save More (Multi-Qty)</option>
+                  <option value="cashback">Store Cashback (Credit)</option>
+                  <option value="loyalty_seasonal">Seasonal / Loyalty Offer</option>
+                  <option value="referral_reward">Referral Reward Offer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Promo Code (Optional)</label>
+                <input
+                  type="text"
+                  value={campPromoCode}
+                  onChange={(e) => setCampPromoCode(e.target.value.toUpperCase())}
+                  placeholder="Leave blank for auto-apply"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] uppercase font-mono placeholder:normal-case placeholder:font-sans"
+                />
+              </div>
+
+              {campType !== 'free_delivery' && campType !== 'cashback' && campType !== 'free_gift_accessory' && (
+                <>
+                  <div>
+                    <label className="block font-medium text-[#211B2B] mb-1">Discount Basis</label>
+                    <select
+                      value={campDiscountType}
+                      onChange={(e) => setCampDiscountType(e.target.value as any)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                    >
+                      <option value="percentage">Percentage (% off)</option>
+                      <option value="fixed">Fixed Naira (₦ off)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-medium text-[#211B2B] mb-1">
+                      Discount Value ({campDiscountType === 'percentage' ? '%' : '₦'})
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={campDiscountType === 'percentage' ? 85 : 500000}
+                      value={campDiscountValue}
+                      onChange={(e) => setCampDiscountValue(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                    />
+                  </div>
+                </>
+              )}
+
+              {campType === 'cashback' && (
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">Cashback % (Max 30%)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={campCashbackPct}
+                    onChange={(e) => setCampCashbackPct(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  />
+                </div>
+              )}
+
+              {campType === 'free_delivery' && (
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">Min Order for Free Delivery (₦)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={campFreeDelThresh}
+                    onChange={(e) => setCampFreeDelThresh(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  />
+                </div>
+              )}
+
+              {campType === 'free_gift_accessory' && (
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">Free Gift Listing</label>
+                  <select
+                    value={campFreeGiftListingId}
+                    onChange={(e) => setCampFreeGiftListingId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  >
+                    <option value="">Select gift item from catalog</option>
+                    {vendorListings.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.title} ({formatNaira(l.price)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {campType === 'buy_more_save_more' && (
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">Minimum Quantity</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={20}
+                    value={campMinQty}
+                    onChange={(e) => setCampMinQty(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Budget Cap (₦, 0 = unlimited)</label>
                 <input
                   type="number"
-                  min={1}
-                  max={40}
-                  value={promoDiscount}
-                  onChange={(e) => setPromoDiscount(e.target.value)}
-                  className="w-20 px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  min={0}
+                  value={campBudgetNaira}
+                  onChange={(e) => setCampBudgetNaira(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
                 />
-                <button type="submit" className="flex-1 px-4 py-2.5 rounded-xl bg-[#A981FF] text-white font-medium">
-                  Launch
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Max Redemptions (0 = unlimited)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={campMaxUses}
+                  onChange={(e) => setCampMaxUses(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Start Date (Optional)</label>
+                <input
+                  type="datetime-local"
+                  value={campStartsAt}
+                  onChange={(e) => setCampStartsAt(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">End Date (Optional)</label>
+                <input
+                  type="datetime-local"
+                  value={campEndsAt}
+                  onChange={(e) => setCampEndsAt(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+
+              <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex items-center gap-2 text-[#4A4356] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={campLaunchDraft}
+                    onChange={(e) => setCampLaunchDraft(e.target.checked)}
+                    className="accent-[#A981FF]"
+                  />
+                  <span>Save as Draft first (uncheck to publish live immediately)</span>
+                </label>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+                >
+                  {campLaunchDraft ? 'Save Campaign Draft' : 'Launch Campaign Immediately'}
                 </button>
               </div>
             </form>
 
-            <div className="space-y-2.5">
-              {vendor.promotions.map((p) => (
-                <div key={p.id} className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] flex justify-between items-center">
-                  <div>
-                    <div className="font-semibold text-[#211B2B]">{p.name}</div>
-                    <div className="text-[#716B7B]">{p.description}</div>
+            {/* Live Server-Backed Vendor Campaigns List */}
+            <div className="space-y-2.5 pt-2 border-t border-[#EAE6F0]">
+              <div className="flex items-center justify-between">
+                <h3 className="font-semibold text-[#211B2B]">Your Storefront Campaigns</h3>
+                {campaignsLoading && <span className="text-[#716B7B]">Loading campaigns...</span>}
+              </div>
+
+              {vendorCampaigns.map((c) => (
+                <div
+                  key={c.id}
+                  className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] flex flex-wrap justify-between items-center gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[#211B2B]">{c.title}</span>
+                      <span className="px-2 py-0.5 rounded bg-white border border-[#EAE6F0] text-[10px] uppercase font-medium">
+                        {c.campaignType.replace(/_/g, ' ')}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                          c.status === 'active'
+                            ? 'bg-[#E9F7EF] text-[#238653]'
+                            : c.status === 'flagged'
+                            ? 'bg-[#FFF5F5] text-[#C53030]'
+                            : 'bg-[#EAE6F0] text-[#4A4356]'
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                      {c.promoCode && (
+                        <span className="px-2 py-0.5 rounded bg-[#F5F0FF] text-[#7E4EF2] font-mono text-[10px]">
+                          Code: {c.promoCode}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[#716B7B]">
+                      100% Vendor-Funded · Uses: {c.usesCount}
+                      {c.maxUses > 0 ? ` / ${c.maxUses}` : ''} · Spent: {formatNaira(c.spentNaira)}
+                      {c.budgetNaira > 0 ? ` / ${formatNaira(c.budgetNaira)}` : ''}
+                    </div>
+                    {c.flagReason && (
+                      <div className="text-[#C53030] font-medium">Compliance Flag: {c.flagReason}</div>
+                    )}
                   </div>
-                  <span className="px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] font-medium text-[#211B2B]">
-                    {p.discountValue}% off
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {c.status !== 'active' && c.status !== 'flagged' && c.status !== 'ended' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleVendorCampaignStatus(c.id, 'active')}
+                        className="px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-medium"
+                      >
+                        Publish / Resume
+                      </button>
+                    )}
+                    {c.status === 'active' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleVendorCampaignStatus(c.id, 'paused')}
+                        className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-[#211B2B] font-medium"
+                      >
+                        Pause
+                      </button>
+                    )}
+                    {c.status !== 'ended' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleVendorCampaignStatus(c.id, 'ended')}
+                        className="px-3 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-medium"
+                      >
+                        End
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
+
+              {vendorCampaigns.length === 0 &&
+                vendor.promotions.map((p) => (
+                  <div key={p.id} className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] flex justify-between items-center">
+                    <div>
+                      <div className="font-semibold text-[#211B2B]">{p.name}</div>
+                      <div className="text-[#716B7B]">{p.description}</div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] font-medium text-[#211B2B]">
+                      {p.discountValue}% off
+                    </span>
+                  </div>
+                ))}
             </div>
+          </div>
+
+          {/* My Starter Packs Manager */}
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-[#211B2B]">
+                  My Starter Packs &amp; Bundled Setups ({vendorStarterPacks.length})
+                </h2>
+                <p className="text-[11px] text-[#716B7B]">
+                  Combine one of your main devices with compatible accessories from your own inventory at a discounted bundle price. Stock automatically caps to the lowest component stock.
+                </p>
+              </div>
+              {spLoading && <span className="text-[11px] text-[#716B7B]">Syncing...</span>}
+            </div>
+            {spError && (
+              <div className="p-3 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030]">
+                {spError}
+              </div>
+            )}
+            {spSuccess && (
+              <div className="p-3 rounded-xl bg-[#E9F7EF] border border-[#B7E4C7] text-[#238653] font-medium">
+                {spSuccess}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSpError(null);
+                setSpSuccess(null);
+                const mainId =
+                  spMainId ||
+                  vendorListings.find(
+                    (l) => !['accessories', 'computer_accessories', 'audio'].includes(l.category)
+                  )?.id;
+                if (!mainId || spAccessoryIds.length === 0) {
+                  setSpError('Select a main device and at least one companion accessory from your inventory.');
+                  return;
+                }
+                const res = await createVendorStarterPackApi({
+                  title: spTitle.trim(),
+                  mainListingId: mainId,
+                  accessories: spAccessoryIds.map((id) => ({ listingId: id, quantity: 1 })),
+                  packagePriceNaira: Math.max(1000, Number(spPrice) || 0),
+                  stockQuantity: Math.max(1, Number(spStock) || 1),
+                  promoLabel: spPromoLabel.trim() || 'Starter Pack',
+                  isComboDeal: true,
+                });
+                if (!res.ok) {
+                  setSpError(res.error || 'Could not create starter pack.');
+                  return;
+                }
+                setSpTitle('');
+                setSpPrice('');
+                setSpAccessoryIds([]);
+                setSpSuccess(`Starter pack "${res.data?.starterPack.title}" is now live!`);
+                await loadVendorStarterPacks();
+              }}
+              className="space-y-3 p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block font-medium text-[#211B2B] mb-1">Starter Pack Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={spTitle}
+                    onChange={(e) => setSpTitle(e.target.value)}
+                    placeholder="e.g. iPhone 13 Pro + MagSafe Charger & Case Pack"
+                    className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">Main Device *</label>
+                  <select
+                    value={spMainId}
+                    onChange={(e) => setSpMainId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                  >
+                    <option value="">Select device...</option>
+                    {vendorListings
+                      .filter((l) => !['accessories', 'computer_accessories', 'audio'].includes(l.category))
+                      .map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.title} ({formatNaira(l.price)})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">Pack Price (₦) *</label>
+                  <input
+                    type="number"
+                    min={1000}
+                    required
+                    value={spPrice}
+                    onChange={(e) => setSpPrice(e.target.value)}
+                    placeholder="Must be below combined value"
+                    className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <div className="font-medium text-[#211B2B] mb-1.5">Included Same-Vendor Accessories:</div>
+                <div className="flex flex-wrap gap-2">
+                  {vendorListings
+                    .filter((l) => ['accessories', 'computer_accessories', 'audio'].includes(l.category))
+                    .map((acc) => {
+                      const checked = spAccessoryIds.includes(acc.id);
+                      return (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          onClick={() =>
+                            setSpAccessoryIds((prev) =>
+                              checked ? prev.filter((x) => x !== acc.id) : [...prev, acc.id]
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-medium ${
+                            checked
+                              ? 'bg-[#A981FF] text-white border-[#A981FF]'
+                              : 'bg-white text-[#211B2B] border-[#EAE6F0]'
+                          }`}
+                        >
+                          {acc.title} ({formatNaira(acc.price)})
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="number"
+                  min={1}
+                  value={spStock}
+                  onChange={(e) => setSpStock(e.target.value)}
+                  className="w-28 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                  aria-label="Starter pack stock limit"
+                />
+                <input
+                  type="text"
+                  value={spPromoLabel}
+                  onChange={(e) => setSpPromoLabel(e.target.value)}
+                  placeholder="Badge label"
+                  className="w-40 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+                >
+                  Create Starter Pack
+                </button>
+              </div>
+            </form>
+
+            {vendorStarterPacks.length > 0 && (
+              <div className="space-y-2">
+                {vendorStarterPacks.map((sp) => {
+                  const isEditingThisSp = editingSpId === sp.id;
+                  return (
+                    <div
+                      key={sp.id}
+                      className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="font-semibold text-[#211B2B] flex flex-wrap items-center gap-2">
+                            <span>{sp.title}</span>
+                            {sp.promoLabel && (
+                              <span className="px-2 py-0.5 rounded bg-[#24212B] text-white text-[10px] font-bold uppercase tracking-wider">
+                                {sp.promoLabel}
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 rounded bg-[#F5F0FF] border border-[#D0BCFC] text-[#7E4EF2] text-[10px] font-semibold">
+                              Save {formatNaira(sp.savingsAmount ?? sp.savingsNaira ?? 0)} ({sp.savingsPercent ?? 0}%)
+                            </span>
+                          </div>
+                          <div className="text-[#716B7B] mt-0.5">
+                            Pack: {formatNaira(sp.bundlePrice ?? sp.packagePriceNaira ?? 0)} · Individual: {formatNaira(sp.combinedIndividualPrice ?? sp.combinedIndividualPriceNaira ?? 0)} · Stock: {sp.availableStock} · Orders: {sp.ordersCount ?? 0} · Revenue: {formatNaira(sp.revenueNaira ?? 0)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditingThisSp) {
+                                setEditingSpId(null);
+                              } else {
+                                setEditingSpId(sp.id);
+                                setEditSpPrice(String(sp.bundlePrice ?? sp.packagePriceNaira ?? ''));
+                                setEditSpStock(String(sp.stockQuantity ?? sp.availableStock ?? 1));
+                                setEditSpPromoLabel(sp.promoLabel || 'Starter Pack');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-[#F5F0FF] font-medium text-[#24212B]"
+                          >
+                            {isEditingThisSp ? 'Close Edit' : 'Edit Pack'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await updateVendorStarterPackApi(sp.id, {
+                                status: sp.status === 'active' ? 'paused' : 'active',
+                              });
+                              await loadVendorStarterPacks();
+                            }}
+                            className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-medium text-[#211B2B]"
+                          >
+                            {sp.status === 'active' ? 'Pause' : 'Activate'}
+                          </button>
+                        </div>
+                      </div>
+                      {isEditingThisSp && (
+                        <div className="pt-2 border-t border-[#EAE6F0] grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#211B2B] mb-1">
+                              Pack Price (₦)
+                            </label>
+                            <input
+                              type="number"
+                              min={1000}
+                              value={editSpPrice}
+                              onChange={(e) => setEditSpPrice(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#211B2B] mb-1">
+                              Stock Limit
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={editSpStock}
+                              onChange={(e) => setEditSpStock(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-[#211B2B] mb-1">
+                              Promo Badge Label
+                            </label>
+                            <input
+                              type="text"
+                              value={editSpPromoLabel}
+                              onChange={(e) => setEditSpPromoLabel(e.target.value)}
+                              placeholder="e.g. Starter Pack"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            disabled={editSpSaving}
+                            onClick={async () => {
+                              setSpError(null);
+                              setSpSuccess(null);
+                              setEditSpSaving(true);
+                              try {
+                                const res = await updateVendorStarterPackApi(sp.id, {
+                                  packagePriceNaira: Math.max(1000, Number(editSpPrice) || 0),
+                                  stockQuantity: Math.max(0, Number(editSpStock) || 0),
+                                  promoLabel: editSpPromoLabel.trim() || 'Starter Pack',
+                                });
+                                if (!res.ok) {
+                                  setSpError(res.error || 'Could not update starter pack.');
+                                  return;
+                                }
+                                setSpSuccess(`Updated starter pack "${sp.title}".`);
+                                setEditingSpId(null);
+                                await loadVendorStarterPacks();
+                              } finally {
+                                setEditSpSaving(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-[#24212B] hover:bg-[#3A3545] text-white font-semibold"
+                          >
+                            {editSpSaving ? 'Saving...' : 'Save Pack'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -3348,6 +5466,90 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
               Save Storefront Settings
             </button>
           </div>
+
+          <div className="pt-4 border-t border-[#EAE6F0] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#A981FF]" />
+                  Mandatory 30-Day Return Policy &amp; Vendor Hardware Warranty
+                </h3>
+                <p className="text-[#716B7B] mt-0.5">
+                  Every UrPlug listing includes the mandatory 30-day eligible return policy. Vendors pay return delivery for vendor faults/inaccurate listings; voluntary goodwill change-of-mind returns split delivery 50%/50%.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#E9F7EF] border border-[#B7E4C7] text-[#238653] font-semibold">
+                30-Day Return Policy Active
+              </span>
+            </div>
+            {storePoliciesFeedback && (
+              <div className="p-2.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
+                {storePoliciesFeedback}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Additional Vendor Warranty</label>
+                <select
+                  value={storeAddWarrantyMonths}
+                  onChange={(e) => setStoreAddWarrantyMonths(Number(e.target.value) as 0 | 3 | 6 | 12)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                >
+                  <option value={0}>0 Months (30-Day Return Only)</option>
+                  <option value={3}>3 Months Hardware Warranty</option>
+                  <option value={6}>6 Months Hardware Warranty</option>
+                  <option value={12}>12 Months Hardware Warranty</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Warranty Coverage Summary</label>
+                <input
+                  type="text"
+                  value={storeWarrantyCoverage}
+                  onChange={(e) => setStoreWarrantyCoverage(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Warranty Exclusions</label>
+                <input
+                  type="text"
+                  value={storeWarrantyExclusions}
+                  onChange={(e) => setStoreWarrantyExclusions(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                setStorePoliciesFeedback(null);
+                const res = await saveVendorOnboardingPoliciesApi({
+                  returnPolicy30DayAccepted: true,
+                  additionalWarrantyMonths: storeAddWarrantyMonths,
+                  warrantyCoverage: storeWarrantyCoverage.trim(),
+                  warrantyExclusions: storeWarrantyExclusions.trim(),
+                  warrantyClaimProcess: storeWarrantyClaimProcess.trim(),
+                  warrantyCommitmentConfirmed: true,
+                });
+                if (!res.ok) {
+                  setStorePoliciesFeedback(res.error || 'Could not update policy snapshot.');
+                  return;
+                }
+                onUpdateVendor({
+                  ...vendor,
+                  additionalWarrantyMonths: storeAddWarrantyMonths,
+                  warrantyCoverage: storeWarrantyCoverage.trim(),
+                  warrantyExclusions: storeWarrantyExclusions.trim(),
+                  warrantyClaimProcess: storeWarrantyClaimProcess.trim(),
+                });
+                setStorePoliciesFeedback('30-day return commitment & vendor warranty terms saved.');
+              }}
+              className="px-4 py-2 rounded-xl bg-[#24212B] hover:bg-[#3A3545] text-white font-semibold"
+            >
+              Confirm 30-Day Return &amp; Warranty Policy
+            </button>
+          </div>
         </div>
       )}
 
@@ -3376,10 +5578,10 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         </div>
       )}
 
-      {/* MARKETING WITH USEDRIGHT */}
+      {/* MARKETING WITH URPLUG */}
       {activeTab === 'marketing' && (
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
-          <h2 className="text-base font-semibold text-[#211B2B]">Marketing with UsedRight</h2>
+          <h2 className="text-base font-semibold text-[#211B2B]">Marketing with UrPlug</h2>
           <p className="text-[#716B7B]">
             Apply to participate in marketplace-wide featured deals with clear stock and discount commitments.
           </p>
@@ -3485,6 +5687,125 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             </button>
           </div>
 
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setVendorBdaySavedMsg(null);
+              if ((vendorBirthDay && !vendorBirthMonth) || (!vendorBirthDay && vendorBirthMonth)) {
+                setVendorBdaySavedMsg('Select both Day and Month together.');
+                return;
+              }
+              setSavingVendorBday(true);
+              try {
+                const res = await updateBirthdayPrefsApi({
+                  birthDay: vendorBirthDay ? Number(vendorBirthDay) : null,
+                  birthMonth: vendorBirthMonth ? Number(vendorBirthMonth) : null,
+                  birthdayOptIn: vendorBirthdayOptIn,
+                  marketingOptIn: vendorMarketingOptIn,
+                });
+                if (!res.ok) {
+                  setVendorBdaySavedMsg(res.error || 'Could not save birthday preferences.');
+                  return;
+                }
+                setVendorBdaySavedMsg('Vendor birthday (Day & Month only) and alert preferences saved.');
+              } finally {
+                setSavingVendorBday(false);
+              }
+            }}
+            className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3 text-xs"
+          >
+            <div className="flex items-center gap-2">
+              <Cake className="w-4 h-4 text-[#A981FF]" />
+              <h2 className="text-base font-semibold text-[#211B2B]">
+                Vendor Birthday &amp; Alert Preferences (Day &amp; Month Only)
+              </h2>
+            </div>
+            <p className="text-[#716B7B]">
+              Privacy-preserving — UrPlug never collects or stores birth year. Separate opt-ins for annual vendor birthday greetings/rewards vs. promotional newsletters.
+            </p>
+            {vendorBdaySavedMsg && (
+              <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
+                {vendorBdaySavedMsg}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="settings-vendor-bday-day" className="block font-medium text-[#211B2B] mb-1">
+                  Birth Day (1–31)
+                </label>
+                <select
+                  id="settings-vendor-bday-day"
+                  value={vendorBirthDay}
+                  onChange={(e) => setVendorBirthDay(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B]"
+                >
+                  <option value="">Not set</option>
+                  {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={String(d)}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="settings-vendor-bday-month" className="block font-medium text-[#211B2B] mb-1">
+                  Birth Month
+                </label>
+                <select
+                  id="settings-vendor-bday-month"
+                  value={vendorBirthMonth}
+                  onChange={(e) => setVendorBirthMonth(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B]"
+                >
+                  <option value="">Not set</option>
+                  {[
+                    'January',
+                    'February',
+                    'March',
+                    'April',
+                    'May',
+                    'June',
+                    'July',
+                    'August',
+                    'September',
+                    'October',
+                    'November',
+                    'December',
+                  ].map((m, idx) => (
+                    <option key={m} value={String(idx + 1)}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-[#211B2B] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={vendorBirthdayOptIn}
+                onChange={(e) => setVendorBirthdayOptIn(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              <span>Opt in to UrPlug vendor birthday greetings &amp; annual credits</span>
+            </label>
+            <label className="flex items-center gap-2 text-[#4A4356] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={vendorMarketingOptIn}
+                onChange={(e) => setVendorMarketingOptIn(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              <span>Separate option: Receive marketplace campaign spotlights &amp; seller updates</span>
+            </label>
+            <button
+              type="submit"
+              disabled={savingVendorBday}
+              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-medium"
+            >
+              {savingVendorBday ? 'Saving...' : 'Save Vendor Birthday Preferences'}
+            </button>
+          </form>
+
           {renderBankPayoutPanel()}
 
           <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3 text-xs">
@@ -3534,16 +5855,16 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Edit listing price and stock"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto"
         >
           <form
             onSubmit={handleSaveListingEdits}
-            className="bg-white w-full max-w-lg rounded-2xl border border-[#EAE6F0] shadow-xl p-5 space-y-4 text-xs"
+            className="bg-white w-full max-w-2xl rounded-2xl border border-[#EAE6F0] shadow-xl p-5 space-y-4 text-xs my-auto"
           >
             <div className="flex items-center justify-between border-b border-[#EAE6F0] pb-3">
               <div>
-                <h3 className="text-sm font-semibold text-[#211B2B]">Update Price & Stock</h3>
-                <p className="text-[#716B7B] truncate max-w-xs">{editingListing.title}</p>
+                <h3 className="text-sm font-semibold text-[#211B2B]">Update Price, Configurations &amp; Stock</h3>
+                <p className="text-[#716B7B] truncate max-w-md">{editingListing.title}</p>
               </div>
               <button
                 type="button"
@@ -3559,7 +5880,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
               Existing placed orders keep their original purchase price and product snapshot safely.
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-medium text-[#211B2B] mb-1">Base Price (NGN)</label>
                 <input
@@ -3576,27 +5897,49 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 <input
                   type="number"
                   min={0}
-                  value={editStock}
+                  value={
+                    editVariations.length > 0
+                      ? editVariations.reduce((sum, v) => sum + Math.max(0, v.stockQuantity), 0)
+                      : editStock
+                  }
+                  disabled={editVariations.length > 0}
                   onChange={(e) => setEditStock(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] disabled:opacity-70"
                 />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Listing Status</label>
+                <select
+                  aria-label="Edit listing status"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as DeviceListing['status'])}
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                >
+                  <option value="Active">Active (Live)</option>
+                  <option value="Draft">Draft (Unpublished)</option>
+                  <option value="Paused">Paused (Hidden)</option>
+                  <option value="Archived">Archived</option>
+                </select>
               </div>
             </div>
 
             {editVariations.length > 0 && (
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                <div className="font-medium text-[#211B2B]">Option Pricing & Stock</div>
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                <div className="font-medium text-[#211B2B]">
+                  Existing Grade &amp; Storage Configurations ({editVariations.length})
+                </div>
                 {editVariations.map((v, idx) => (
                   <div
                     key={v.id}
-                    className="p-2.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] grid grid-cols-3 gap-2 items-center"
+                    className="p-2.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] grid grid-cols-12 gap-2 items-center"
                   >
-                    <div className="truncate font-medium text-[#211B2B]">
-                      {v.color} {v.storage || ''} ({v.grade})
+                    <div className="col-span-5 truncate font-medium text-[#211B2B]">
+                      {v.color} {v.storage || ''} · <span className="text-[#7E4EF2]">{v.grade}</span>
                     </div>
                     <input
                       type="number"
                       min={1000}
+                      aria-label={`Price for ${v.color} ${v.grade}`}
                       value={v.price}
                       onChange={(e) => {
                         const val = Number(e.target.value);
@@ -3604,11 +5947,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                           prev.map((item, i) => (i === idx ? { ...item, price: val } : item))
                         );
                       }}
-                      className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                      className="col-span-3 px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                     />
                     <input
                       type="number"
                       min={0}
+                      aria-label={`Stock for ${v.color} ${v.grade}`}
                       value={v.stockQuantity}
                       onChange={(e) => {
                         const val = Number(e.target.value);
@@ -3616,10 +5960,105 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                           prev.map((item, i) => (i === idx ? { ...item, stockQuantity: val } : item))
                         );
                       }}
-                      className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                      className="col-span-2 px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                     />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditVariations((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="col-span-2 px-2 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-medium"
+                    >
+                      Remove
+                    </button>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Add Another Grade / Colour / Storage Configuration */}
+            <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] space-y-2">
+              <div className="font-semibold text-[#24212B]">Add New Grade / Colour / Storage Configuration</div>
+              <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                <select
+                  aria-label="New configuration grade"
+                  value={newVarGrade}
+                  onChange={(e) => setNewVarGrade(e.target.value as CosmeticGrade)}
+                  className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                >
+                  <option value="Grade A">Grade A</option>
+                  <option value="Grade B">Grade B</option>
+                  <option value="Grade C">Grade C</option>
+                </select>
+                <input
+                  type="text"
+                  aria-label="New configuration colour"
+                  value={newVarColor}
+                  onChange={(e) => setNewVarColor(e.target.value)}
+                  placeholder="Colour"
+                  className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <input
+                  type="text"
+                  aria-label="New configuration storage"
+                  value={newVarStorage}
+                  onChange={(e) => setNewVarStorage(e.target.value)}
+                  placeholder="Storage"
+                  className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <input
+                  type="number"
+                  min={1000}
+                  aria-label="New configuration price"
+                  value={newVarPrice}
+                  onChange={(e) => setNewVarPrice(e.target.value)}
+                  placeholder="Price ₦"
+                  className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  aria-label="New configuration stock"
+                  value={newVarStock}
+                  onChange={(e) => setNewVarStock(e.target.value)}
+                  placeholder="Stock"
+                  className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <button
+                  type="button"
+                  data-testid="modal-add-variation-btn"
+                  onClick={handleAddVariationInModal}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#24212B] text-white font-semibold hover:bg-[#3A3545]"
+                >
+                  + Add
+                </button>
+              </div>
+              {addVarError && <div className="text-[11px] text-[#C53030]">{addVarError}</div>}
+            </div>
+
+            {Object.keys(editSpecs).length > 0 && (
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-2">
+                <div className="font-semibold text-[#24212B]">Product Specifications (Editable)</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {['Series', 'Screen Size', 'Screen Type', 'Operating System / Chip', 'Release Date', 'Connectivity / 5G', 'Weight'].map(
+                    (key) => (
+                      <div key={key}>
+                        <label className="block text-[10px] font-medium text-[#716B7B] mb-0.5">{key}</label>
+                        <input
+                          type="text"
+                          value={editSpecs[key] || ''}
+                          onChange={(e) =>
+                            setEditSpecs((prev) => ({
+                              ...prev,
+                              [key]: e.target.value,
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-[#24212B]"
+                        />
+                      </div>
+                    )
+                  )}
+                </div>
               </div>
             )}
 

@@ -1,13 +1,16 @@
 import {
   Category,
   CosmeticGrade,
+  CustomisationSpec,
   DeviceListing,
   PlatformConfig,
   ProductVariation,
+  ReplacedBodySpec,
   VendorStorefront,
 } from '../types/marketplace';
 import { PLAIN_ENGLISH_ISSUE_PRESETS, toSimpleEnglish } from './simpleEnglish';
 import { validateVendorConditionClaims } from './deviceCondition';
+import { validateCustomisedDeviceIdentity } from './taxonomyAndCompatibility';
 
 export interface CentralModelTemplate {
   id: string;
@@ -203,6 +206,11 @@ export interface GroupedParentDraft {
   batchReference: string;
   overview: string;
   warrantyDays: number;
+  status?: 'Active' | 'Draft';
+  isCustomised?: boolean;
+  customisationSpec?: CustomisationSpec;
+  isBodyReplaced?: boolean;
+  replacedBodySpec?: ReplacedBodySpec;
 }
 
 export function createEmptyUnitDraft(template?: CentralModelTemplate, index: number = 0): BulkDeviceUnitDraft {
@@ -233,11 +241,12 @@ export function validateBulkUnitMatrix(
   platformConfig?: PlatformConfig
 ): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
+  const isDraft = parent.status === 'Draft';
 
   if (!parent.brand.trim() || !parent.model.trim()) {
     errors.push('Select or enter both Brand and Parent Model.');
   }
-  if (!parent.batchReference.trim()) {
+  if (!isDraft && !parent.batchReference.trim()) {
     errors.push('Import batch reference is required for foreign-use verification.');
   }
   if (platformConfig && platformConfig.categories.every((c) => c.id !== parent.category || !c.enabled)) {
@@ -246,13 +255,35 @@ export function validateBulkUnitMatrix(
   if (units.length === 0) {
     errors.push('Add at least one physical device unit to publish.');
   }
+  if (parent.isCustomised) {
+    const customCheck = validateCustomisedDeviceIdentity({
+      isCustomised: true,
+      title: `${parent.brand} ${parent.model} Customised`,
+      brand: parent.brand,
+      model: parent.model,
+      originalManufacturer: parent.customisationSpec?.originalManufacturer || parent.brand,
+      originalModel: parent.customisationSpec?.originalModel || parent.model,
+      customisationSpec: parent.customisationSpec,
+    });
+    if (!customCheck.valid) {
+      customCheck.errors.forEach((e) => errors.push(e));
+    }
+  }
+  if (parent.isBodyReplaced) {
+    if (!parent.replacedBodySpec?.replacedComponents?.length) {
+      errors.push('Select at least one replaced body component for a Replaced-Body listing.');
+    }
+    if (!parent.replacedBodySpec?.partOrigin) {
+      errors.push('Specify the replaced-body part origin (Original, Aftermarket, or Unknown).');
+    }
+  }
 
   const seenImeis = new Set<string>();
   units.forEach((u, idx) => {
     const label = `Device #${idx + 1}`;
-    if (!u.imeiOrSerial.trim()) {
+    if (!isDraft && !u.imeiOrSerial.trim()) {
       errors.push(`${label}: IMEI or Serial Number is required.`);
-    } else {
+    } else if (u.imeiOrSerial.trim()) {
       const normalized = u.imeiOrSerial.trim().toUpperCase();
       if (seenImeis.has(normalized)) {
         errors.push(`${label}: Duplicate IMEI/Serial (${normalized}) inside the same upload batch.`);
@@ -266,7 +297,7 @@ export function validateBulkUnitMatrix(
       errors.push(`${label}: Battery health must be between 40% and 100%.`);
     }
     const unitImages = [u.photos.front, u.photos.back, u.photos.sides, u.photos.defect].filter(Boolean);
-    if (unitImages.length === 0) {
+    if (!isDraft && unitImages.length === 0) {
       errors.push(`${label}: Attach at least one actual device photograph.`);
     }
 
@@ -379,13 +410,24 @@ export function buildGroupedListingFromBulkUnits(
     };
   });
 
-  const totalStock = variations.reduce((sum, v) => sum + v.stockQuantity, 0);
+  const totalStock = variations.reduce((sum, v) => sum + (v.isAvailable ? v.stockQuantity : 0), 0);
+  const customFinishSuffix =
+    parent.isCustomised && parent.customisationSpec?.requestedFinish
+      ? ` — ${parent.customisationSpec.requestedFinish} (Original Model: ${
+          parent.customisationSpec.originalManufacturer || parent.brand
+        } ${parent.customisationSpec.originalModel || parent.model})`
+      : '';
+  const uniqueStorages = Array.from(new Set(units.map((u) => u.storage).filter(Boolean)));
+  const titleStorageLabel =
+    uniqueStorages.length > 1
+      ? `${leadUnit.storage}+`
+      : leadUnit.storage;
 
   return {
     id: `dev-grp-${Date.now()}`,
     category: parent.category,
     condition: 'Foreign-Used',
-    title: `${parent.brand} ${parent.model} (${leadUnit.storage})`,
+    title: `${parent.brand.trim()} ${parent.model.trim()}${titleStorageLabel ? ` (${titleStorageLabel})` : ''}${customFinishSuffix}`,
     brand: parent.brand.trim(),
     model: parent.model.trim(),
     modelYear: parent.modelYear,
@@ -401,7 +443,7 @@ export function buildGroupedListingFromBulkUnits(
       parent.overview.trim() ||
       `Verified pre-owned ${parent.brand} ${parent.model} (${units.length} checked unit${
         units.length > 1 ? 's' : ''
-      } in batch ${parent.batchReference}).`,
+      } in batch ${parent.batchReference || 'Draft'}).`,
     batteryHealth: leadUnit.batteryHealth,
     images: allImages.length > 0 ? allImages : ['/assets/aistudio/IMG_2196_33cba3a2.jpeg'],
     colorSwatches,
@@ -412,10 +454,9 @@ export function buildGroupedListingFromBulkUnits(
     sellerRating: vendor.rating,
     sellerSalesCount: vendor.completedOrders,
     foreignUsedStatus: 'Verified Foreign-Used',
-    originEvidenceReviewed: true,
-    usedRightInspected: false,
+    originEvidenceReviewed: parent.status !== 'Draft',
     sourceCountry: parent.sourceCountry,
-    batchReference: parent.batchReference.trim(),
+    batchReference: parent.batchReference.trim() || 'DRAFT-BATCH',
     simStatus: leadUnit.simStatus,
     faceIdStatus: leadUnit.biometricStatus === 'Working' ? 'Working' : 'Faulty',
     screenSize: template?.screenSize,
@@ -463,20 +504,32 @@ export function buildGroupedListingFromBulkUnits(
       icloudOrGoogleLock: 'Clean & Removed',
       mdmStatus: 'No MDM / Clean',
       imeiVerificationStatus: 'Verified Clean',
-      otherRepairsNotes: `${units.length} unit(s) inspected under batch ${parent.batchReference}.`,
+      otherRepairsNotes: `${units.length} unit(s) inspected under batch ${parent.batchReference || 'Draft'}.`,
     },
     repairHistory: [],
     warrantyDays: parent.warrantyDays,
     warrantyPolicyNotes: vendor.warrantyPolicy,
     deliveryFee: 5000,
     freeDeliveryEligible: leadUnit.price >= 500000,
-    status: 'Active',
+    status: parent.status === 'Draft' ? 'Draft' : 'Active',
     displayOrder: 0,
     createdAt: new Date().toISOString().slice(0, 10),
     views: 1,
     variations,
     stockQuantity: totalStock,
     totalStock,
+    ...(parent.isCustomised
+      ? {
+          isCustomised: true,
+          customisationSpec: parent.customisationSpec,
+        }
+      : {}),
+    ...(parent.isBodyReplaced
+      ? {
+          isBodyReplaced: true,
+          replacedBodySpec: parent.replacedBodySpec,
+        }
+      : {}),
   };
 }
 

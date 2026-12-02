@@ -122,7 +122,7 @@ export const GiftRecipientPortalView: React.FC<GiftRecipientPortalViewProps> = (
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#A981FF] text-white text-xs font-semibold min-h-[44px]"
           >
             <ArrowLeft className="w-4 h-4" />
-            Visit UsedRight
+            Visit UrPlug
           </button>
         </div>
       </div>
@@ -188,7 +188,7 @@ export const GiftRecipientPortalView: React.FC<GiftRecipientPortalViewProps> = (
           className="inline-flex items-center gap-1.5 text-sm font-medium text-[#4A4356] hover:text-[#A981FF] min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4" />
-          UsedRight Home
+          UrPlug Home
         </button>
 
         <span className="px-3 py-1 rounded-full bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F] text-xs font-semibold">
@@ -215,7 +215,7 @@ export const GiftRecipientPortalView: React.FC<GiftRecipientPortalViewProps> = (
                 )}
               </div>
               <h1 className="text-lg font-semibold text-[#211B2B]">
-                Hi {safeView.recipientName}, a UsedRight gift is on the way to you
+                Hi {safeView.recipientName}, an UrPlug gift is on the way to you
               </h1>
               <p
                 data-testid="gift-sender-visibility-label"
@@ -242,7 +242,7 @@ export const GiftRecipientPortalView: React.FC<GiftRecipientPortalViewProps> = (
         <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F] flex items-center gap-2">
           <Lock className="w-4 h-4 text-[#7E4EF2] shrink-0" />
           <span>
-            Pricing, platform fees, and purchaser payment receipts are hidden on gift orders. UsedRight
+            Pricing, platform fees, and purchaser payment receipts are hidden on gift orders. UrPlug
             protects this device with a Delivery Verification PIN, inspection window, and 3-month
             vendor hardware warranty.
           </span>
@@ -426,7 +426,7 @@ export const GiftRecipientPortalView: React.FC<GiftRecipientPortalViewProps> = (
               Report a Delivery or Device Problem (No Account Needed)
             </h3>
             <p className="text-[#716B7B] mt-0.5">
-              UsedRight will immediately notify the purchaser, vendor, and UsedRight Support. Any
+              UrPlug will immediately notify the purchaser, vendor, and UrPlug Support. Any
               financial refund decision stays with the purchaser and original payment method.
             </p>
           </div>
@@ -512,7 +512,7 @@ export const GiftRecipientPortalView: React.FC<GiftRecipientPortalViewProps> = (
           <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
             <strong>Complaint {submitSuccess.complaintNumber} Recorded:</strong> We notified the
-            purchaser, vendor, and UsedRight Support. Inspection timer has been paused where
+            purchaser, vendor, and UrPlug Support. Inspection timer has been paused where
             applicable.
           </div>
         </div>

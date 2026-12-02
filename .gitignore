@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+.aistudio/
+.playwright-cli/
+.tmp_verify/
+.usedright-db.json
+.usedright-uploads/

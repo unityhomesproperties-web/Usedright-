@@ -4,9 +4,9 @@
   --color-brand-primary: #A981FF;
   --color-brand-secondary: #B796FE;
   --color-brand-light: #D0BCFC;
-  --color-brand-bg: #FAF9FC;
+  --color-brand-bg: #FAF8F4;
   --color-brand-soft: #F5F0FF;
-  --color-brand-text: #211B2B;
+  --color-brand-text: #24212B;
   --color-brand-muted: #716B7B;
   --color-brand-border: #EAE6F0;
   --color-brand-error: #D9534F;
@@ -14,8 +14,8 @@
 }
 
 body {
-  background-color: #FAF9FC;
-  color: #211B2B;
+  background-color: #FAF8F4;
+  color: #24212B;
   font-family: var(--font-sans);
   font-weight: 400;
   line-height: 1.5;

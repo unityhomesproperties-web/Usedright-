@@ -9,11 +9,18 @@ import {
 } from '../types/marketplace';
 import {
   buildConditionStatement,
+  filterActualDisclosedIssues,
   getEffectiveFunctionalStatus,
   hasFaceIdOrBiometricFault,
   hasReplacedScreen,
+  isNonCosmeticDisclosedIssue,
   qualifiesForWorksLikeNew,
 } from './deviceCondition';
+import {
+  IPHONE_12_VARIATIONS,
+  IPHONE_13_PRO_VARIATIONS,
+  MACBOOK_PRO_M2_VARIATIONS,
+} from '../data/variationsData';
 
 export type ConfiguratorGradeKey = 'Grade C' | 'Grade B' | 'Grade A';
 
@@ -163,27 +170,15 @@ export function buildFlagshipGradeOptions(
         {
           label: 'Face ID not working — passcode unlock only',
           description:
-            'TrueDepth sensor has been disabled after glass alignment; 6-digit passcode and Apple Pay PIN unlock work reliably.',
+            'TrueDepth sensor has been disabled after glass alignment; 6-digit passcode and Apple Pay PIN unlock work reliably (battery health 82%).',
           isCritical: true,
-        },
-        {
-          label: 'Battery health at 82%, charges normally',
-          description:
-            'Original factory battery holds solid full-day standby and charges via 20W USB-C without overheating.',
-          isCritical: false,
         },
       ]
     : [
         {
-          label: 'Battery health at 82%, charges normally',
-          description:
-            'Original cell at 82% peak capacity; tested for fast USB-C and MagSafe charging with zero sudden shutdowns.',
-          isCritical: false,
-        },
-        {
           label: 'Visible light frame marks near charging port',
           description:
-            'Two shallow scuffs on lower titanium frame from previous case removal; screen glass is intact.',
+            'Two shallow scuffs on lower titanium frame from previous case removal; screen glass is intact and battery health is 82%.',
           isCritical: false,
         },
       ];
@@ -286,17 +281,25 @@ export function buildGenericGradeOptions(
       ? 0
       : 1;
 
-    const fallbackFaults: DisclosedFault[] =
+    const baseFaultStrings = filterActualDisclosedIssues(listing.disclosedFaults);
+    const listingDisclosedFaults: DisclosedFault[] =
+      listing.disclosedFaultsList && listing.disclosedFaultsList.length > 0
+        ? listing.disclosedFaultsList.filter((f) => filterActualDisclosedIssues([f.label]).length > 0)
+        : baseFaultStrings.map((f) => ({ label: f, description: f }));
+
+    const nonCosmeticListingFaults = listingDisclosedFaults.filter((f) =>
+      isNonCosmeticDisclosedIssue(f.label)
+    );
+
+    const cosmeticFallbackFaults: DisclosedFault[] =
       grade === 'Grade C'
-        ? listing.disclosedFaultsList?.length
-          ? listing.disclosedFaultsList
-          : [
-              {
-                label: 'Visible cosmetic scratches or signs of use',
-                description:
-                  'Noticeable marks on outer chassis or frame; internal hardware checked separately.',
-              },
-            ]
+        ? [
+            {
+              label: 'Visible cosmetic scratches or signs of use',
+              description:
+                'Noticeable marks on outer chassis or frame; internal hardware checked separately.',
+            },
+          ]
         : grade === 'Grade B'
         ? [
             {
@@ -307,17 +310,24 @@ export function buildGenericGradeOptions(
         : [];
 
     const varFaults: DisclosedFault[] =
-      matchedVar?.disclosedFaults?.map((f) => ({
+      filterActualDisclosedIssues(matchedVar?.disclosedFaults).map((f) => ({
         label: f,
-        description: matchedVar.conditionSummary || f,
+        description: matchedVar?.conditionSummary || f,
       })) || [];
 
-    const resolvedIssues =
+    const mergedRawIssues: DisclosedFault[] =
       varFaults.length > 0
-        ? varFaults
-        : matchesBaseListing && listing.disclosedFaultsList?.length
-        ? listing.disclosedFaultsList
-        : fallbackFaults;
+        ? [...nonCosmeticListingFaults, ...varFaults]
+        : matchesBaseListing && listingDisclosedFaults.length > 0
+        ? listingDisclosedFaults
+        : [...nonCosmeticListingFaults, ...(grade === 'Grade C' && listingDisclosedFaults.length > 0 ? listingDisclosedFaults : cosmeticFallbackFaults)];
+
+    const resolvedIssues: DisclosedFault[] = [];
+    for (const issue of mergedRawIssues) {
+      if (!resolvedIssues.some((x) => x.label.toLowerCase() === issue.label.toLowerCase())) {
+        resolvedIssues.push(issue);
+      }
+    }
 
     const phoneReport = listing.conditionReport as PhoneConditionReport | undefined;
     const effectiveScreenOrig = matchedVar?.screenReplaced
@@ -356,11 +366,9 @@ export function buildGenericGradeOptions(
       stock,
       batteryHealth:
         matchedVar?.batteryHealth ??
-        (grade === 'Grade A'
-          ? Math.max(listing.batteryHealth || 90, 91)
-          : grade === 'Grade B'
-          ? listing.batteryHealth || 86
-          : Math.min(listing.batteryHealth || 82, 83)),
+        listing.batteryHealth ??
+        phoneReport?.batteryHealth ??
+        0,
       disclosedIssues: resolvedIssues,
       screenOriginality: effectiveScreenOrig,
       faceIdStatus: faceIdFault ? 'Not working' : 'Working',
@@ -372,6 +380,388 @@ export function buildGenericGradeOptions(
       functionalStatus,
     };
   });
+}
+
+export interface GenuineUnitOption {
+  id: string;
+  variation?: ProductVariation;
+  grade: ConfiguratorGradeKey;
+  title: string;
+  badgeLabel: string;
+  unitLabel?: string;
+  storage: string;
+  color: string;
+  price: number;
+  originalPrice?: number;
+  stock: number;
+  isAvailable: boolean;
+  batteryHealth: number;
+  disclosedIssues: DisclosedFault[];
+  screenOriginality: string;
+  faceIdStatus: 'Working' | 'Not working';
+  cosmeticNotes: string;
+  worksLikeNewEligible: boolean;
+  functionalStatus: FunctionalTestStatus;
+  description: string;
+  images: string[];
+}
+
+export interface GenuineStorageOption {
+  value: string;
+  minPrice: number;
+  totalStock: number;
+  isAvailable: boolean;
+}
+
+export interface GenuineColorOption {
+  name: string;
+  hex: string;
+  images: string[];
+  totalStockAllStorages: number;
+  stockInActiveStorage: number;
+  isAvailableInActiveStorage: boolean;
+  isAvailableAnywhere: boolean;
+}
+
+export function getEffectiveListingVariations(listing: DeviceListing): ProductVariation[] {
+  if (listing.variations && listing.variations.length > 0) return listing.variations;
+  if (listing.id === 'dev-phone-10') return IPHONE_12_VARIATIONS;
+  if (listing.id === 'dev-phone-2') return IPHONE_13_PRO_VARIATIONS;
+  if (listing.title.toLowerCase().includes('macbook pro 14')) return MACBOOK_PRO_M2_VARIATIONS;
+  return [];
+}
+
+const GADGET_CATEGORY_SET = new Set<string>([
+  'laptops',
+  'tablets',
+  'smartwatches',
+  'audio',
+  'gaming',
+  'cameras',
+]);
+
+export function isGadgetCategory(category: string): boolean {
+  return GADGET_CATEGORY_SET.has((category || '').toLowerCase());
+}
+
+export function isCustomisedListing(listing: DeviceListing): boolean {
+  return Boolean(listing.isCustomised || listing.customisationSpec);
+}
+
+export function isBodyReplacedListing(listing: DeviceListing): boolean {
+  return Boolean(listing.isBodyReplaced || listing.replacedBodySpec?.hasReplacedBody);
+}
+
+export interface ListingStartingPriceSummary {
+  price: number;
+  hasMultipleOptions: boolean;
+  hasMultiplePrices: boolean;
+  availableCount: number;
+  availableGrades: CosmeticGrade[];
+  hasInStockVariations: boolean;
+  totalVariationStock: number;
+}
+
+export function getListingStartingPrice(listing: DeviceListing): ListingStartingPriceSummary {
+  const vars = getEffectiveListingVariations(listing);
+  if (vars.length === 0) {
+    const stock = listing.stockQuantity ?? listing.totalStock ?? (listing.isSold ? 0 : 1);
+    return {
+      price: listing.price,
+      hasMultipleOptions: false,
+      hasMultiplePrices: false,
+      availableCount: stock > 0 ? 1 : 0,
+      availableGrades: [listing.cosmeticGrade],
+      hasInStockVariations: stock > 0,
+      totalVariationStock: Math.max(0, stock),
+    };
+  }
+
+  const available = vars.filter((v) => v.isAvailable !== false && (v.stockQuantity ?? 0) > 0);
+  const pool = available.length > 0 ? available : vars;
+  const prices = pool.map((v) => v.price).filter((p) => Number.isFinite(p) && p > 0);
+  const minPrice = prices.length > 0 ? Math.min(...prices) : listing.price;
+  const distinctPrices = new Set(prices);
+  const gradeOrder: CosmeticGrade[] = ['Grade A', 'Grade B', 'Grade C', 'Grade D'];
+  const presentGrades = gradeOrder.filter((g) =>
+    pool.some((v) => (v.grade || v.cosmeticGrade) === g)
+  );
+  const totalVariationStock = available.reduce((sum, v) => sum + Math.max(0, v.stockQuantity ?? 0), 0);
+
+  return {
+    price: minPrice,
+    hasMultipleOptions: pool.length > 1 || distinctPrices.size > 1,
+    hasMultiplePrices: distinctPrices.size > 1,
+    availableCount: available.length,
+    availableGrades: presentGrades.length > 0 ? presentGrades : [listing.cosmeticGrade],
+    hasInStockVariations: available.length > 0,
+    totalVariationStock,
+  };
+}
+
+function parseStorageSortGb(storage: string): number {
+  const m = (storage || '').match(/(\d+(?:\.\d+)?)\s*(tb|gb)/i);
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const n = parseFloat(m[1]);
+  return m[2].toLowerCase() === 'tb' ? n * 1024 : n;
+}
+
+function normalizeConfiguratorGrade(grade?: string): ConfiguratorGradeKey {
+  if (grade === 'Grade A' || grade === 'Grade B' || grade === 'Grade C') return grade;
+  return 'Grade B';
+}
+
+export function buildGenuineUnitOption(
+  listing: DeviceListing,
+  variation?: ProductVariation
+): GenuineUnitOption {
+  const grade = normalizeConfiguratorGrade(variation?.grade || variation?.cosmeticGrade || listing.cosmeticGrade);
+  const phoneReport = listing.conditionReport as PhoneConditionReport | undefined;
+
+  const baseFaultStrings = filterActualDisclosedIssues(listing.disclosedFaults);
+  const listingDisclosedFaults: DisclosedFault[] =
+    listing.disclosedFaultsList && listing.disclosedFaultsList.length > 0
+      ? listing.disclosedFaultsList.filter((f) => filterActualDisclosedIssues([f.label]).length > 0)
+      : baseFaultStrings.map((f) => ({ label: f, description: f }));
+
+  const nonCosmeticListingFaults = listingDisclosedFaults.filter((f) =>
+    isNonCosmeticDisclosedIssue(f.label)
+  );
+
+  const varFaults: DisclosedFault[] = variation
+    ? filterActualDisclosedIssues(variation.disclosedFaults).map((f) => ({
+        label: f,
+        description: variation.conditionSummary || f,
+      }))
+    : [];
+
+  const mergedRawIssues = variation
+    ? varFaults.length > 0
+      ? [...nonCosmeticListingFaults, ...varFaults]
+      : nonCosmeticListingFaults
+    : listingDisclosedFaults;
+
+  const resolvedIssues: DisclosedFault[] = [];
+  for (const issue of mergedRawIssues) {
+    if (!resolvedIssues.some((x) => x.label.toLowerCase() === issue.label.toLowerCase())) {
+      resolvedIssues.push(issue);
+    }
+  }
+
+  const effectiveScreenOrig = variation?.screenReplaced
+    ? 'Screen replaced (tested)'
+    : hasReplacedScreen(listing, variation)
+    ? 'Screen replaced (tested)'
+    : phoneReport?.screenOriginality || 'Original, verified';
+
+  const faceIdFault = hasFaceIdOrBiometricFault(
+    listing,
+    variation,
+    undefined,
+    resolvedIssues.map((i) => i.label)
+  );
+
+  const qualInput = {
+    listing,
+    variation,
+    gradeOverride: grade,
+    screenOriginalityOverride: effectiveScreenOrig,
+    faceIdOverride: (faceIdFault ? 'Not working' : 'Working') as 'Working' | 'Not working',
+    disclosedLabelsOverride: resolvedIssues.map((i) => i.label),
+  };
+
+  const worksLikeNewEligible = qualifiesForWorksLikeNew(qualInput);
+  const functionalStatus = getEffectiveFunctionalStatus(qualInput);
+  const description = buildConditionStatement(qualInput);
+  const stock = variation
+    ? variation.isAvailable
+      ? Math.max(0, variation.stockQuantity)
+      : 0
+    : listing.status === 'Active'
+    ? Math.max(0, listing.stockQuantity ?? 1)
+    : 0;
+
+  return {
+    id: variation?.id || `single-${listing.id}`,
+    variation,
+    grade,
+    title: GRADE_COPY[grade].title,
+    badgeLabel: GRADE_COPY[grade].badgeLabel,
+    unitLabel: variation?.unitLabel,
+    storage: variation?.storage || listing.storage || listing.storageCapacity || 'Standard',
+    color: variation?.color || listing.color,
+    price: variation?.price ?? listing.price,
+    originalPrice: variation?.originalPrice ?? listing.originalPrice ?? listing.originalEstimatedPrice,
+    stock,
+    isAvailable: stock > 0,
+    batteryHealth:
+      variation?.batteryHealth ??
+      listing.batteryHealth ??
+      phoneReport?.batteryHealth ??
+      0,
+    disclosedIssues: resolvedIssues,
+    screenOriginality: effectiveScreenOrig,
+    faceIdStatus: faceIdFault ? 'Not working' : 'Working',
+    cosmeticNotes:
+      variation?.conditionSummary ||
+      listing.cosmeticDescription ||
+      GRADE_COPY[grade].appearanceDescription,
+    worksLikeNewEligible,
+    functionalStatus,
+    description,
+    images: variation?.images?.length ? variation.images : listing.images || [],
+  };
+}
+
+export function buildGenuineMultiVariationConfig(
+  listing: DeviceListing,
+  variations: ProductVariation[],
+  selection: {
+    selectedStorage?: string;
+    selectedColorName?: string;
+    selectedVariationId?: string;
+  }
+): {
+  storages: GenuineStorageOption[];
+  activeStorage: string;
+  colors: GenuineColorOption[];
+  activeColorName: string;
+  unitOptions: GenuineUnitOption[];
+  activeUnit: GenuineUnitOption;
+} {
+  const fallbackStorage = listing.storage || listing.storageCapacity || 'Standard';
+  const withStorage = variations.map((v) => ({
+    ...v,
+    storage: v.storage || fallbackStorage,
+  }));
+
+  // 1. Storages genuinely present in variations
+  const storageMap = new Map<string, ProductVariation[]>();
+  for (const v of withStorage) {
+    const arr = storageMap.get(v.storage) || [];
+    arr.push(v);
+    storageMap.set(v.storage, arr);
+  }
+  const storages: GenuineStorageOption[] = Array.from(storageMap.entries())
+    .map(([value, list]) => {
+      const available = list.filter((v) => v.isAvailable && v.stockQuantity > 0);
+      const pool = available.length > 0 ? available : list;
+      return {
+        value,
+        minPrice: Math.min(...pool.map((v) => v.price)),
+        totalStock: available.reduce((s, v) => s + v.stockQuantity, 0),
+        isAvailable: available.length > 0,
+      };
+    })
+    .sort((a, b) => parseStorageSortGb(a.value) - parseStorageSortGb(b.value));
+
+  const matchedRequestedStorage = selection.selectedStorage
+    ? storages.find((s) => s.value.toLowerCase() === selection.selectedStorage!.toLowerCase())
+    : undefined;
+  const activeStorage =
+    matchedRequestedStorage?.value ||
+    storages.find((s) => s.isAvailable)?.value ||
+    storages[0]?.value ||
+    fallbackStorage;
+
+  // 2. Colors genuinely present in variations
+  type VariationWithStorage = ProductVariation & { storage: string };
+  const colorMap = new Map<string, VariationWithStorage[]>();
+  for (const v of withStorage) {
+    const key = v.color.trim();
+    if (!key) continue;
+    const existingKey = Array.from(colorMap.keys()).find(
+      (k) => k.toLowerCase() === key.toLowerCase()
+    );
+    const targetKey = existingKey || key;
+    const arr = colorMap.get(targetKey) || [];
+    arr.push(v);
+    colorMap.set(targetKey, arr);
+  }
+
+  const colors: GenuineColorOption[] = Array.from(colorMap.entries()).map(([name, list]) => {
+    const inStorage = list.filter((v) => v.storage.toLowerCase() === activeStorage.toLowerCase());
+    const availInStorage = inStorage.filter((v) => v.isAvailable && v.stockQuantity > 0);
+    const availAnywhere = list.filter((v) => v.isAvailable && v.stockQuantity > 0);
+    const imgMatch =
+      list.find((v) => v.images && v.images.length > 0)?.images || listing.images || [];
+    return {
+      name,
+      hex: resolveColorHex(name),
+      images: imgMatch,
+      totalStockAllStorages: availAnywhere.reduce((s, v) => s + v.stockQuantity, 0),
+      stockInActiveStorage: availInStorage.reduce((s, v) => s + v.stockQuantity, 0),
+      isAvailableInActiveStorage: availInStorage.length > 0,
+      isAvailableAnywhere: availAnywhere.length > 0,
+    };
+  });
+
+  const matchedColorInStorage = selection.selectedColorName
+    ? colors.find(
+        (c) =>
+          c.name.toLowerCase() === selection.selectedColorName!.toLowerCase() &&
+          c.isAvailableInActiveStorage
+      )
+    : undefined;
+  const matchedColorExistsInStorage = selection.selectedColorName
+    ? colors.find(
+        (c) =>
+          c.name.toLowerCase() === selection.selectedColorName!.toLowerCase() &&
+          withStorage.some(
+            (v) =>
+              v.storage.toLowerCase() === activeStorage.toLowerCase() &&
+              v.color.toLowerCase() === c.name.toLowerCase()
+          )
+      )
+    : undefined;
+
+  const activeColorName =
+    matchedColorInStorage?.name ||
+    matchedColorExistsInStorage?.name ||
+    colors.find((c) => c.isAvailableInActiveStorage)?.name ||
+    colors.find((c) =>
+      withStorage.some(
+        (v) =>
+          v.storage.toLowerCase() === activeStorage.toLowerCase() &&
+          v.color.toLowerCase() === c.name.toLowerCase()
+      )
+    )?.name ||
+    colors[0]?.name ||
+    listing.color;
+
+  // 3. Genuine unit/grade options matching active (storage, color)
+  const matchingVars = withStorage.filter(
+    (v) =>
+      v.storage.toLowerCase() === activeStorage.toLowerCase() &&
+      v.color.toLowerCase() === activeColorName.toLowerCase()
+  );
+
+  const unitOptions = matchingVars
+    .map((v) => buildGenuineUnitOption(listing, v))
+    .sort((a, b) => {
+      if (a.isAvailable !== b.isAvailable) return a.isAvailable ? -1 : 1;
+      return a.price - b.price;
+    });
+
+  const requestedUnit = selection.selectedVariationId
+    ? unitOptions.find((u) => u.id === selection.selectedVariationId)
+    : undefined;
+  const activeUnit =
+    (requestedUnit && (requestedUnit.isAvailable || unitOptions.every((u) => !u.isAvailable))
+      ? requestedUnit
+      : undefined) ||
+    unitOptions.find((u) => u.isAvailable) ||
+    unitOptions[0] ||
+    buildGenuineUnitOption(listing, undefined);
+
+  return {
+    storages,
+    activeStorage,
+    colors,
+    activeColorName,
+    unitOptions,
+    activeUnit,
+  };
 }
 
 export function calculateConfiguredTotal(

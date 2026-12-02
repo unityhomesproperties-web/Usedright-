@@ -180,7 +180,7 @@ export const LiveSearchOverlay: React.FC<LiveSearchOverlayProps> = ({
               aria-label={
                 searchMode === 'stores'
                   ? 'Search verified vendor stores or ID'
-                  : 'Search UsedRight catalog'
+                  : 'Search UrPlug catalog'
               }
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
@@ -465,6 +465,7 @@ export const LiveSearchOverlay: React.FC<LiveSearchOverlayProps> = ({
                     <ProductCard
                       key={item.id}
                       listing={item}
+                      vendors={vendors}
                       onViewDetails={(selected) => {
                         onClose();
                         onViewDetails(selected);

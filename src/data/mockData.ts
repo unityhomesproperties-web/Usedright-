@@ -244,7 +244,7 @@ export const INITIAL_VENDORS: VendorStorefront[] = [
       { id: 'sl-v1-1', platform: 'Instagram', handleOrUrl: '@primemobileng', normalizedUrl: 'https://instagram.com/primemobileng', verified: true },
       { id: 'sl-v1-2', platform: 'TikTok', handleOrUrl: '@primemobileikeja', normalizedUrl: 'https://tiktok.com/@primemobileikeja', verified: true },
     ],
-    warrantyPolicy: '3-Month UsedRight Vendor Hardware Warranty on motherboard, display, battery & non-disclosed hardware defects.',
+    warrantyPolicy: '3-Month UrPlug Vendor Hardware Warranty on motherboard, display, battery & non-disclosed hardware defects.',
     deliveryPolicy: 'Same-day insured dispatch within Lagos; 24-48h nationwide delivery via GIG Logistics.',
     freeDeliveryThreshold: 500000,
     reviews: INITIAL_REVIEWS.filter((r) => r.vendorId === 'vendor-1'),
@@ -252,7 +252,7 @@ export const INITIAL_VENDORS: VendorStorefront[] = [
       {
         id: 'ann-1',
         title: 'New US Airway Batch Cleared at Lagos Cargo Port',
-        content: '320 pristine Grade A iPhone 13 Pro & 14 Pro units cleared customs with full airway bill verification.',
+        content: '320 pristine Excellent-condition iPhone 13 Pro & 14 Pro units cleared customs with full airway bill verification.',
         date: 'Nov 8, 2026',
         active: true,
       },
@@ -789,6 +789,8 @@ export const INITIAL_LISTINGS: DeviceListing[] = [
     status: 'Active',
     createdAt: '2026-11-07T12:00:00Z',
     views: 112,
+    stockQuantity: 1,
+    totalStock: 1,
   },
   {
     id: 'dev-phone-4',
@@ -1163,7 +1165,7 @@ export const INITIAL_LISTINGS: DeviceListing[] = [
       icloudOrGoogleLock: 'Clean & Removed',
       mdmStatus: 'No MDM / Clean',
       imeiVerificationStatus: 'Verified Clean',
-      otherRepairsNotes: 'Tested and verified by UsedRight Audit Lab.',
+      otherRepairsNotes: 'Tested and verified by vendor technical team.',
     },
     repairHistory: [
       { component: 'Display', status: 'Replaced OEM', notes: 'Factory OEM replacement' },
@@ -1175,6 +1177,8 @@ export const INITIAL_LISTINGS: DeviceListing[] = [
     status: 'Active',
     createdAt: '2026-11-02T13:00:00Z',
     views: 82,
+    stockQuantity: 1,
+    totalStock: 1,
   },
   {
     id: 'dev-phone-9',
@@ -4180,7 +4184,7 @@ export const INITIAL_ORDERS: Order[] = [
       eligible: true,
     },
     events: [
-      { title: 'Order placed & funds locked in conditional escrow', time: '11/10/2026 8:30 AM', done: true },
+      { title: 'Order placed & payment secured under UrPlug Order Protection', time: '11/10/2026 8:30 AM', done: true },
       { title: 'Vendor verified IMEI (354891092837192) & applied tamper-evident security seal', time: '11/10/2026 9:00 AM', done: true },
       { title: 'Handed over to GIG Logistics dispatch courier', time: '11/10/2026 9:30 AM', done: true },
       { title: 'Delivered to buyer doorstep. Minimum 24-Hour Inspection Window begins', time: '11/10/2026 10:15 AM', done: true },
@@ -4223,7 +4227,7 @@ export const INITIAL_ORDERS: Order[] = [
       eligible: true,
     },
     events: [
-      { title: 'Order placed & funds locked in conditional escrow', time: '11/09/2026 2:00 PM', done: true },
+      { title: 'Order placed & payment secured under UrPlug Order Protection', time: '11/09/2026 2:00 PM', done: true },
       { title: 'Vendor packaged workstation in double-box bubble suspension packaging', time: '11/09/2026 4:00 PM', done: true },
       { title: 'Awaiting courier collection at DHL sorting hub', time: '11/09/2026 5:30 PM', done: true },
       { title: 'In transit via DHL Express', time: '11/10/2026 6:00 AM', done: true },
@@ -4261,11 +4265,11 @@ export const INITIAL_ORDERS: Order[] = [
     disputeStatus: 'None',
     isReviewed: true,
     events: [
-      { title: 'Order placed & funds locked in conditional escrow', time: '11/03/2026 9:00 AM', done: true },
+      { title: 'Order placed & payment secured under UrPlug Order Protection', time: '11/03/2026 9:00 AM', done: true },
       { title: 'Dispatched via GIG Logistics', time: '11/03/2026 12:00 PM', done: true },
       { title: 'Delivered to buyer doorstep', time: '11/04/2026 11:00 AM', done: true },
-      { title: 'Buyer completed 24-hour 10-point inspection and clicked Confirm Acceptance', time: '11/05/2026 9:30 AM', done: true },
-      { title: 'Escrow settlement released to Silicon Gate Imports', time: '11/05/2026 9:35 AM', done: true },
+      { title: 'Buyer completed 24-hour inspection and clicked Confirm Acceptance', time: '11/05/2026 9:30 AM', done: true },
+      { title: 'Payout settlement released to Silicon Gate Imports', time: '11/05/2026 9:35 AM', done: true },
     ],
   },
 ];
@@ -4308,7 +4312,7 @@ export const INITIAL_CONVERSATIONS: MessageConversation[] = [
       {
         id: 'msg-3',
         sender: 'vendor',
-        text: 'And remember, UsedRight gives you a full 24-hour inspection window upon courier delivery to run your 10-point checks before any payment is released to us!',
+        text: 'And remember, UrPlug gives you a full 24-hour inspection window upon courier delivery to inspect your device before any payout is released to us!',
         timestamp: '11:13 AM',
       },
     ],
@@ -4338,7 +4342,7 @@ export const INITIAL_CONVERSATIONS: MessageConversation[] = [
           title: 'Apple iPhone 13 Pro (256GB, Sierra Blue)',
           price: 420000,
           image: 'https://images.unsplash.com/photo-1632661674596-df8be070a5c5?w=400&auto=format&fit=crop&q=80',
-          condition: 'Pre-Owned • Excellent (Grade A)',
+          condition: 'Pre-Owned • Excellent',
         },
       },
       {
@@ -4477,7 +4481,7 @@ export const INITIAL_SELLER_PENDING_STATE: SellerVerificationState = {
 
 export const INITIAL_REFERRAL_STATE: ReferralState = {
   code: 'AYODELE88',
-  link: 'https://shopusedright.com/ref/AYODELE88',
+  link: 'https://urplug.ng/ref/AYODELE88',
   referrerReward: 2000,
   welcomeDiscount: 1000,
   totalReferrals: 3,
@@ -4489,7 +4493,7 @@ export const INITIAL_NOTIFICATIONS: AppNotification[] = [
   {
     id: 'notif-1',
     title: '24-Hour Inspection Window Running',
-    message: 'Your iPhone 13 Pro was delivered by GIG Logistics. Test the 10-point checklist before your 24-hour settlement window ends.',
+    message: 'Your iPhone 13 Pro was delivered by GIG Logistics. Run your post-delivery inspection checks before your 24-hour settlement window ends.',
     time: '45 mins ago',
     read: false,
     type: 'inspection',

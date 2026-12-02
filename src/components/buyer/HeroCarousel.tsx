@@ -140,7 +140,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="Featured UsedRight promotions"
+      aria-label="Featured UrPlug promotions"
       tabIndex={0}
       className="relative w-full overflow-hidden border-b border-[#EAE6F0]/90 bg-[#FAF8F4] select-none touch-pan-y focus:outline-none"
       onPointerDown={handlePointerDown}

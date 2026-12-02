@@ -105,7 +105,6 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     sellerSalesCount: 342,
     foreignUsedStatus: 'Verified Foreign-Used',
     originEvidenceReviewed: true,
-    usedRightInspected: true,
     functionalTestStatus: 'Fully Functional',
     sourceCountry: 'United States',
     batchReference: 'US-AWB-99412-P',
@@ -239,7 +238,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
         isAvailable: true,
         batteryHealth: 99,
         simStatus: 'Unlocked (Physical + eSIM)',
-        conditionSummary: 'Grade A · Mint bezel & 99% battery health · 18 charge cycles',
+        conditionSummary: 'Excellent · Mint bezel & 99% battery health · 18 charge cycles',
         images: ['/assets/images/iphone_15_space_black_1794643997957.jpg'],
         disclosedFaults: [],
       },
@@ -256,7 +255,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
         isAvailable: true,
         batteryHealth: 93,
         simStatus: 'Unlocked (Physical + eSIM)',
-        conditionSummary: 'Grade B · Faint bumper mark on corner rail · 100% original screen',
+        conditionSummary: 'Very Good · Faint bumper mark on corner rail · 100% original screen',
         images: ['/assets/aistudio/IMG_2196_33cba3a2.jpeg'],
         disclosedFaults: ['Faint scuff near USB-C port'],
       },
@@ -277,7 +276,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     disclosedFaultsList: [
       {
         label: 'Faint scuff near USB-C port',
-        description: 'Minor cable insertion wear near the charging port on Grade B units; Grade A finish is spotless.',
+        description: 'Minor cable insertion wear near the charging port on Very Good units; Excellent finish is spotless.',
       },
     ],
     structuredDescription: {
@@ -331,7 +330,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     modelRating: 4.94,
     modelReviewCount: 38,
     cosmeticGrade: 'Grade A',
-    cosmeticDescription: 'Matched 3-piece Apple ecosystem pack in clean Grade A condition.',
+    cosmeticDescription: 'Matched 3-piece Apple ecosystem pack in clean Excellent condition.',
     batteryHealth: 93,
     images: [
       '/assets/aistudio/IMG_2197_e7dddc99.jpeg',
@@ -463,7 +462,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     modelRating: 4.81,
     modelReviewCount: 96,
     cosmeticGrade: 'Grade A',
-    cosmeticDescription: 'Grade A clean body bundled with a verified 20W USB-C adapter.',
+    cosmeticDescription: 'Excellent clean body bundled with a verified 20W USB-C adapter.',
     batteryHealth: 90,
     images: [
       '/assets/images/iphone_15_space_black_1794643997957.jpg',
@@ -601,7 +600,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     modelRating: 4.68,
     modelReviewCount: 204,
     cosmeticGrade: 'Grade C',
-    cosmeticDescription: 'Budget-friendly Grade C unit with light edge scuffs; works cleanly.',
+    cosmeticDescription: 'Budget-friendly Good condition unit with light edge scuffs; works cleanly.',
     batteryHealth: 83,
     images: [
       '/assets/images/iphone_15_space_black_1794643997957.jpg',
@@ -795,7 +794,7 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     modelRating: 4.82,
     modelReviewCount: 51,
     cosmeticGrade: 'Grade A',
-    cosmeticDescription: 'Sanitized Excellent (Grade A) earbuds & clean USB-C charging case.',
+    cosmeticDescription: 'Sanitized Excellent condition earbuds & clean USB-C charging case.',
     images: ['/assets/aistudio/IMG_2195_95a91caa.jpeg'],
     colorSwatches: [
       { name: 'Silver', hex: '#F3F4F6', image: '/assets/aistudio/IMG_2195_95a91caa.jpeg' },
@@ -990,7 +989,6 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     sellerSalesCount: 342,
     foreignUsedStatus: 'Verified Foreign-Used',
     originEvidenceReviewed: true,
-    usedRightInspected: false,
     functionalTestStatus: 'Functional With Disclosed Limitations',
     sourceCountry: 'United States',
     batchReference: 'US-AWB-99704-BR',
@@ -1065,7 +1063,6 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     sellerSalesCount: 176,
     foreignUsedStatus: 'Under Review',
     originEvidenceReviewed: false,
-    usedRightInspected: false,
     functionalTestStatus: 'Not Tested',
     sourceCountry: 'United States',
     batchReference: 'US-INT-2026-881',

@@ -27,7 +27,7 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Customer Platform Service Fee & Buyer Protection"
+      aria-label="Service Fee & Buyer Protection"
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
     >
       <div className="bg-white rounded-2xl max-w-xl w-full p-5 sm:p-6 border border-[#EAE6F0] shadow-2xl max-h-[90vh] overflow-y-auto space-y-5">
@@ -36,10 +36,10 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
             <TrustTileIcon variant="escrow" size="sm" />
             <div>
               <h2 className="text-base font-semibold text-[#211B2B]">
-                Customer Platform Service Fee &amp; Buyer Protection
+                Service Fee &amp; Buyer Protection
               </h2>
               <p className="text-xs text-[#716B7B]">
-                Up to 0.7% Customer Platform Service Fee (currently {pctDisplay}) · {inspectionHours}-hour inspection window
+                Up to 0.5% Service Fee (currently {pctDisplay}) · {inspectionHours}-hour assessment window
               </p>
             </div>
           </div>
@@ -58,10 +58,10 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
             <TrustTileIcon variant="lock" size="sm" />
             <div className="space-y-1">
               <div className="font-semibold text-[#211B2B]">
-                How the Customer Platform Service Fee Works
+                How the Service Fee Works
               </div>
               <p className="text-[#4A4356] leading-relaxed">
-                Calculated on eligible product value only (currently {pctDisplay}, capped at 0.7%). Delivery fees are excluded from all UsedRight platform service fees. {PLATFORM_FEE_REVENUE_DISCLOSURE}
+                Calculated on eligible product value only (currently {pctDisplay}, capped at 0.5%). Delivery fees (capped at ₦5,000 per checkout) are excluded from all UrPlug platform service fees. {PLATFORM_FEE_REVENUE_DISCLOSURE}
               </p>
             </div>
           </div>
@@ -73,7 +73,7 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
                 Confidential Delivery Verification Code &amp; {inspectionHours}-Hour Inspection
               </div>
               <p className="text-[#4A4356] leading-relaxed">
-                When your vendor dispatches your order, UsedRight issues a confidential Delivery Verification Code. Share it only when you physically receive your package. Your minimum {inspectionHours}-hour inspection countdown starts upon code confirmation, and vendor settlement stays held while you test the device.
+                When your vendor dispatches your order, UrPlug issues a confidential Delivery Verification Code. Share it only when you physically receive your package. Your minimum {inspectionHours}-hour post-delivery inspection countdown starts only after code confirmation while you test the device.
               </p>
             </div>
           </div>
@@ -85,7 +85,7 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
                 What If Something Is Wrong?
               </div>
               <p className="leading-relaxed">
-                Report a delivery problem or tap <strong>REPORT A PROBLEM</strong> inside your order details. Confirming receipt never waives your right to open a dispute. Vendor payout freezes immediately while UsedRight Support investigates.
+                Report a delivery problem or tap <strong>REPORT A PROBLEM</strong> inside your order details. Confirming receipt never waives your right to open a dispute. Vendor payout freezes immediately while UrPlug Support investigates.
               </p>
             </div>
           </div>

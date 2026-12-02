@@ -25,12 +25,11 @@ import {
   OrderStatus,
   ParentOrderRecord,
   PaymentHold,
-  PaymentRequestRecord,
-  PaymentRequestStatus,
   PolicyDocument,
   ProductVariation,
   RecipientComplaintCategory,
   RecipientComplaintRecord,
+  StarterPackDto,
   UserReport,
   VendorSocialLink,
   VendorStorefront,
@@ -42,14 +41,17 @@ import {
   DEMO_ADMIN_CREDENTIALS,
   DEMO_BUYER,
 } from './data/marketplaceCatalog';
+import { INITIAL_REVIEWS } from './data/mockData';
 import { VENDOR_REGISTRATION_DECLARATIONS } from './data/policiesCatalog';
 import {
+  addOrMergeCartItem,
   applyCatalogToolbarFilters,
   BUYER_FEE_RATE,
   CatalogToolbarFilters,
   DEFAULT_CATALOG_TOOLBAR_FILTERS,
   filterListings,
   scanMessageForDisallowedContent,
+  updateCartItemQuantityWithStockLimit,
 } from './utils/marketplace';
 import { shouldShowDemoControls } from './utils/homeUiPolicy';
 import { shouldHideFooterTrustStack } from './utils/orderStatusUi';
@@ -68,22 +70,17 @@ import {
   adminReviewVendorVerification,
   adminSavePolicyVersion,
   adminUpdateDeliveryConfig,
-  adminUpdatePaymentRequestConfig,
   adminUpdatePlatformFees,
   adminUpdateWarrantyClaim,
   adminUpdateWarrantyConfig,
   advanceInspectionTimer,
-  attemptPaymentRequestCheckout,
-  cancelPaymentRequestRecord,
   completeOrderSettlement,
   configureAdminSettings,
   confirmPhysicalDeliveryOrReceipt,
-  createPaymentRequestRecord,
   flagOffPlatformAttempt,
   markDeliveryAttemptFailed,
   openDisputeInChat,
   recordVendorAgreementAcceptance,
-  refreshPaymentRequestState,
   reportDeliveryProblemOrReschedule,
   resendDeliveryVerificationCode,
   setOrderAlternativeRecipient,
@@ -98,31 +95,59 @@ import {
   verifyDeliveryCodeAndStartInspection,
 } from './utils/transactionEngine';
 import {
+  acceptLegalDocumentApi,
   adminOverrideDeliveryApi,
   adminPublishPolicyApi,
   adminTakeModerationActionApi,
   adminUpdateDeliveryConfigApi,
   adminUpdateFeesApi,
-  adminUpdatePaymentRequestConfigApi,
   adminUpdateWarrantyPolicyApi,
   adminVerifyVendorApi,
-  cancelPaymentRequestApi,
-  createPaymentRequestApi,
+  AuthSessionResponse,
+  AuthUserSessionPayload,
+  type CampaignDto,
+  confirmOrderReceiptApi,
+  createVendorListingApi,
+  demoPersonaLoginApi,
+  fetchActivePublicCampaignsApi,
+  fetchLegalDocumentApi,
+  fetchMyLegalAcceptancesApi,
+  fetchNotificationsApi,
+  fetchScopedMarketplaceStateApi,
+  fetchStarterPacksApi,
+  getAuthSessionToken,
+  type LegalDocumentVersionDto,
+  logoutApi,
+  markAllNotificationsReadApi,
   markDeliveryFailedApi,
+  markNotificationReadApi,
+  openDisputeApi,
   recordVendorAgreementAcceptApi,
   resendDeliveryPinApi,
   resetServerDemoDatabase,
+  resolveAdminDisputeApi,
   respondWarrantyClaimApi,
+  sendPersistedChatMessageApi,
   setAlternativeRecipientApi,
+  setAuthSessionToken,
   submitGiftRecipientComplaintApi,
   submitVendorDispatchApi,
   submitWarrantyClaimApi,
+  syncWishlistApi,
   toggleFollowVendorApi,
+  toggleWishlistApi,
+  triggerWishlistSweepApi,
+  updateAdminDisputeApi,
+  updateVendorListingApi,
+  updateWishlistPrefsApi,
   verifyDeliveryOtpApi,
 } from './utils/apiClient';
+import { useRealtimeEvents } from './hooks/useRealtimeEvents';
+import type { DepartmentScope, StaffProfileDto } from './server/governance';
 import { Navbar, VendorNavTab } from './components/common/Navbar';
 import { Footer } from './components/common/Footer';
 import { BuyerHome } from './components/buyer/BuyerHome';
+import { CustomiseView } from './components/buyer/CustomiseView';
 import { ExploreView } from './components/buyer/ExploreView';
 import { ProductDetailsView } from './components/buyer/ProductDetailsView';
 import { CatalogFilterBar } from './components/buyer/CatalogFilterBar';
@@ -130,7 +155,6 @@ import { LiveSearchOverlay } from './components/buyer/LiveSearchOverlay';
 import { CartDrawer } from './components/buyer/CartDrawer';
 import { CheckoutModal, CheckoutDraftState } from './components/buyer/CheckoutModal';
 import { CustomerProfileView, CustomerSubScreen } from './components/buyer/CustomerProfileView';
-import { PaymentRequestPage } from './components/buyer/PaymentRequestPage';
 import { UnifiedTransactionChat } from './components/chat/UnifiedTransactionChat';
 import { OrderDetailView } from './components/orders/OrderDetailView';
 import { GiftRecipientPortalView } from './components/orders/GiftRecipientPortalView';
@@ -145,6 +169,8 @@ import { BuyerProtectionModal } from './components/common/BuyerProtectionModal';
 import { InspectionEducationModal } from './components/common/InspectionEducationModal';
 import { PolicyCentreModal } from './components/policy/PolicyCentreModal';
 import { DemoControlsBar } from './components/common/DemoControlsBar';
+import { WishlistModal } from './components/buyer/WishlistModal';
+import { LegalMarkdownViewer } from './components/legal/LegalMarkdownViewer';
 
 const STORAGE_STATE_KEY = 'usedright_marketplace_state_v2';
 const STORAGE_SAVED_KEY = 'usedright_saved_items_v2';
@@ -213,10 +239,11 @@ function loadInitialState(): MarketplaceState {
                 l.originEvidenceReviewed ??
                 seedMatch?.originEvidenceReviewed ??
                 (l.foreignUsedStatus === 'Verified Foreign-Used'),
-              usedRightInspected: l.usedRightInspected ?? seedMatch?.usedRightInspected ?? false,
               functionalTestStatus: l.functionalTestStatus ?? seedMatch?.functionalTestStatus,
               bundleItems: seedMatch?.bundleItems && !l.bundleItems ? seedMatch.bundleItems : l.bundleItems,
               promoBadge: seedMatch?.promoBadge || l.promoBadge,
+              isBodyReplaced: l.isBodyReplaced ?? seedMatch?.isBodyReplaced,
+              replacedBodySpec: l.replacedBodySpec ?? seedMatch?.replacedBodySpec,
             };
           });
         const existingIds = new Set(existingClean.map((l) => l.id));
@@ -224,6 +251,7 @@ function loadInitialState(): MarketplaceState {
           (l) =>
             (l.id.startsWith('ur-') ||
               l.id === 'dev-phone-ip15-promax' ||
+              l.id === 'dev-custom-ipxr-17pro' ||
               l.id === 'dev-laptop-bag-tomtoc') &&
             !existingIds.has(l.id)
         );
@@ -247,7 +275,6 @@ function loadInitialState(): MarketplaceState {
               v.state ||
               seedVendor?.state ||
               inferStateFromLocationText(v.location),
-            socialLinks: v.socialLinks || seedVendor?.socialLinks,
             socialVerificationStatus:
               v.socialVerificationStatus || seedVendor?.socialVerificationStatus,
             identityVerificationStatus:
@@ -286,14 +313,11 @@ function loadInitialState(): MarketplaceState {
             isGift: o.isGift ?? sOrd?.isGift,
             giftDetails: o.giftDetails || sOrd?.giftDetails,
             payerInfo: o.payerInfo || sOrd?.payerInfo,
-            paymentRequestId: o.paymentRequestId || sOrd?.paymentRequestId,
             refundTargetSummary: o.refundTargetSummary || sOrd?.refundTargetSummary,
           };
         });
 
-        // Merge any newly seeded PaymentRequests, RecipientComplaints, and Notifications
-        const existingPreqIds = new Set((parsed.paymentRequests || []).map((r) => r.id));
-        const missingPreqs = (seed.paymentRequests || []).filter((r) => !existingPreqIds.has(r.id));
+        // Merge any newly seeded RecipientComplaints and Notifications
         const existingComplaintIds = new Set((parsed.recipientComplaints || []).map((c) => c.id));
         const missingComplaints = (seed.recipientComplaints || []).filter(
           (c) => !existingComplaintIds.has(c.id)
@@ -305,10 +329,6 @@ function loadInitialState(): MarketplaceState {
           ...parsed,
           platformConfig: {
             ...parsed.platformConfig,
-            paymentRequestValidityHours:
-              parsed.platformConfig.paymentRequestValidityHours ??
-              seed.platformConfig.paymentRequestValidityHours ??
-              24,
             categories:
               sanitizedCategories.length > 0
                 ? sanitizedCategories
@@ -327,7 +347,6 @@ function loadInitialState(): MarketplaceState {
           policies: mergedPolicies,
           vendorAcceptances: parsed.vendorAcceptances || seed.vendorAcceptances || [],
           parentOrders: parsed.parentOrders || seed.parentOrders || [],
-          paymentRequests: [...(parsed.paymentRequests || []), ...missingPreqs],
           recipientComplaints: [...(parsed.recipientComplaints || []), ...missingComplaints],
           notifications: [...missingNotifs, ...(parsed.notifications || [])],
           vendors: mergedVendors,
@@ -352,24 +371,25 @@ function loadInitialState(): MarketplaceState {
           orders: [...missingOrders, ...hydratedExistingOrders],
           paymentHolds: [...missingHolds, ...(parsed.paymentHolds || [])],
           conversations: [...missingConvs, ...(parsed.conversations || [])],
+          reviews: Array.isArray(parsed.reviews) ? parsed.reviews : INITIAL_REVIEWS,
         };
       }
     }
   } catch {
     // fallback to clean seed
   }
-  return seed;
+  return {
+    ...seed,
+    reviews: seed.reviews || INITIAL_REVIEWS,
+  };
 }
 
 function parseUrlRouteParams(): {
-  payRequestToken?: string;
   giftOrder?: { orderId: string; rtok?: string };
 } {
   if (typeof window === 'undefined') return {};
   try {
     const params = new URLSearchParams(window.location.search);
-    const payToken = params.get('pay_request')?.trim();
-    if (payToken) return { payRequestToken: payToken };
     const giftOrderId = params.get('gift_order')?.trim();
     if (giftOrderId) {
       return {
@@ -389,6 +409,11 @@ export default function App() {
   const initialRouteParams = useMemo(() => parseUrlRouteParams(), []);
   const [state, setState] = useState<MarketplaceState>(() => loadInitialState());
   const [role, setRole] = useState<DemoRole>('visitor');
+  const [authSession, setAuthSession] = useState<{
+    user: AuthUserSessionPayload;
+    staffProfile: StaffProfileDto | null;
+    accessibleDepartments: DepartmentScope[];
+  } | null>(null);
   const [buyerProfile, setBuyerProfile] = useState(() => {
     try {
       const raw = localStorage.getItem(STORAGE_BUYER_PROFILE_KEY);
@@ -415,18 +440,13 @@ export default function App() {
   });
 
   // Navigation & Sub-views + Universal Back History + Token-Scoped Public Views
-  const initialViewName = initialRouteParams.payRequestToken
-    ? 'payment_request'
-    : initialRouteParams.giftOrder
+  const initialViewName = initialRouteParams.giftOrder
     ? 'gift_recipient_portal'
     : 'home';
   const [activeView, setActiveView] = useState<string>(initialViewName);
   const [viewHistory, setViewHistory] = useState<string[]>([]);
   const activeViewRef = useRef<string>(initialViewName);
   activeViewRef.current = activeView;
-  const [activePayRequestToken, setActivePayRequestToken] = useState<string | null>(
-    initialRouteParams.payRequestToken || null
-  );
   const [activeGiftPortal, setActiveGiftPortal] = useState<{
     orderId: string;
     rtok?: string;
@@ -490,10 +510,16 @@ export default function App() {
       return ['dev-phone-ip13-demo'];
     }
   });
+  const savedItemIdsRef = useRef<string[]>(savedItemIds);
+  useEffect(() => {
+    savedItemIdsRef.current = savedItemIds;
+  }, [savedItemIds]);
 
   // Modals & Auth Gating
+  const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+  const [authNavTab, setAuthNavTab] = useState<'profile' | 'orders'>('profile');
   const [authContextMessage, setAuthContextMessage] = useState<string | undefined>(undefined);
   const [pendingAuthAction, setPendingAuthAction] = useState<((nextRole: DemoRole) => void) | null>(
     null
@@ -502,6 +528,89 @@ export default function App() {
   const [protectionModalOpen, setProtectionModalOpen] = useState(false);
   const [inspectionGuideOpen, setInspectionGuideOpen] = useState(false);
   const [policyModalSlug, setPolicyModalSlug] = useState<string | null>(null);
+  const [activeCampaigns, setActiveCampaigns] = useState<CampaignDto[]>([]);
+  const [starterPacks, setStarterPacks] = useState<StarterPackDto[]>([]);
+  const [pendingReacceptance, setPendingReacceptance] = useState<{
+    documentId: string;
+    slug: string;
+    title: string;
+    publishedVersionId: string;
+    publishedVersionNumber: string;
+    effectiveDateLabel: string;
+    version: LegalDocumentVersionDto | null;
+  } | null>(null);
+  const [acceptingLegalDoc, setAcceptingLegalDoc] = useState(false);
+
+  const refreshStateFromServer = useCallback(async () => {
+    const [res, campaignsRes, spRes] = await Promise.all([
+      fetchScopedMarketplaceStateApi(),
+      fetchActivePublicCampaignsApi(),
+      fetchStarterPacksApi(),
+    ]);
+    if (campaignsRes.ok && campaignsRes.data?.campaigns) {
+      setActiveCampaigns(campaignsRes.data.campaigns);
+    }
+    if (spRes.ok && spRes.data?.starterPacks) {
+      setStarterPacks(spRes.data.starterPacks);
+    }
+    if (!res.ok || !res.data) return;
+    const serverState = res.data;
+    const hasToken = Boolean(getAuthSessionToken());
+    setState((prev) => ({
+      ...prev,
+      listings:
+        serverState.listings && serverState.listings.length > 0
+          ? serverState.listings
+          : prev.listings,
+      vendors:
+        serverState.vendors && serverState.vendors.length > 0
+          ? serverState.vendors
+          : prev.vendors,
+      policies:
+        serverState.policies && serverState.policies.length > 0
+          ? serverState.policies
+          : prev.policies,
+      platformConfig: serverState.platformConfig || prev.platformConfig,
+      feeConfig: serverState.feeConfig || prev.feeConfig,
+      deliveryConfig: serverState.deliveryConfig || prev.deliveryConfig,
+      warrantyConfig: serverState.warrantyConfig || prev.warrantyConfig,
+      feeAuditLog: serverState.feeAuditLog || prev.feeAuditLog,
+      followedVendorIds: hasToken
+        ? serverState.followedVendorIds || []
+        : prev.followedVendorIds,
+      parentOrders: hasToken ? serverState.parentOrders || [] : [],
+      orders: hasToken ? serverState.orders || [] : [],
+      paymentHolds: hasToken ? serverState.paymentHolds || [] : [],
+      conversations: hasToken ? serverState.conversations || [] : [],
+      disputes: hasToken ? serverState.disputes || [] : [],
+      warrantyClaims: hasToken ? serverState.warrantyClaims || [] : [],
+      moderationFlags: hasToken ? serverState.moderationFlags || [] : [],
+      recipientComplaints: hasToken ? serverState.recipientComplaints || [] : [],
+      notifications: hasToken ? serverState.notifications || [] : [],
+      wishlistItems: hasToken ? serverState.wishlistItems || [] : [],
+      listingWishlistCounts: hasToken ? serverState.listingWishlistCounts || {} : {},
+      reports: hasToken ? serverState.reports || [] : [],
+      blocks: hasToken ? serverState.blocks || [] : [],
+      auditLog: hasToken ? serverState.auditLog || [] : [],
+    }));
+    if (hasToken && Array.isArray(serverState.wishlistItems)) {
+      setSavedItemIds(serverState.wishlistItems.map((w: { listingId: string }) => w.listingId));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStateFromServer();
+  }, [refreshStateFromServer]);
+
+  const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeWsToken = role === 'visitor' ? null : getAuthSessionToken();
+  useRealtimeEvents(activeWsToken, (event) => {
+    if (event.type === 'connected') return;
+    if (realtimeRefreshTimerRef.current) clearTimeout(realtimeRefreshTimerRef.current);
+    realtimeRefreshTimerRef.current = setTimeout(() => {
+      void refreshStateFromServer();
+    }, 350);
+  });
 
   // Persist authoritative MarketplaceState & saved IDs
   useEffect(() => {
@@ -617,14 +726,70 @@ export default function App() {
     (
       mode: 'login' | 'register' = 'login',
       contextMessage?: string,
-      afterLogin?: (nextRole: DemoRole) => void
+      afterLogin?: (nextRole: DemoRole) => void,
+      navTab: 'profile' | 'orders' = 'profile'
     ) => {
       setAuthModalMode(mode);
       setAuthContextMessage(contextMessage);
       setPendingAuthAction(() => afterLogin || null);
+      setAuthNavTab(navTab);
       setAuthModalOpen(true);
     },
     []
+  );
+
+  const handleAuthSessionEstablished = useCallback(
+    (session: AuthSessionResponse) => {
+      setAuthSessionToken(session.token);
+      setAuthSession({
+        user: session.user,
+        staffProfile: session.staffProfile,
+        accessibleDepartments: session.accessibleDepartments || [],
+      });
+      const isBuyerSession =
+        session.user.role === 'buyer' || session.user.role === 'customer';
+      if (isBuyerSession) {
+        setBuyerProfile((prev) => ({
+          ...prev,
+          id: session.user.uid || prev.id,
+          email: session.user.email || prev.email,
+          name: session.user.name || prev.name,
+          phone: session.user.phone || prev.phone,
+          state: session.user.state || prev.state,
+        }));
+      }
+      void (async () => {
+        if (isBuyerSession && savedItemIdsRef.current.length > 0) {
+          await syncWishlistApi(savedItemIdsRef.current);
+        }
+        await refreshStateFromServer();
+        if (!session.user.email?.endsWith('.demo') && session.user.role !== 'admin') {
+          const legalRes = await fetchMyLegalAcceptancesApi();
+          if (
+            legalRes.ok &&
+            legalRes.data?.pendingReacceptances &&
+            legalRes.data.pendingReacceptances.length > 0
+          ) {
+            const first = legalRes.data.pendingReacceptances[0];
+            const docRes = await fetchLegalDocumentApi(first.slug);
+            setPendingReacceptance({
+              documentId: first.documentId,
+              slug: first.slug,
+              title: first.title,
+              publishedVersionId: first.publishedVersionId,
+              publishedVersionNumber: first.publishedVersionNumber,
+              effectiveDateLabel: first.effectiveDateLabel,
+              version: docRes.ok && docRes.data?.activeVersion ? docRes.data.activeVersion : null,
+            });
+          } else {
+            setPendingReacceptance(null);
+          }
+        } else {
+          setPendingReacceptance(null);
+        }
+      })();
+    },
+    [refreshStateFromServer]
   );
 
   const handleLoginSuccess = (
@@ -672,12 +837,18 @@ export default function App() {
     } else if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
       setVendorTab('overview');
       commitViewTransition('seller_dashboard');
-    } else if (nextRole === 'buyer' && activeView === 'admin_dashboard') {
+    } else if (
+      nextRole === 'buyer' &&
+      (activeView === 'admin_dashboard' || activeView === 'seller_dashboard')
+    ) {
       commitViewTransition('home');
     }
   };
 
   const handleSignOut = () => {
+    void logoutApi();
+    setAuthSessionToken(null);
+    setAuthSession(null);
     setRole('visitor');
     setPendingAuthAction(null);
     setViewHistory([]);
@@ -688,14 +859,56 @@ export default function App() {
     ) {
       setActiveView('home');
     }
+    void refreshStateFromServer();
+  };
+
+  const handleDemoRoleSwitch = async (nextRole: DemoRole) => {
+    if (nextRole === 'visitor') {
+      handleSignOut();
+      return;
+    }
+    const emailByRole: Record<Exclude<DemoRole, 'visitor'>, string> = {
+      buyer: 'customer@usedright.demo',
+      seller_approved: 'vendor@usedright.demo',
+      seller_pending: 'pending@usedright.demo',
+      admin: 'admin@usedright.demo',
+    };
+    const res = await demoPersonaLoginApi(emailByRole[nextRole]);
+    if (res.ok && res.data) {
+      handleAuthSessionEstablished(res.data);
+      handleLoginSuccess(
+        nextRole,
+        res.data.user.email,
+        res.data.user.name,
+        res.data.user.state
+      );
+      return;
+    }
+    handleLoginSuccess(nextRole);
   };
 
   const handleNavigate = (view: string, extra?: any) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    setAuthModalOpen(false);
+    setPendingAuthAction(null);
+    setAuthContextMessage(undefined);
 
-    if (view === 'home' || view === 'explore' || view === 'deals') {
-      if (!extra?.preserveBrandFilter && catalogFilters.brand !== 'all') {
-        setCatalogFilters((prev) => ({ ...prev, brand: 'all' }));
+    if (
+      view === 'home' ||
+      view === 'explore' ||
+      view === 'deals' ||
+      view === 'starter_packs' ||
+      activeCategories.some((c) => c.id === view)
+    ) {
+      if (
+        (!extra?.preserveBrandFilter && catalogFilters.brand !== 'all') ||
+        (!extra?.preserveSpecialDiscovery && catalogFilters.specialDiscovery)
+      ) {
+        setCatalogFilters((prev) => ({
+          ...prev,
+          ...(extra?.preserveBrandFilter ? {} : { brand: 'all' }),
+          ...(extra?.preserveSpecialDiscovery ? {} : { specialDiscovery: undefined }),
+        }));
       }
     }
 
@@ -703,7 +916,7 @@ export default function App() {
       if (role !== 'admin') {
         openAuthPrompt(
           'login',
-          'Administrator credentials are required to open UsedRight Support & Governance.',
+          'Administrator credentials are required to open UrPlug Support & Governance.',
           (nextRole) => {
             if (nextRole === 'admin') commitViewTransition('admin_dashboard');
           }
@@ -729,16 +942,22 @@ export default function App() {
 
     if (view === 'profile') {
       if (role === 'visitor') {
-        openAuthPrompt('login', 'Sign in or create an account to view your orders and payment holds.', (nextRole) => {
-          if (nextRole === 'buyer') {
-            setCustomerSubScreen(extra?.subScreen || 'overview');
-            commitViewTransition('profile');
-          } else if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
-            commitViewTransition('seller_dashboard');
-          } else if (nextRole === 'admin') {
-            commitViewTransition('admin_dashboard');
-          }
-        });
+        const targetSubTab = extra?.subScreen === 'orders' ? 'orders' : 'profile';
+        openAuthPrompt(
+          'login',
+          'Sign in or create an account to view your orders and payment holds.',
+          (nextRole) => {
+            if (nextRole === 'buyer') {
+              setCustomerSubScreen(extra?.subScreen || 'overview');
+              commitViewTransition('profile');
+            } else if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
+              commitViewTransition('seller_dashboard');
+            } else if (nextRole === 'admin') {
+              commitViewTransition('admin_dashboard');
+            }
+          },
+          targetSubTab
+        );
         return;
       }
       if (extra?.subScreen) setCustomerSubScreen(extra.subScreen);
@@ -751,7 +970,7 @@ export default function App() {
       if (role === 'visitor') {
         openAuthPrompt(
           'login',
-          'Sign in to read messages and chat safely inside UsedRight.',
+          'Sign in to read messages and chat safely inside UrPlug.',
           (nextRole) => {
             if (nextRole === 'seller_approved') {
               setVendorTab('messages');
@@ -864,7 +1083,7 @@ export default function App() {
     if (role === 'visitor') {
       openAuthPrompt(
         'login',
-        `Sign in or create a free customer account to message ${listing.sellerName} safely inside UsedRight.`,
+        `Sign in or create a free customer account to message ${listing.sellerName} safely inside UrPlug.`,
         (nextRole) => {
           if (nextRole === 'seller_approved') {
             setVendorTab('messages');
@@ -887,17 +1106,67 @@ export default function App() {
     selectedAccessories?: AccessoryItem[],
     selectedVariation?: ProductVariation
   ) => {
-    setCartItems((prev) => [
-      ...prev,
-      {
-        id: `cart-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    setCartItems((prev) =>
+      addOrMergeCartItem(prev, {
         listing,
-        selectedVariation,
-        quantity: 1,
         selectedAccessories,
-        includedFreeGift: listing.freeGift,
-      },
-    ]);
+        selectedVariation,
+      })
+    );
+    setUndoRemovedItem(null);
+    setIsCartOpen(true);
+  };
+
+  const handleAddStarterPackToCart = (pack: StarterPackDto) => {
+    const mainItem = pack.items?.find((i) => (i.itemRole || i.componentRole) === 'main_device') || pack.items?.[0];
+    const resolvedMain =
+      resolvedListings.find((l) => l.id === mainItem?.listingId) ||
+      resolvedListings.find((l) => l.sellerId === pack.vendorId) ||
+      resolvedListings[0];
+    if (!resolvedMain) return;
+    const bundlePrice = pack.bundlePrice ?? pack.packagePriceNaira ?? resolvedMain.price;
+    const combinedPrice = pack.combinedIndividualPrice ?? pack.combinedIndividualPriceNaira ?? bundlePrice;
+    const packListing: DeviceListing = {
+      ...resolvedMain,
+      id: `pack-${pack.id}`,
+      title: pack.title,
+      price: bundlePrice,
+      originalPrice: combinedPrice,
+      compareAtPrice: combinedPrice,
+      stockQuantity: Math.max(1, pack.availableStock),
+      totalStock: Math.max(1, pack.availableStock),
+      sellerId: pack.vendorId,
+      sellerName: pack.vendorName || resolvedMain.sellerName,
+      isComboBundle: true,
+      bundleSavingsNaira: pack.savingsAmount ?? Math.max(0, combinedPrice - bundlePrice),
+      promoBadge: pack.promoLabel || 'STARTER PACK',
+    };
+    const packCartItem: CartItem = {
+      id: `pack-${pack.id}`,
+      listing: packListing,
+      quantity: 1,
+      starterPackId: pack.id,
+      starterPackTitle: pack.title,
+      starterPackItems: (pack.items || []).map((it) => ({
+        listingId: it.listingId,
+        title: it.title || it.titleSnapshot || 'Pack Component',
+        quantity: it.quantityRequired || it.quantity || 1,
+        quantityRequired: it.quantityRequired || it.quantity || 1,
+        unitPrice: it.price ?? it.unitPriceSnapshot ?? 0,
+        role: (it.itemRole || it.componentRole || 'accessory') as 'main_device' | 'accessory',
+      })),
+    };
+    setCartItems((prev) => {
+      const existing = prev.find((it) => it.starterPackId === pack.id);
+      if (existing) {
+        return prev.map((it) =>
+          it.starterPackId === pack.id
+            ? { ...it, quantity: Math.min(Math.max(1, pack.availableStock), (it.quantity || 1) + 1) }
+            : it
+        );
+      }
+      return [...prev, packCartItem];
+    });
     setUndoRemovedItem(null);
     setIsCartOpen(true);
   };
@@ -917,14 +1186,8 @@ export default function App() {
   };
 
   const handleUpdateCartQuantity = (cartItemId: string, nextQuantity: number) => {
-    if (nextQuantity <= 0) {
-      handleRemoveCartItem(cartItemId);
-      return;
-    }
     setCartItems((prev) =>
-      prev.map((it, idx) =>
-        getCartItemKey(it, idx) === cartItemId ? { ...it, quantity: nextQuantity } : it
-      )
+      updateCartItemQuantityWithStockLimit(prev, cartItemId, nextQuantity, getCartItemKey)
     );
   };
 
@@ -1207,7 +1470,7 @@ export default function App() {
         const msg = {
           id: `msg-${Date.now()}`,
           sender: senderRole,
-          senderLabel: senderRole === 'admin' ? 'USED RIGHT SUPPORT' : undefined,
+          senderLabel: senderRole === 'admin' ? 'URPLUG SUPPORT' : undefined,
           isOfficialUpdate: senderRole === 'admin',
           text,
           timestamp,
@@ -1220,7 +1483,7 @@ export default function App() {
             : text;
         return {
           ...c,
-          lastMessage: senderRole === 'admin' ? `USED RIGHT SUPPORT: ${previewText}` : previewText,
+          lastMessage: senderRole === 'admin' ? `URPLUG SUPPORT: ${previewText}` : previewText,
           lastMessageTime: 'Just now',
           unreadCountBuyer:
             senderRole === 'vendor' || senderRole === 'admin'
@@ -1234,6 +1497,14 @@ export default function App() {
         };
       }),
     }));
+    if (getAuthSessionToken()) {
+      void sendPersistedChatMessageApi(conversationId, {
+        text,
+        isOfficialUpdate: senderRole === 'admin',
+      }).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleOpenDispute = (payload: {
@@ -1245,6 +1516,16 @@ export default function App() {
     evidenceFiles?: { fileName: string; type: 'image' | 'video' | 'document'; caption?: string }[];
   }) => {
     setState((prev) => openDisputeInChat(prev, payload).state);
+    if (getAuthSessionToken()) {
+      void openDisputeApi({
+        orderId: payload.orderId,
+        reason: payload.reason,
+        description: payload.description,
+        requestedResolution: payload.requestedResolution,
+      }).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleUpdateOrderStatus = (orderId: string, status: OrderStatus) => {
@@ -1298,7 +1579,7 @@ export default function App() {
                 {
                   id: `msg-${Date.now()}`,
                   sender: 'system',
-                  text: `${eventTitle}. Funds remain safely protected on UsedRight.`,
+                  text: `${eventTitle}. Funds remain safely protected on UrPlug.`,
                   timestamp: eventTime,
                   dateLabel: 'Today',
                   isOfficialUpdate: true,
@@ -1312,6 +1593,11 @@ export default function App() {
 
   const handleConfirmReceipt = (orderId: string) => {
     setState((prev) => confirmPhysicalDeliveryOrReceipt(prev, orderId, 'buyer'));
+    if (getAuthSessionToken()) {
+      void confirmOrderReceiptApi(orderId).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleAcceptOrder = (orderId: string) => {
@@ -1328,6 +1614,15 @@ export default function App() {
     internalNote?: string;
   }) => {
     setState((prev) => adminJoinDisputeAndUpdate(prev, payload));
+    if (getAuthSessionToken()) {
+      void updateAdminDisputeApi(payload.disputeId, {
+        newStatus: payload.newStatus,
+        publicMessage: payload.publicMessage,
+        internalNote: payload.internalNote,
+      }).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleAdminResolveDispute = (payload: {
@@ -1337,6 +1632,14 @@ export default function App() {
     outcomeSummary: string;
   }) => {
     setState((prev) => adminResolveDispute(prev, payload));
+    if (getAuthSessionToken()) {
+      void resolveAdminDisputeApi(payload.disputeId, {
+        decision: payload.decision,
+        outcomeSummary: payload.outcomeSummary,
+      }).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleConfigureAdmin = (payload: {
@@ -1750,23 +2053,53 @@ export default function App() {
     }));
   };
 
-  const handleNotificationClick = (notif: AppNotification) => {
+  const handleMarkNotificationRead = (id: string) => {
     setState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) =>
-        n.id === notif.id ? { ...n, read: true } : n
+        n.id === id ? { ...n, read: true } : n
       ),
     }));
+    if (getAuthSessionToken()) {
+      void markNotificationReadApi(id);
+    }
+  };
+
+  const handleNotificationClick = (notif: AppNotification) => {
+    handleMarkNotificationRead(notif.id);
     if (notif.orderId) {
       handleOpenOrderDetail(notif.orderId);
       return;
     }
-    if (notif.paymentRequestId) {
-      handleNavigate('profile', { subScreen: 'payment_requests' });
-      return;
-    }
     if (notif.conversationId) {
       handleNavigate('messages', { conversationId: notif.conversationId });
+      return;
+    }
+    if (notif.category === 'vendor_demand' && role === 'seller_approved') {
+      setVendorTab('products');
+      commitViewTransition('seller_dashboard');
+      return;
+    }
+    if (notif.category === 'verification') {
+      if (role === 'seller_approved') {
+        setVendorTab('settings');
+        commitViewTransition('seller_dashboard');
+        return;
+      }
+      if (role === 'admin') {
+        commitViewTransition('admin_dashboard');
+        return;
+      }
+    }
+    if (notif.listingId) {
+      const target = resolvedListings.find((l) => l.id === notif.listingId);
+      if (target) {
+        handleViewDetails(target);
+        return;
+      }
+    }
+    if (notif.vendorId) {
+      handleViewVendorStorefront(notif.vendorId);
     }
   };
 
@@ -1779,6 +2112,22 @@ export default function App() {
         !n.recipientRole || n.recipientRole === targetRole ? { ...n, read: true } : n
       ),
     }));
+    if (getAuthSessionToken()) {
+      void markAllNotificationsReadApi();
+    }
+  };
+
+  const handleRefreshNotifications = async () => {
+    if (!getAuthSessionToken()) return;
+    await triggerWishlistSweepApi();
+    const notifRes = await fetchNotificationsApi();
+    if (notifRes.ok && notifRes.data) {
+      setState((prev) => ({
+        ...prev,
+        notifications: notifRes.data!.notifications,
+      }));
+    }
+    await refreshStateFromServer();
   };
 
   const handleResetDemoData = () => {
@@ -1800,6 +2149,39 @@ export default function App() {
     setSavedItemIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+    if (getAuthSessionToken()) {
+      void toggleWishlistApi(id).then((res) => {
+        if (res.ok && res.data) {
+          setSavedItemIds(res.data.savedItemIds);
+          setState((prev) => ({
+            ...prev,
+            wishlistItems: res.data!.items,
+            listingWishlistCounts: res.data!.listingWishlistCounts,
+          }));
+        }
+      });
+    }
+  };
+
+  const handleUpdateWishlistPrefs = async (
+    listingId: string,
+    prefs: {
+      priceDropAlertEnabled?: boolean;
+      restockAlertEnabled?: boolean;
+      targetPriceNaira?: number | null;
+    }
+  ) => {
+    if (!getAuthSessionToken()) return;
+    const res = await updateWishlistPrefsApi(listingId, prefs);
+    if (res.ok && res.data?.item) {
+      setState((prev) => ({
+        ...prev,
+        wishlistItems: (prev.wishlistItems || []).map((w) =>
+          w.listingId === listingId ? res.data!.item : w
+        ),
+      }));
+      await refreshStateFromServer();
+    }
   };
 
   const handleViewDetails = (item: DeviceListing) => {
@@ -1840,30 +2222,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
-  // ====== SEND AS A GIFT & REQUEST SOMEONE TO PAY HANDLERS ======
-  const handleOpenPaymentRequestPreview = (token: string) => {
-    setIsCartOpen(false);
-    setActivePayRequestToken(token);
-    setActiveView('payment_request');
-    setViewHistory((hist) =>
-      activeViewRef.current && activeViewRef.current !== 'payment_request'
-        ? [...hist.slice(-19), activeViewRef.current]
-        : hist
-    );
-    if (typeof window !== 'undefined' && window.history?.pushState) {
-      try {
-        window.history.pushState(
-          { view: 'payment_request' },
-          '',
-          `${window.location.pathname}?pay_request=${encodeURIComponent(token)}`
-        );
-      } catch {
-        // ignore sandbox restrictions
-      }
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
+  // ====== GIFT RECIPIENT PORTAL HANDLERS ======
   const handleOpenGiftRecipientPortal = (orderId: string, rtok?: string) => {
     setIsCheckoutOpen(false);
     const matchingOrder = state.orders.find((o) => o.id === orderId);
@@ -1892,109 +2251,6 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCreatePaymentRequest = (payload: {
-    deliveryMethod: DeliveryMethod;
-    deliveryAddress: {
-      fullName: string;
-      phone: string;
-      street: string;
-      city: string;
-      state: string;
-      landmark?: string;
-    };
-    isGift: boolean;
-    giftDetails?: GiftOrderDetails;
-  }): { error?: string; request?: PaymentRequestRecord; rawToken?: string } => {
-    const giftSrc = payload.giftDetails;
-    const res = createPaymentRequestRecord(state, {
-      orderOwnerId: buyerProfile.id,
-      orderOwnerName: buyerProfile.name,
-      orderOwnerEmail: buyerProfile.email,
-      orderOwnerPhone: buyerProfile.phone || payload.deliveryAddress.phone || '08000000000',
-      cartItems,
-      deliveryMethod: payload.deliveryMethod,
-      deliveryAddress: payload.deliveryAddress,
-      isGift: payload.isGift,
-      giftInput:
-        payload.isGift && giftSrc
-          ? {
-              recipientName: giftSrc.recipientName,
-              recipientPhone: giftSrc.recipientPhone,
-              street: giftSrc.recipientAddress?.street,
-              city: giftSrc.recipientAddress?.city,
-              state: giftSrc.recipientAddress?.state,
-              landmark: giftSrc.recipientAddress?.landmark,
-              deliveryInstructions: giftSrc.deliveryInstructions,
-              giftMessage: giftSrc.giftMessage,
-              senderVisibility: giftSrc.senderVisibility,
-              senderDisplayName: giftSrc.senderDisplayName,
-              occasion: giftSrc.occasion,
-            }
-          : undefined,
-    });
-    if (res.error || !res.request) {
-      return { error: res.error || 'Could not create payment request link.' };
-    }
-    setState(res.state);
-    void createPaymentRequestApi({
-      orderOwnerId: buyerProfile.id,
-      orderOwnerName: buyerProfile.name,
-      orderOwnerEmail: buyerProfile.email,
-      orderOwnerPhone: buyerProfile.phone || payload.deliveryAddress.phone || '08000000000',
-      cartItems,
-      deliveryMethod: payload.deliveryMethod,
-      deliveryAddress: payload.deliveryAddress,
-      isGift: payload.isGift,
-      giftDetails: res.request.giftDetails,
-      validityHours: res.request.validityHours,
-      customRawToken: res.rawToken,
-    });
-    return { request: res.request, rawToken: res.rawToken };
-  };
-
-  const handleRefreshPaymentRequest = useCallback((paymentRequestId: string) => {
-    setState((prev) => refreshPaymentRequestState(prev, paymentRequestId).state);
-  }, []);
-
-  const handleCancelPaymentRequest = (paymentRequestId: string): { error?: string } => {
-    const res = cancelPaymentRequestRecord(state, {
-      paymentRequestId,
-      actorBuyerId: buyerProfile.id,
-    });
-    if (res.error) return { error: res.error };
-    setState(res.state);
-    void cancelPaymentRequestApi(paymentRequestId, { orderOwnerId: buyerProfile.id });
-    return {};
-  };
-
-  const handleAttemptPaymentRequestCheckout = (payload: {
-    paymentRequestId: string;
-    payerId?: string;
-    payerName: string;
-    payerEmail: string;
-    payerPhone: string;
-    isAuthenticatedCustomer: boolean;
-    expectedAmount: number;
-    outcome: 'success' | 'pending' | 'failed';
-    paymentProviderRef?: string;
-  }): {
-    status: PaymentRequestStatus;
-    error?: string;
-    parentOrder?: ParentOrderRecord;
-    childOrders?: Order[];
-    paymentReference?: string;
-  } => {
-    const res = attemptPaymentRequestCheckout(state, payload);
-    setState(res.state);
-    return {
-      status: res.status,
-      error: res.error,
-      parentOrder: res.parentOrder,
-      childOrders: res.childOrders,
-      paymentReference: res.parentOrder?.paymentProviderRef,
-    };
-  };
-
   const handleSubmitRecipientComplaint = (payload: {
     orderId: string;
     recipientToken?: string;
@@ -2016,18 +2272,6 @@ export default function App() {
       attachmentNames: payload.attachmentNames,
     });
     return { complaint: res.complaint };
-  };
-
-  const handleAdminUpdatePaymentRequestConfig = (payload: {
-    validityHours: number;
-    adminName: string;
-  }) => {
-    setState((prev) => adminUpdatePaymentRequestConfig(prev, payload));
-    void adminUpdatePaymentRequestConfigApi({
-      role: 'admin',
-      validityHours: payload.validityHours,
-      adminName: payload.adminName,
-    });
   };
 
   // Unread messages badge count scoped to current user role
@@ -2084,10 +2328,25 @@ export default function App() {
     state.vendors.find((v) => v.id === selectedVendorId) || primaryVendor;
   const currentOrder = state.orders.find((o) => o.id === selectedOrderId);
   const savedDevices = resolvedListings.filter((l) => savedItemIds.includes(l.id));
+  const wishlistAlertCount = useMemo(() => {
+    const unreadDeals = visibleNotifications.filter(
+      (n) =>
+        !n.read &&
+        (n.category === 'wishlist_deal' ||
+          n.category === 'wishlist_restock' ||
+          n.category === 'store_update')
+    ).length;
+    const savedDrops = (state.wishlistItems || []).filter((w) => {
+      const l = resolvedListings.find((item) => item.id === w.listingId);
+      return Boolean(l && l.status === 'Active' && l.price < w.savedPriceNaira);
+    }).length;
+    return Math.max(unreadDeals, savedDrops);
+  }, [visibleNotifications, state.wishlistItems, resolvedListings]);
   const isCategoryRoute = activeCategories.some((c) => c.id === activeView);
   const showCatalogFilterBar =
     activeView === 'explore' ||
     activeView === 'deals' ||
+    activeView === 'starter_packs' ||
     isCategoryRoute;
 
   const showDemoControls = useMemo(() => {
@@ -2119,6 +2378,7 @@ export default function App() {
       {
         category: isCategoryRoute ? (activeView as Category) : 'all',
         dealsOnly: activeView === 'deals',
+        starterPacksOnly: activeView === 'starter_packs',
         searchQuery: activeView === 'explore' ? searchQuery : undefined,
       },
       state.vendors
@@ -2138,13 +2398,16 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#FAF9FC] text-[#211B2B]">
       <Navbar
         currentRole={role}
-        activeView={activeView}
-        customerSubScreen={customerSubScreen}
+        activeView={authModalOpen ? 'profile' : activeView}
+        customerSubScreen={authModalOpen ? (authNavTab === 'orders' ? 'orders' : 'overview') : customerSubScreen}
         isCartOpen={isCartOpen}
         onNavigate={handleNavigate}
         activeCategories={activeCategories}
-        cartCount={cartItems.length}
-        onOpenCart={() => setIsCartOpen(true)}
+        cartCount={cartItems.reduce((sum, it) => sum + Math.max(1, it.quantity || 1), 0)}
+        onOpenCart={() => {
+          setAuthModalOpen(false);
+          setIsCartOpen(true);
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onOpenSearchOverlay={() => setIsSearchOverlayOpen(true)}
@@ -2154,17 +2417,14 @@ export default function App() {
         onOpenAuthModal={(mode = 'login', msg) => openAuthPrompt(mode, msg)}
         onSignOut={handleSignOut}
         notifications={visibleNotifications}
-        onMarkNotificationRead={(id) =>
-          setState((prev) => ({
-            ...prev,
-            notifications: prev.notifications.map((n) =>
-              n.id === id ? { ...n, read: true } : n
-            ),
-          }))
-        }
+        onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         onNotificationClick={handleNotificationClick}
         unreadMessagesCount={unreadMessagesCount}
+        savedCount={savedItemIds.length}
+        wishlistAlertCount={wishlistAlertCount}
+        onOpenWishlist={() => setWishlistModalOpen(true)}
+        onRefreshNotifications={() => void handleRefreshNotifications()}
         vendorTab={vendorTab}
         onSelectVendorTab={(tab) => {
           setVendorTab(tab);
@@ -2188,6 +2448,7 @@ export default function App() {
           <BuyerHome
             listings={resolvedListings}
             vendors={state.vendors}
+            activeCampaigns={activeCampaigns}
             platformConfig={state.platformConfig}
             customerState={role === 'buyer' ? buyerProfile.state : undefined}
             catalogFilters={catalogFilters}
@@ -2204,7 +2465,18 @@ export default function App() {
               });
               handleNavigate(cat, { preserveBrandFilter: true });
             }}
+            onSelectSpecialDiscovery={(discovery) => {
+              setCatalogFilters({
+                ...DEFAULT_CATALOG_TOOLBAR_FILTERS,
+                specialDiscovery: discovery,
+              });
+              handleNavigate('explore', {
+                preserveBrandFilter: true,
+                preserveSpecialDiscovery: true,
+              });
+            }}
             onSelectDeals={() => handleNavigate('deals')}
+            onSelectStarterPacks={() => handleNavigate('starter_packs')}
             onViewDetails={handleViewDetails}
             onAddToCart={handleAddToCart}
             onOpenHowItWorks={() => setHowItWorksOpen(true)}
@@ -2218,25 +2490,46 @@ export default function App() {
           />
         )}
 
-        {(activeView === 'explore' || activeView === 'deals' || isCategoryRoute) && (
+        {(activeView === 'explore' ||
+          activeView === 'deals' ||
+          activeView === 'starter_packs' ||
+          isCategoryRoute) && (
           <ExploreView
             listings={resolvedListings}
             vendors={state.vendors}
+            starterPacks={starterPacks}
             platformConfig={state.platformConfig}
             customerState={role === 'buyer' ? buyerProfile.state : undefined}
             initialCategory={isCategoryRoute ? (activeView as Category) : 'all'}
             dealsOnly={activeView === 'deals'}
+            starterPacksOnly={activeView === 'starter_packs'}
             initialSearchQuery={searchQuery}
             catalogFilters={catalogFilters}
             onCatalogFiltersChange={setCatalogFilters}
             onSelectDealsRoute={() => handleNavigate('deals')}
+            onSelectStarterPacksRoute={() => handleNavigate('starter_packs')}
             onSelectCategoryRoute={(cat) =>
               handleNavigate(cat === 'all' ? 'explore' : cat)
             }
             onViewDetails={handleViewDetails}
             onAddToCart={handleAddToCart}
+            onAddStarterPackToCart={handleAddStarterPackToCart}
+            onViewVendorStorefront={handleViewVendorStorefront}
             savedItemIds={savedItemIds}
             onToggleSave={handleToggleSave}
+            onBack={handleUniversalBack}
+          />
+        )}
+
+        {activeView === 'customise' && (
+          <CustomiseView
+            vendors={state.vendors}
+            allListings={resolvedListings}
+            viewerRole={role}
+            onViewDetails={handleViewDetails}
+            onAddToCart={(item) => handleAddToCart(item)}
+            onOpenAuthModal={(mode = 'login', msg) => openAuthPrompt(mode, msg)}
+            onOpenMyRequests={() => handleNavigate('profile', { subScreen: 'customise_requests' })}
             onBack={handleUniversalBack}
           />
         )}
@@ -2245,12 +2538,24 @@ export default function App() {
           <ProductDetailsView
             listing={currentListing}
             allListings={resolvedListings}
+            vendors={state.vendors}
+            starterPacks={starterPacks}
+            activeCampaigns={activeCampaigns}
+            reviews={state.reviews || INITIAL_REVIEWS}
+            reviewerName={role !== 'visitor' ? buyerProfile.name : undefined}
+            onSubmitReview={(review) =>
+              setState((prev) => ({
+                ...prev,
+                reviews: [review, ...(prev.reviews || INITIAL_REVIEWS)],
+              }))
+            }
             inspectionHours={state.platformConfig.inspectionHours}
             onBack={() => {
               setEditingCartItem(null);
               handleBackFromProductDetails();
             }}
             onAddToCart={handleAddToCart}
+            onAddStarterPackToCart={handleAddStarterPackToCart}
             onBuyNow={handleBuyNow}
             onMessageSeller={handleMessageSeller}
             onViewVendorStorefront={handleViewVendorStorefront}
@@ -2263,6 +2568,8 @@ export default function App() {
             onOpenHowItWorks={() => setHowItWorksOpen(true)}
             onOpenBuyerProtection={() => setProtectionModalOpen(true)}
             onOpenInspectionEducationModal={() => setInspectionGuideOpen(true)}
+            isSaved={savedItemIds.includes(currentListing.id)}
+            onToggleSave={handleToggleSave}
           />
         )}
 
@@ -2280,10 +2587,12 @@ export default function App() {
           <PublicVendorStorefront
             vendor={currentVendor}
             listings={resolvedListings}
+            starterPacks={starterPacks}
             platformConfig={state.platformConfig}
             onBack={handleUniversalBack}
             onViewDetails={handleViewDetails}
             onAddToCart={handleAddToCart}
+            onAddStarterPackToCart={handleAddStarterPackToCart}
             savedItemIds={savedItemIds}
             onToggleSave={handleToggleSave}
             onMessageVendor={handleMessageSeller}
@@ -2347,7 +2656,7 @@ export default function App() {
               onAdminUpdateDispute={handleAdminUpdateDispute}
               onAdminResolveDispute={handleAdminResolveDispute}
               onSubmitReport={handleSubmitReport}
-              onOpenPolicyCentre={() => setPolicyModalSlug('about-usedright')}
+              onOpenPolicyCentre={() => setPolicyModalSlug('about-urplug')}
             />
           </div>
         )}
@@ -2355,9 +2664,6 @@ export default function App() {
         {activeView === 'profile' && role === 'buyer' && (
           <CustomerProfileView
             orders={state.orders.filter((o) => o.buyerId === buyerProfile.id)}
-            paymentRequests={(state.paymentRequests || []).filter(
-              (r) => r.orderOwnerId === buyerProfile.id
-            )}
             warrantyClaims={(state.warrantyClaims || []).filter(
               (c) => c.buyerId === buyerProfile.id
             )}
@@ -2366,6 +2672,12 @@ export default function App() {
             conversations={state.conversations.filter((c) => c.buyerId === buyerProfile.id)}
             disputes={state.disputes.filter((d) => d.buyerId === buyerProfile.id)}
             savedDevices={savedDevices}
+            wishlistItems={state.wishlistItems || []}
+            vendors={state.vendors}
+            onToggleSave={handleToggleSave}
+            onUpdateWishlistPrefs={handleUpdateWishlistPrefs}
+            onAddToCart={handleAddToCart}
+            onToggleFollowVendor={handleToggleFollowVendor}
             savedAddresses={savedAddresses}
             onAddSavedAddress={handleSaveAddress}
             listings={resolvedListings}
@@ -2391,8 +2703,6 @@ export default function App() {
             initialOpenDisputeForm={openDisputeInChatFlag}
             onNavigate={handleNavigate}
             onOpenOrderDetail={handleOpenOrderDetail}
-            onCancelPaymentRequest={handleCancelPaymentRequest}
-            onOpenPaymentRequestPreview={handleOpenPaymentRequestPreview}
             onOpenGiftRecipientPortal={handleOpenGiftRecipientPortal}
             onSendMessage={handleSendMessage}
             onOpenDispute={handleOpenDispute}
@@ -2404,7 +2714,9 @@ export default function App() {
             onOpenProtectionModal={() => setProtectionModalOpen(true)}
             onOpenHowItWorksModal={() => setHowItWorksOpen(true)}
             onOpenInspectionEducationModal={() => setInspectionGuideOpen(true)}
-            onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-usedright')}
+            onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-urplug')}
+            initialCustomerSession={authSession?.user}
+            onProfileSync={() => void refreshStateFromServer()}
             onSignOut={handleSignOut}
             onBack={handleUniversalBack}
           />
@@ -2460,7 +2772,7 @@ export default function App() {
               if (target) handleViewDetails(target);
             }}
             onOpenGiftRecipientPortal={handleOpenGiftRecipientPortal}
-            onOpenPolicyCentre={() => setPolicyModalSlug('about-usedright')}
+            onOpenPolicyCentre={() => setPolicyModalSlug('about-urplug')}
             onOpenHelp={() => {
               if (role === 'buyer') {
                 setCustomerSubScreen('help');
@@ -2468,28 +2780,6 @@ export default function App() {
               } else {
                 setProtectionModalOpen(true);
               }
-            }}
-          />
-        )}
-
-        {activeView === 'payment_request' && activePayRequestToken && (
-          <PaymentRequestPage
-            token={activePayRequestToken}
-            state={state}
-            viewerRole={role}
-            viewerProfile={role === 'buyer' ? buyerProfile : undefined}
-            onAttemptLocalCheckout={handleAttemptPaymentRequestCheckout}
-            onRefreshState={handleRefreshPaymentRequest}
-            onBackToMarketplace={() => {
-              setActivePayRequestToken(null);
-              if (typeof window !== 'undefined' && window.history?.replaceState) {
-                try {
-                  window.history.replaceState({}, '', window.location.pathname);
-                } catch {
-                  // ignore
-                }
-              }
-              setActiveView('home');
             }}
           />
         )}
@@ -2528,6 +2818,7 @@ export default function App() {
             feeConfig={state.feeConfig}
             policies={state.policies}
             evidenceBatches={state.evidenceBatches}
+            listingWishlistCounts={state.listingWishlistCounts || {}}
             auditLog={state.auditLog}
             onUpdateVendor={(updated: VendorStorefront) =>
               setState((prev) => {
@@ -2568,7 +2859,7 @@ export default function App() {
                 };
               })
             }
-            onAddListing={(newListing: DeviceListing) =>
+            onAddListing={(newListing: DeviceListing) => {
               setState((prev) => ({
                 ...prev,
                 listings: [newListing, ...prev.listings],
@@ -2584,9 +2875,12 @@ export default function App() {
                   },
                   ...prev.auditLog,
                 ],
-              }))
-            }
-            onAddMultipleListings={(newListings: DeviceListing[]) =>
+              }));
+              if (getAuthSessionToken()) {
+                void createVendorListingApi(newListing).then(() => refreshStateFromServer());
+              }
+            }}
+            onAddMultipleListings={(newListings: DeviceListing[]) => {
               setState((prev) => ({
                 ...prev,
                 listings: [...newListings, ...prev.listings],
@@ -2605,11 +2899,21 @@ export default function App() {
                   },
                   ...prev.auditLog,
                 ],
-              }))
-            }
-            onUpdateListing={(id, updates, reason) =>
-              setState((prev) => updateListingSafely(prev, id, updates, reason))
-            }
+              }));
+              if (getAuthSessionToken() && newListings.length > 0) {
+                void Promise.all(newListings.map((l) => createVendorListingApi(l))).then(() =>
+                  refreshStateFromServer()
+                );
+              }
+            }}
+            onUpdateListing={(id, updates, reason) => {
+              setState((prev) => updateListingSafely(prev, id, updates, reason));
+              if (getAuthSessionToken()) {
+                void updateVendorListingApi(id, { ...updates, reason }).then(() =>
+                  refreshStateFromServer()
+                );
+              }
+            }}
             onAddEvidenceBatch={(batch: ForeignUseEvidenceBatch) =>
               setState((prev) => ({
                 ...prev,
@@ -2641,12 +2945,8 @@ export default function App() {
         {activeView === 'seller_dashboard' && role === 'seller_pending' && (
           <PendingSellerView
             verificationState={state.pendingSellerState}
-            onSimulateApproval={() => {
-              setRole('seller_approved');
-              setVendorTab('overview');
-              setActiveView('seller_dashboard');
-            }}
             onOpenHowItWorks={() => setHowItWorksOpen(true)}
+            onRefreshState={refreshStateFromServer}
             onUpdateSocialVerification={handleUpdatePendingSocialVerification}
           />
         )}
@@ -2654,6 +2954,10 @@ export default function App() {
         {activeView === 'admin_dashboard' && role === 'admin' && (
           <AdminDashboard
             state={state}
+            currentUserUid={authSession?.user.uid}
+            staffProfile={authSession?.staffProfile}
+            adminName={authSession?.user.name || DEMO_ADMIN_CREDENTIALS.name}
+            onRefreshState={refreshStateFromServer}
             onSendMessage={handleSendMessage}
             onAdminUpdateDispute={handleAdminUpdateDispute}
             onAdminResolveDispute={handleAdminResolveDispute}
@@ -2666,8 +2970,7 @@ export default function App() {
             onAdminModerateFlag={handleAdminModerateFlag}
             onAdminUpdateWarrantyConfig={handleAdminUpdateWarrantyConfig}
             onAdminUpdateWarrantyClaim={handleAdminUpdateWarrantyClaim}
-            onAdminUpdatePaymentRequestConfig={handleAdminUpdatePaymentRequestConfig}
-            onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-usedright')}
+            onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-urplug')}
             onViewOrder={handleOpenOrderDetail}
             onExitAdmin={handleSignOut}
           />
@@ -2679,7 +2982,7 @@ export default function App() {
         onOpenHowItWorks={() => setHowItWorksOpen(true)}
         onOpenBuyerProtection={() => setProtectionModalOpen(true)}
         onOpenInspectionEducationModal={() => setInspectionGuideOpen(true)}
-        onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-usedright')}
+        onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-urplug')}
         hideTopTrustBanner={shouldHideFooterTrustStack(activeView)}
         showInnerSupportBar={['messages', 'order_details', 'profile'].includes(activeView)}
       />
@@ -2691,11 +2994,9 @@ export default function App() {
         items={cartItems}
         listings={resolvedListings}
         vendors={state.vendors}
+        starterPacks={starterPacks}
         feeConfig={state.feeConfig}
         deliveryConfig={state.deliveryConfig}
-        viewerProfile={role === 'buyer' ? buyerProfile : undefined}
-        paymentRequestValidityHours={state.platformConfig.paymentRequestValidityHours ?? 24}
-        isDemoMode={showDemoControls}
         undoRemovedItem={undoRemovedItem}
         onUndoRemove={handleUndoRemoveCartItem}
         onRemoveItem={handleRemoveCartItem}
@@ -2711,8 +3012,6 @@ export default function App() {
         }}
         onOpenFeeInfo={() => setProtectionModalOpen(true)}
         onProceedToCheckout={handleProceedCartCheckout}
-        onCreatePaymentRequest={handleCreatePaymentRequest}
-        onOpenPaymentRequestPreview={handleOpenPaymentRequestPreview}
       />
 
       <CheckoutModal
@@ -2723,6 +3022,7 @@ export default function App() {
           handleNavigate('explore');
         }}
         viewerRole={role}
+        isDemoMode={showDemoControls}
         draft={checkoutDraft}
         onDraftChange={setCheckoutDraft}
         onQuickOtpComplete={({ name, phone }) => {
@@ -2786,6 +3086,7 @@ export default function App() {
           setPendingAuthAction(null);
           setAuthContextMessage(undefined);
         }}
+        onAuthSessionEstablished={handleAuthSessionEstablished}
         onLoginSuccess={handleLoginSuccess}
         onVendorAgreementAccepted={({
           vendorName,
@@ -2869,12 +3170,31 @@ export default function App() {
         initialSlug={policyModalSlug || undefined}
       />
 
+      <WishlistModal
+        isOpen={wishlistModalOpen}
+        onClose={() => setWishlistModalOpen(false)}
+        currentRole={role}
+        savedItemIds={savedItemIds}
+        wishlistItems={state.wishlistItems || []}
+        listings={resolvedListings}
+        vendors={state.vendors}
+        followedVendorIds={state.followedVendorIds || []}
+        onToggleSave={handleToggleSave}
+        onUpdatePrefs={handleUpdateWishlistPrefs}
+        onAddToCart={handleAddToCart}
+        onViewDetails={handleViewDetails}
+        onViewVendorStorefront={handleViewVendorStorefront}
+        onToggleFollowVendor={handleToggleFollowVendor}
+        onRefreshAlerts={handleRefreshNotifications}
+        onOpenAuthModal={(mode, msg) => openAuthPrompt(mode, msg)}
+      />
+
       {/* Floating Demo Controls (hidden from ordinary production customers) */}
       {showDemoControls && (
       <DemoControlsBar
         currentRole={role}
         activeView={activeView}
-        onSelectRole={(nextRole) => handleLoginSuccess(nextRole)}
+        onSelectRole={(nextRole) => void handleDemoRoleSwitch(nextRole)}
         orders={state.orders}
         onSimulatePayment={(orderId) => setState((prev) => simulatePayment(prev, orderId))}
         onSimulateDispatch={(orderId) => setState((prev) => simulateDispatch(prev, orderId))}
@@ -2906,7 +3226,7 @@ export default function App() {
               adminName: DEMO_ADMIN_CREDENTIALS.name,
               newStatus: 'Under Review',
               publicMessage:
-                'UsedRight Support has joined this chat and paused vendor settlement while reviewing your photos and device record.',
+                'UrPlug Support has joined this chat and paused vendor settlement while reviewing your photos and device record.',
               internalNote: 'Admin triage initiated via Demo Controls.',
             })
           );
@@ -2962,6 +3282,66 @@ export default function App() {
         }
         onResetDemoData={handleResetDemoData}
       />
+      )}
+
+      {pendingReacceptance && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Updated ${pendingReacceptance.title}`}
+          data-testid="legal-reacceptance-modal"
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-[#EAE6F0] bg-[#FAF9FC]">
+              <h2 className="text-sm sm:text-base font-semibold text-[#211B2B]">
+                Updated Legal Agreement: {pendingReacceptance.title}
+              </h2>
+              <p className="text-xs text-[#716B7B] mt-0.5">
+                Version {pendingReacceptance.publishedVersionNumber} · Effective{' '}
+                {pendingReacceptance.effectiveDateLabel}. Review and confirm acceptance to continue with updated terms.
+              </p>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1">
+              {pendingReacceptance.version ? (
+                <LegalMarkdownViewer markdown={pendingReacceptance.version.markdownContent} />
+              ) : (
+                <p className="text-xs text-[#4A4356]">
+                  Updated terms are published in the UrPlug Policy Centre.
+                </p>
+              )}
+            </div>
+            <div className="px-5 py-3.5 border-t border-[#EAE6F0] bg-[#FAF9FC] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingReacceptance(null)}
+                className="px-4 py-2 rounded-xl border border-[#EAE6F0] bg-white text-xs font-medium text-[#4A4356]"
+              >
+                Remind Me Later
+              </button>
+              <button
+                type="button"
+                disabled={acceptingLegalDoc}
+                onClick={() => {
+                  setAcceptingLegalDoc(true);
+                  void acceptLegalDocumentApi({
+                    documentId: pendingReacceptance.documentId,
+                    versionId: pendingReacceptance.publishedVersionId,
+                    subjectRole:
+                      role === 'seller_approved' || role === 'seller_pending' ? 'vendor' : 'customer',
+                    context: 'reacceptance',
+                  }).then(() => {
+                    setAcceptingLegalDoc(false);
+                    setPendingReacceptance(null);
+                  });
+                }}
+                className="px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#9366FA] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {acceptingLegalDoc ? 'Recording...' : 'Accept Updated Terms'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

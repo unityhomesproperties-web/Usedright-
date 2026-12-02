@@ -10,12 +10,12 @@ import {
   ListingFilters,
   Order,
   CosmeticGrade,
-  PaymentRequestItemSnapshot,
-  PaymentRequestRecord,
   PlatformConfig,
   PlatformFeeConfig,
   ProductVariation,
   PromoBadgeType,
+  SpecialDiscoveryFilter,
+  StarterPackDto,
   VendorStorefront,
   FunctionalTestStatus,
 } from '../types/marketplace';
@@ -28,14 +28,29 @@ import {
   normalizeCosmeticGradeKey,
   validateVendorConditionClaims,
 } from './deviceCondition';
+import { inferListingSubcategory } from './taxonomyAndCompatibility';
+import {
+  getListingStartingPrice,
+  isBodyReplacedListing,
+  isCustomisedListing,
+  isGadgetCategory,
+} from './productConfig';
+import {
+  IPHONE_12_VARIATIONS,
+  IPHONE_13_PRO_VARIATIONS,
+  MACBOOK_PRO_M2_VARIATIONS,
+} from '../data/variationsData';
 
-// Approved UsedRight platform fee ceilings and defaults
-export const MAX_CUSTOMER_FEE_RATE = 0.007; // 0.7% max
-export const MAX_VENDOR_FEE_RATE = 0.01; // 1.0% max
-export const MAX_COMBINED_FEE_RATE = 0.017; // 1.7% max combined
-export const BUYER_FEE_RATE = 0.007; // 0.7% Customer Platform Service Fee
+export * from './taxonomyAndCompatibility';
+
+// Approved UrPlug platform commercial ceilings and defaults
+export const MAX_CUSTOMER_FEE_RATE = 0.005; // 0.5% max Service fee
+export const MAX_VENDOR_FEE_RATE = 0.01; // 1.0% max Vendor platform fee
+export const MAX_COMBINED_FEE_RATE = 0.015; // 1.5% max combined
+export const BUYER_FEE_RATE = 0.005; // 0.5% Service fee
 export const SELLER_FEE_RATE = 0.01; // 1.0% Vendor Platform Service Fee
-export const DEFAULT_FIXED_DELIVERY_FEE = 3000; // ₦3,000 fixed delivery per vendor
+export const DEFAULT_FIXED_DELIVERY_FEE = 3000; // ₦3,000 per vendor before checkout cap
+export const MAX_CHECKOUT_DELIVERY_FEE = 5000; // ₦5,000 hard checkout delivery cap for customers
 
 export function calculateBuyerServiceCharge(
   itemPrice: number,
@@ -93,9 +108,9 @@ export function validatePlatformFeeConfig(input: {
 }): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   if (!Number.isFinite(input.customerFeeRate) || input.customerFeeRate < 0) {
-    errors.push('Customer Platform Service Fee rate cannot be negative.');
+    errors.push('Service fee rate cannot be negative.');
   } else if (input.customerFeeRate > MAX_CUSTOMER_FEE_RATE + 1e-9) {
-    errors.push('Customer Platform Service Fee cannot exceed the maximum 0.7% limit.');
+    errors.push('Service fee cannot exceed the maximum 0.5% limit.');
   }
 
   if (!Number.isFinite(input.vendorFeeRate) || input.vendorFeeRate < 0) {
@@ -134,9 +149,14 @@ export interface VendorQuoteGroup {
     accessoriesTotal: number;
     lineSubtotal: number;
     selectedAccessories: NonNullable<CartItem['selectedAccessories']>;
+    starterPackId?: string;
+    starterPackTitle?: string;
+    starterPackItems?: { listingId: string; title: string; quantity: number; role: string }[];
   }[];
   vendorSubtotal: number;
   vendorDeliveryFee: number;
+  actualVendorDeliveryFee: number;
+  vendorDeliverySubsidy: number;
   customerFeeShare: number;
   vendorFeeRate: number;
   vendor_platform_service_fee: number;
@@ -152,6 +172,12 @@ export interface MultiVendorCheckoutQuote {
   customerFeeRate: number;
   customer_platform_service_fee: number;
   deliveryFeeTotal: number;
+  actualDeliveryCostTotal: number;
+  deliverySubsidyTotal: number;
+  subsidyPayer: 'platform' | 'vendor' | 'none';
+  deliveryCapApplied: boolean;
+  deliveryCapLimit: number;
+  deliveryProvider: string;
   fixedDeliveryFeePerVendor: number;
   referralDiscount: number;
   totalAmount: number;
@@ -165,6 +191,7 @@ export function calculateMultiVendorCheckoutQuote(params: {
   deliveryMethod: DeliveryMethod;
   listings?: DeviceListing[];
   vendors?: VendorStorefront[];
+  starterPacks?: StarterPackDto[];
   feeConfig?: PlatformFeeConfig;
   deliveryConfig?: DeliveryConfig;
   referralDiscount?: number;
@@ -174,6 +201,7 @@ export function calculateMultiVendorCheckoutQuote(params: {
     deliveryMethod,
     listings = [],
     vendors = [],
+    starterPacks = [],
     feeConfig,
     deliveryConfig,
     referralDiscount = 0,
@@ -199,17 +227,41 @@ export function calculateMultiVendorCheckoutQuote(params: {
 
   for (let idx = 0; idx < cartItems.length; idx++) {
     const item = cartItems[idx];
-    const cartItemId = item.id || `${item.listing.id}-${item.selectedVariation?.id || 'base'}-${idx}`;
+    const cartItemId = item.id || `${item.starterPackId || item.listing.id}-${item.selectedVariation?.id || 'base'}-${idx}`;
     const latestListing = listings.find((l) => l.id === item.listing.id);
     const activeListing = latestListing || item.listing;
+    const matchedPack = item.starterPackId
+      ? starterPacks.find((p) => p.id === item.starterPackId)
+      : undefined;
 
-    // Validate availability from authoritative listing catalog if provided
-    if (latestListing) {
+    const effectiveVariations =
+      latestListing?.variations && latestListing.variations.length > 0
+        ? latestListing.variations
+        : latestListing?.id === 'dev-phone-10'
+        ? IPHONE_12_VARIATIONS
+        : latestListing?.id === 'dev-phone-2'
+        ? IPHONE_13_PRO_VARIATIONS
+        : latestListing?.title.toLowerCase().includes('macbook pro 14')
+        ? MACBOOK_PRO_M2_VARIATIONS
+        : [];
+    const matchedEffectiveVar =
+      item.selectedVariation && effectiveVariations.length > 0
+        ? effectiveVariations.find((v) => v.id === item.selectedVariation?.id)
+        : undefined;
+
+    if (item.starterPackId && matchedPack) {
+      if (matchedPack.status !== 'active' || (matchedPack.availableStock ?? matchedPack.stockQuantity ?? 0) < item.quantity) {
+        unavailableItemIds.push(cartItemId);
+      }
+    } else if (latestListing) {
       if (latestListing.status !== 'Active') {
         unavailableItemIds.push(cartItemId);
-      } else if (item.selectedVariation && latestListing.variations) {
-        const matchedVar = latestListing.variations.find((v) => v.id === item.selectedVariation?.id);
-        if (!matchedVar || !matchedVar.isAvailable || matchedVar.stockQuantity < item.quantity) {
+      } else if (item.selectedVariation && effectiveVariations.length > 0) {
+        if (!matchedEffectiveVar || !matchedEffectiveVar.isAvailable || matchedEffectiveVar.stockQuantity < item.quantity) {
+          unavailableItemIds.push(cartItemId);
+        }
+      } else if (item.selectedVariation && item.selectedVariation.id.startsWith('cfg-')) {
+        if (!item.selectedVariation.isAvailable || item.selectedVariation.stockQuantity < item.quantity) {
           unavailableItemIds.push(cartItemId);
         }
       } else if ((latestListing.stockQuantity ?? latestListing.totalStock ?? 1) < item.quantity) {
@@ -218,24 +270,33 @@ export function calculateMultiVendorCheckoutQuote(params: {
     }
 
     const quotedUnitPrice = item.selectedVariation?.price ?? item.listing.price;
-    const authoritativeUnitPrice = latestListing
-      ? item.selectedVariation && latestListing.variations
-        ? latestListing.variations.find((v) => v.id === item.selectedVariation?.id)?.price ?? latestListing.price
+    const authoritativeUnitPrice = matchedPack
+      ? (matchedPack.packagePriceNaira ?? matchedPack.bundlePrice ?? quotedUnitPrice)
+      : latestListing
+      ? matchedEffectiveVar
+        ? matchedEffectiveVar.price
+        : item.selectedVariation?.id.startsWith('cfg-')
+        ? item.selectedVariation.price
         : latestListing.price
       : quotedUnitPrice;
 
-    if (latestListing && authoritativeUnitPrice !== quotedUnitPrice) {
+    if ((matchedPack || latestListing) && authoritativeUnitPrice !== quotedUnitPrice) {
       priceChangedItems.push({
         listingId: activeListing.id,
-        title: activeListing.title,
+        title: matchedPack ? matchedPack.title : activeListing.title,
         oldPrice: quotedUnitPrice,
         newPrice: authoritativeUnitPrice,
       });
     }
 
-    const qty = Math.max(1, item.quantity || 1);
+    const qty = Math.max(1, Math.floor(Number(item.quantity || 1)));
     const selectedAccessories = item.selectedAccessories || [];
-    const accessoriesTotal = selectedAccessories.reduce((sum, a) => sum + a.price * qty, 0);
+    for (const acc of selectedAccessories) {
+      if (!Number.isFinite(acc.price) || acc.price < 0) {
+        throw new Error(`Invalid accessory price for "${acc.name || acc.id}".`);
+      }
+    }
+    const accessoriesTotal = selectedAccessories.reduce((sum, a) => sum + Math.round(a.price) * qty, 0);
     const lineSubtotal = authoritativeUnitPrice * qty + accessoriesTotal;
 
     const vendorId = activeListing.sellerId;
@@ -263,6 +324,8 @@ export function calculateMultiVendorCheckoutQuote(params: {
         items: [],
         vendorSubtotal: 0,
         vendorDeliveryFee: fixedPerVendorFee,
+        actualVendorDeliveryFee: fixedPerVendorFee,
+        vendorDeliverySubsidy: 0,
         customerFeeShare: 0,
         vendorFeeRate: clampedVendorRate,
         vendor_platform_service_fee: 0,
@@ -284,22 +347,70 @@ export function calculateMultiVendorCheckoutQuote(params: {
       accessoriesTotal,
       lineSubtotal,
       selectedAccessories,
+      starterPackId: matchedPack?.id || item.starterPackId,
+      starterPackTitle: matchedPack?.title || item.starterPackTitle,
+      starterPackItems: matchedPack
+        ? matchedPack.items.map((pi) => ({
+            listingId: pi.listingId,
+            title: pi.titleSnapshot || pi.title || 'Component',
+            quantity: pi.quantity ?? pi.quantityRequired ?? 1,
+            quantityRequired: pi.quantityRequired ?? pi.quantity ?? 1,
+            unitPrice: pi.unitPriceSnapshot ?? pi.unitPrice ?? 0,
+            role: (pi.componentRole || pi.itemRole || 'accessory') as 'main_device' | 'accessory',
+          }))
+        : item.starterPackItems,
     });
     group.vendorSubtotal += lineSubtotal;
   }
 
   const vendorGroups = Array.from(groupMap.values());
   let subtotal = 0;
-  let deliveryFeeTotal = 0;
+  let actualDeliveryCostTotal = 0;
   let totalItemsCount = 0;
 
   for (const group of vendorGroups) {
     subtotal += group.vendorSubtotal;
-    deliveryFeeTotal += group.vendorDeliveryFee;
+    actualDeliveryCostTotal += group.actualVendorDeliveryFee;
     totalItemsCount += group.items.reduce((sum, i) => sum + i.quantity, 0);
     // Delivery fee excluded from platform fees
     group.vendor_platform_service_fee = calculateSellerServiceCharge(group.vendorSubtotal, group.vendorFeeRate);
     group.netVendorPayout = Math.max(0, group.vendorSubtotal - group.vendor_platform_service_fee);
+  }
+
+  // Enforce hard ₦5,000 maximum checkout delivery fee for customers; platform records any excess as subsidy
+  const deliveryFeeTotal =
+    deliveryMethod === 'physical_pickup'
+      ? 0
+      : Math.min(actualDeliveryCostTotal, MAX_CHECKOUT_DELIVERY_FEE);
+  const deliverySubsidyTotal = Math.max(0, actualDeliveryCostTotal - deliveryFeeTotal);
+  const subsidyPayer: 'platform' | 'none' = deliverySubsidyTotal > 0 ? 'platform' : 'none';
+  const deliveryCapApplied =
+    deliveryMethod !== 'physical_pickup' && actualDeliveryCostTotal > MAX_CHECKOUT_DELIVERY_FEE;
+
+  // Allocate capped customer delivery charge proportionally across vendor groups
+  if (deliveryMethod === 'physical_pickup' || actualDeliveryCostTotal === 0) {
+    for (const group of vendorGroups) {
+      group.vendorDeliveryFee = 0;
+      group.vendorDeliverySubsidy = 0;
+    }
+  } else {
+    let allocatedDelivery = 0;
+    for (let i = 0; i < vendorGroups.length; i++) {
+      const group = vendorGroups[i];
+      if (i === vendorGroups.length - 1) {
+        group.vendorDeliveryFee = Math.max(0, deliveryFeeTotal - allocatedDelivery);
+      } else {
+        const share = Math.round(
+          (group.actualVendorDeliveryFee / actualDeliveryCostTotal) * deliveryFeeTotal
+        );
+        group.vendorDeliveryFee = share;
+        allocatedDelivery += share;
+      }
+      group.vendorDeliverySubsidy = Math.max(
+        0,
+        group.actualVendorDeliveryFee - group.vendorDeliveryFee
+      );
+    }
   }
 
   const customer_platform_service_fee = calculateBuyerServiceCharge(subtotal, customerFeeRate);
@@ -331,6 +442,12 @@ export function calculateMultiVendorCheckoutQuote(params: {
     customerFeeRate,
     customer_platform_service_fee,
     deliveryFeeTotal,
+    actualDeliveryCostTotal,
+    deliverySubsidyTotal,
+    subsidyPayer,
+    deliveryCapApplied,
+    deliveryCapLimit: MAX_CHECKOUT_DELIVERY_FEE,
+    deliveryProvider: deliveryMethod === 'physical_pickup' ? 'in_store_pickup' : 'vendor_managed',
     fixedDeliveryFeePerVendor: fixedPerVendorFee,
     referralDiscount: appliedDiscount,
     totalAmount,
@@ -442,7 +559,7 @@ export function scanMessageForDisallowedContent(
   // 1. Nigerian & international phone numbers (compact or obfuscated digits)
   const phonePattern = /(?:\+?234|0)[789][01]\d{8}|\b\d{3}[-.\s]?\d{3,4}[-.\s]?\d{4}\b/;
   if (phonePattern.test(compactDigits)) {
-    warnings.push('Phone numbers detected. For your safety, keep all communications on UsedRight.');
+    warnings.push('Phone numbers detected. For your safety, keep all communications on UrPlug.');
     triggers.push('phone_number');
     riskScore += 2;
   }
@@ -450,7 +567,7 @@ export function scanMessageForDisallowedContent(
   // 2. Messaging app solicitation (WhatsApp, Telegram, etc.)
   const whatsappPattern = /\b(whatsapp|what's\s?app|whatapp|watsapp|wa\.me|dm\s*me\s*on|chat\s*me\s*on|reach\s*me\s*on|call\s*me\s*on)\b/i;
   if (whatsappPattern.test(combined)) {
-    warnings.push('External messaging requests (e.g. WhatsApp) remove your UsedRight payment protection.');
+    warnings.push('External messaging requests (e.g. WhatsApp) remove your UrPlug payment protection.');
     triggers.push('whatsapp_or_external_chat');
     riskScore += 3;
   }
@@ -458,7 +575,7 @@ export function scanMessageForDisallowedContent(
   const telegramOrSocialDmPattern =
     /\b(telegram|t\.me\/|instagram\.com|ig\s*:|tiktok\.com|facebook\.com|snapchat|dm\s*@|handle\s*:)\b/i;
   if (telegramOrSocialDmPattern.test(combined)) {
-    warnings.push('External social or Telegram contact handles remove your UsedRight buyer protection.');
+    warnings.push('External social or Telegram contact handles remove your UrPlug buyer protection.');
     triggers.push('social_or_telegram_handle');
     riskScore += 2;
   }
@@ -466,7 +583,7 @@ export function scanMessageForDisallowedContent(
   // Standalone @handle (exclude common email domain syntax handled separately)
   if (/(?:^|\s)@[a-zA-Z0-9_.]{3,25}\b/.test(text)) {
     if (!triggers.includes('social_or_telegram_handle')) {
-      warnings.push('Social media @handles detected. Keep all negotiations inside UsedRight.');
+      warnings.push('Social media @handles detected. Keep all negotiations inside UrPlug.');
       triggers.push('social_handle');
       riskScore += 1;
     }
@@ -492,16 +609,16 @@ export function scanMessageForDisallowedContent(
   const bankKeywordPattern =
     /\b(bank\s*transfer|account\s*number|acct\s*no|send\s*to\s*my\s*account|pay\s*directly|pay\s*into|transfer\s*directly|send\s*outside|zenith|gtb|gtbank|access\s*bank|uba|kuda|opay|palmpay|moniepoint|first\s*bank)\b/i;
   const hasTenDigitAccount = /\b\d{10}\b/.test(compactDigits);
-  const hasDirectPaymentPhrase = /\b(send\s*to|transfer|pay\s*directly|pay\s*into|outside\s*usedright|avoid\s*fee)\b/i.test(
+  const hasDirectPaymentPhrase = /\b(send\s*to|transfer|pay\s*directly|pay\s*into|outside\s*(?:usedright|urplug)|avoid\s*fee)\b/i.test(
     combined
   );
 
   if (bankKeywordPattern.test(combined) && (/\b\d{8,11}\b/.test(compactDigits) || hasDirectPaymentPhrase)) {
-    warnings.push('Direct bank transfer details detected. Never send money outside UsedRight checkout.');
+    warnings.push('Direct bank transfer details detected. Never send money outside UrPlug checkout.');
     triggers.push('bank_transfer_diversion');
     riskScore += 4;
   } else if (hasTenDigitAccount && /(acct|account|bank|naira|transfer|send)/i.test(combined)) {
-    warnings.push('Direct bank account number detected. Complete all payments strictly through UsedRight checkout.');
+    warnings.push('Direct bank account number detected. Complete all payments strictly through UrPlug checkout.');
     triggers.push('bank_account_number');
     riskScore += 3;
   }
@@ -553,6 +670,9 @@ export interface CatalogToolbarFilters {
   batteryFilter?: 'all' | 'original' | 'replaced';
   screenFilter?: 'all' | 'original' | 'replaced';
   originReviewedOnly?: boolean;
+  bodyReplacedOnly?: boolean;
+  customisedOnly?: boolean;
+  specialDiscovery?: SpecialDiscoveryFilter | null;
 }
 
 export const DEFAULT_CATALOG_TOOLBAR_FILTERS: CatalogToolbarFilters = {
@@ -568,6 +688,9 @@ export const DEFAULT_CATALOG_TOOLBAR_FILTERS: CatalogToolbarFilters = {
   batteryFilter: 'all',
   screenFilter: 'all',
   originReviewedOnly: false,
+  bodyReplacedOnly: false,
+  customisedOnly: false,
+  specialDiscovery: null,
 };
 
 export function hasActiveCatalogFilters(filters: CatalogToolbarFilters): boolean {
@@ -583,7 +706,10 @@ export function hasActiveCatalogFilters(filters: CatalogToolbarFilters): boolean
     (Boolean(filters.simFilter) && filters.simFilter !== 'all') ||
     (Boolean(filters.batteryFilter) && filters.batteryFilter !== 'all') ||
     (Boolean(filters.screenFilter) && filters.screenFilter !== 'all') ||
-    Boolean(filters.originReviewedOnly)
+    Boolean(filters.originReviewedOnly) ||
+    Boolean(filters.bodyReplacedOnly) ||
+    Boolean(filters.customisedOnly) ||
+    Boolean(filters.specialDiscovery)
   );
 }
 
@@ -607,6 +733,19 @@ export function isDealListing(item: DeviceListing): boolean {
     item.promoBadge ||
       (item.originalPrice && item.originalPrice > item.price) ||
       item.freeGift
+  );
+}
+
+export function isStarterPackListing(item: DeviceListing): boolean {
+  const badge = (item.promoBadge || '').toUpperCase();
+  const titleLower = (item.title || '').toLowerCase();
+  return Boolean(
+    item.isComboBundle ||
+      badge.includes('STARTER PACK') ||
+      badge.includes('COMBO') ||
+      badge.includes('GIFT PACK') ||
+      (item.bundleItems && item.bundleItems.length >= 2) ||
+      titleLower.includes('starter pack')
   );
 }
 
@@ -652,7 +791,43 @@ export function filterListings(
         if (item.category !== filters.category) return false;
       }
 
+      if (filters.subcategory && filters.subcategory !== 'all') {
+        const sub = inferListingSubcategory(item);
+        if (sub.toLowerCase() !== filters.subcategory.toLowerCase()) return false;
+      }
+
+      if (filters.customisedOnly) {
+        if (!isCustomisedListing(item)) return false;
+      }
+
+      if (filters.bodyReplacedOnly) {
+        if (!isBodyReplacedListing(item)) return false;
+      }
+
+      if (filters.deviceGroup && filters.deviceGroup !== 'all') {
+        if (filters.deviceGroup === 'phones' && item.category !== 'phones') return false;
+        if (filters.deviceGroup === 'gadgets' && !isGadgetCategory(item.category)) return false;
+      }
+
+      if (filters.specialDiscovery) {
+        if (filters.specialDiscovery === 'customised_phones') {
+          if (!isCustomisedListing(item) || item.category !== 'phones') return false;
+        } else if (filters.specialDiscovery === 'replaced_body_phones') {
+          if (!isBodyReplacedListing(item) || item.category !== 'phones') return false;
+        }
+      }
+
+      if (filters.customisationStyle && filters.customisationStyle !== 'all') {
+        const needle = filters.customisationStyle.toLowerCase();
+        const customHay = `${item.customisationSpec?.requestedFinish || ''} ${item.customisationSpec?.conversionStyle || ''} ${item.title}`.toLowerCase();
+        if (!customHay.includes(needle)) return false;
+      }
+
       if (filters.dealsOnly && !isDealListing(item)) {
+        return false;
+      }
+
+      if (filters.starterPacksOnly && !isStarterPackListing(item)) {
         return false;
       }
 
@@ -665,6 +840,9 @@ export function filterListings(
           item.color.toLowerCase().includes(q) ||
           (item.colorSwatches &&
             item.colorSwatches.some((sw) => sw.name.toLowerCase().includes(q))) ||
+          (item.customisationSpec?.originalModel?.toLowerCase().includes(q) ?? false) ||
+          (item.customisationSpec?.requestedFinish?.toLowerCase().includes(q) ?? false) ||
+          (item.replacedBodySpec?.disclosureSummary?.toLowerCase().includes(q) ?? false) ||
           (item.promoBadge ? item.promoBadge.toLowerCase().includes(q) : false) ||
           (item.storage ? item.storage.toLowerCase().includes(q) : false) ||
           item.sellerName.toLowerCase().includes(q) ||
@@ -692,21 +870,31 @@ export function filterListings(
           if (item.color.toLowerCase().includes(needle)) return true;
           if (item.title.toLowerCase().includes(needle)) return true;
           if (item.colorSwatches?.some((sw) => sw.name.toLowerCase().includes(needle))) return true;
-          if (item.variations?.some((v) => v.color.toLowerCase().includes(needle))) return true;
+          if (item.variations?.some((v) => v.isAvailable !== false && v.stockQuantity > 0 && v.color.toLowerCase().includes(needle))) return true;
           return false;
         });
         if (!hasMatchingColor) return false;
       }
 
+      const effectivePrice = getListingStartingPrice(item).price;
       if (filters.priceRange) {
         const [min, max] = filters.priceRange;
-        if (item.price < min || item.price > max) return false;
+        const variationMatchesRange = item.variations?.some(
+          (v) => v.isAvailable !== false && v.stockQuantity > 0 && v.price >= min && v.price <= max
+        );
+        if (!variationMatchesRange && (effectivePrice < min || effectivePrice > max)) return false;
       }
 
       if (filters.cosmeticGrades && filters.cosmeticGrades.length > 0) {
         const normalizedAllowed = filters.cosmeticGrades.map((g) => normalizeCosmeticGradeKey(g));
         const itemGrade = normalizeCosmeticGradeKey(item.cosmeticGrade);
-        if (!normalizedAllowed.includes(itemGrade)) return false;
+        const varGradeMatch = item.variations?.some(
+          (v) =>
+            v.isAvailable !== false &&
+            v.stockQuantity > 0 &&
+            normalizedAllowed.includes(normalizeCosmeticGradeKey(v.grade || v.cosmeticGrade || item.cosmeticGrade))
+        );
+        if (!normalizedAllowed.includes(itemGrade) && !varGradeMatch) return false;
       }
 
       if (filters.minBatteryHealth !== undefined && filters.minBatteryHealth > 0) {
@@ -721,7 +909,8 @@ export function filterListings(
           const needle = s.toLowerCase();
           return (
             (item.storage || item.storageCapacity || '').toLowerCase().includes(needle) ||
-            item.title.toLowerCase().includes(needle)
+            item.title.toLowerCase().includes(needle) ||
+            Boolean(item.variations?.some((v) => v.isAvailable !== false && v.stockQuantity > 0 && (v.storage || '').toLowerCase().includes(needle)))
           );
         });
         if (!hasStorage) return false;
@@ -804,11 +993,13 @@ export function filterListings(
       return true;
     })
     .sort((a, b) => {
+      const startA = getListingStartingPrice(a).price;
+      const startB = getListingStartingPrice(b).price;
       switch (filters.sortBy) {
         case 'price_asc':
-          return a.price - b.price;
+          return startA - startB;
         case 'price_desc':
-          return b.price - a.price;
+          return startB - startA;
         case 'top_rated': {
           const ratingA = a.modelRating ?? a.sellerRating;
           const ratingB = b.modelRating ?? b.sellerRating;
@@ -823,8 +1014,8 @@ export function filterListings(
           };
           const diff = promoRank(b) - promoRank(a);
           if (diff !== 0) return diff;
-          const discA = a.originalPrice ? (a.originalPrice - a.price) / a.originalPrice : 0;
-          const discB = b.originalPrice ? (b.originalPrice - b.price) / b.originalPrice : 0;
+          const discA = a.originalPrice ? (a.originalPrice - startA) / a.originalPrice : 0;
+          const discB = b.originalPrice ? (b.originalPrice - startB) / b.originalPrice : 0;
           return discB - discA;
         }
         case 'newest':
@@ -906,6 +1097,9 @@ export function applyCatalogToolbarFilters(
           ? toolbar.screenFilter
           : extra?.screenFilter,
       originReviewedOnly: toolbar.originReviewedOnly || extra?.originReviewedOnly,
+      bodyReplacedOnly: toolbar.bodyReplacedOnly || extra?.bodyReplacedOnly,
+      customisedOnly: toolbar.customisedOnly || extra?.customisedOnly,
+      specialDiscovery: toolbar.specialDiscovery || extra?.specialDiscovery,
       locationState:
         toolbar.locationState && toolbar.locationState !== 'all'
           ? toolbar.locationState
@@ -960,7 +1154,7 @@ export function validateDeviceListing(
     errors.push('Condition must be explicitly declared as Foreign-Used or Brand-New.');
   }
   if (platformConfig && !platformConfig.brandNewEnabled && listing.condition === 'Brand-New') {
-    errors.push('Brand-new devices are currently disabled on UsedRight. Only Foreign-Used products are permitted.');
+    errors.push('Brand-new devices are currently disabled on UrPlug. Only Foreign-Used products are permitted.');
   }
   if (!listing.price || listing.price <= 0) {
     errors.push('Valid price in Nigerian Naira is required.');
@@ -988,6 +1182,15 @@ export function validateDeviceListing(
     });
     if (!claimCheck.valid) {
       errors.push(...claimCheck.errors);
+    }
+  }
+
+  if (listing.isBodyReplaced || listing.replacedBodySpec?.hasReplacedBody) {
+    if (!listing.replacedBodySpec?.replacedComponents?.length) {
+      errors.push('Select at least one replaced body component (Front Frame, Rear Housing, Back Cover, or Full Body).');
+    }
+    if (!listing.replacedBodySpec?.partOrigin) {
+      errors.push('Specify the replaced-body part origin (Original, Aftermarket, or Unknown).');
     }
   }
 
@@ -1200,7 +1403,7 @@ export function checkBlockingRestriction(
         isRestricted: true,
         allowed: false,
         reason:
-          'You cannot block this account while an active order or dispute is being handled by UsedRight. You can still report a problem or contact support.',
+          'You cannot block this account while an active order or dispute is being handled by UrPlug. You can still report a problem or contact support.',
       };
     }
     return { isRestricted: false, allowed: true };
@@ -1235,7 +1438,7 @@ export function checkBlockingRestriction(
       allowed: false,
       activeOrderNumber: activeOrder.orderNumber,
       reason:
-        'You cannot block this account while an active order is under review or payment hold. You can still report a problem or contact UsedRight Support.',
+        'You cannot block this account while an active order is under review or payment hold. You can still report a problem or contact UrPlug Support.',
     };
   }
 
@@ -1381,9 +1584,6 @@ export function buildComboBundleListing(params: {
   return { valid: true, listing, savings, discountPercent };
 }
 
-export const DEFAULT_PAYMENT_REQUEST_VALIDITY_HOURS = 24;
-export const MIN_PAYMENT_REQUEST_VALIDITY_HOURS = 1;
-export const MAX_PAYMENT_REQUEST_VALIDITY_HOURS = 168;
 export const MAX_GIFT_MESSAGE_LENGTH = 240;
 
 /**
@@ -1507,11 +1707,6 @@ export function validateGiftOrderDetails(
   };
 }
 
-export function generatePaymentRequestRef(): string {
-  const num = Math.floor(100000 + Math.random() * 900000);
-  return `UR-PAYREQ-2026-${num}`;
-}
-
 export function generateRecipientComplaintNumber(): string {
   const num = Math.floor(100000 + Math.random() * 900000);
   return `UR-GFT-CMP-${num}`;
@@ -1599,138 +1794,6 @@ export function sha256Hex(input: string): string {
   return [h0, h1, h2, h3, h4, h5, h6, h7]
     .map((v) => v.toString(16).padStart(8, '0'))
     .join('');
-}
-
-export interface PaymentRequestAvailabilityResult {
-  valid: boolean;
-  reason?: string;
-  shouldExpire?: boolean;
-  shouldInvalidate?: boolean;
-  priceChangedItems: string[];
-  unavailableItems: string[];
-}
-
-/**
- * Re-validates a persisted PaymentRequest against live expiry, vendor status, product stock, and price snapshots.
- */
-export function evaluatePaymentRequestAvailability(params: {
-  request: PaymentRequestRecord;
-  listings: DeviceListing[];
-  vendors: VendorStorefront[];
-  nowMs?: number;
-}): PaymentRequestAvailabilityResult {
-  const { request, listings, vendors, nowMs = Date.now() } = params;
-
-  if (request.status === 'Cancelled') {
-    return {
-      valid: false,
-      reason: 'This payment request was cancelled by the cart owner.',
-      priceChangedItems: [],
-      unavailableItems: [],
-    };
-  }
-  if (request.status === 'Paid') {
-    return {
-      valid: false,
-      reason: 'This payment request has already been paid. Duplicate payment is blocked.',
-      priceChangedItems: [],
-      unavailableItems: [],
-    };
-  }
-  if (request.status === 'Payment processing') {
-    return {
-      valid: false,
-      reason: 'A payment is already being verified for this request. Duplicate attempts are blocked.',
-      priceChangedItems: [],
-      unavailableItems: [],
-    };
-  }
-  if (request.status === 'Invalidated') {
-    return {
-      valid: false,
-      reason:
-        request.invalidatedReason ||
-        'This payment request was invalidated because item availability or price changed.',
-      priceChangedItems: [],
-      unavailableItems: [],
-    };
-  }
-  if (request.status === 'Expired' || new Date(request.expiresAt).getTime() <= nowMs) {
-    return {
-      valid: false,
-      shouldExpire: true,
-      reason:
-        'This payment request has expired. Ask the cart owner to generate a fresh payment link.',
-      priceChangedItems: [],
-      unavailableItems: [],
-    };
-  }
-
-  const priceChangedItems: string[] = [];
-  const unavailableItems: string[] = [];
-
-  request.itemsSnapshot.forEach((snap: PaymentRequestItemSnapshot) => {
-    const liveListing = listings.find((l) => l.id === snap.listingId);
-    const liveVendor = vendors.find((v) => v.id === snap.vendorId);
-
-    if (!liveListing || liveListing.status !== 'Active' || liveListing.isSold) {
-      unavailableItems.push(snap.title);
-      return;
-    }
-    if (liveVendor && (liveVendor.isSuspended || !liveVendor.verificationBadge)) {
-      unavailableItems.push(`${snap.title} (vendor unavailable)`);
-      return;
-    }
-
-    const liveVar = snap.variationId
-      ? liveListing.variations?.find((v) => v.id === snap.variationId)
-      : undefined;
-    if (snap.variationId && !liveVar) {
-      unavailableItems.push(snap.title);
-      return;
-    }
-
-    const availableStock = liveVar
-      ? liveVar.stockQuantity
-      : (liveListing.stockQuantity ?? liveListing.totalStock ?? 1);
-    if ((liveVar && !liveVar.isAvailable) || availableStock < snap.quantity) {
-      unavailableItems.push(`${snap.title} (insufficient stock)`);
-      return;
-    }
-
-    const liveUnitPrice = liveVar?.price ?? liveListing.price;
-    if (liveUnitPrice !== snap.unitPrice) {
-      priceChangedItems.push(
-        `${snap.title} (was ${formatNaira(snap.unitPrice)}, now ${formatNaira(liveUnitPrice)})`
-      );
-    }
-  });
-
-  if (unavailableItems.length > 0) {
-    return {
-      valid: false,
-      shouldInvalidate: true,
-      unavailableItems,
-      priceChangedItems,
-      reason: `Unavailable or out-of-stock item(s): ${unavailableItems.join(', ')}. Ask the cart owner to update their cart and send a new request.`,
-    };
-  }
-
-  if (priceChangedItems.length > 0) {
-    return {
-      valid: false,
-      shouldInvalidate: true,
-      unavailableItems,
-      priceChangedItems,
-      reason: `Item price changed since this request was created: ${priceChangedItems.join('; ')}. The cart owner must create an updated payment request.`,
-    };
-  }
-
-  return {
-    valid: true,
-    priceChangedItems: [],
-    unavailableItems: [],
-  };
 }
 
 export interface RecipientSafeOrderView {
@@ -1823,106 +1886,6 @@ export function buildRecipientSafeOrderView(order: Order): RecipientSafeOrderVie
     hidePriceFromPackage: true,
     specialPackagingGuaranteed: false,
     events: order.events,
-  };
-}
-
-export interface PayerSafeRequestView {
-  id: string;
-  requestReference: string;
-  status: PaymentRequestRecord['status'];
-  createdAt: string;
-  expiresAt: string;
-  validityHours: number;
-  paidAt?: string;
-  invalidatedReason?: string;
-  lastFailureReason?: string;
-  orderOwnerDisplayName: string;
-  deliveryMethod: DeliveryMethod;
-  deliveryDestinationSummary: string;
-  isGift: boolean;
-  giftRecipientFirstName?: string;
-  giftOccasion?: string;
-  giftSenderVisibility?: GiftSenderVisibility;
-  vendorCount: number;
-  items: PaymentRequestItemSnapshot[];
-  vendorGroupsSummary: PaymentRequestRecord['vendorGroupsSummary'];
-  subtotalAmount: number;
-  customerFeeRate: number;
-  customer_platform_service_fee: number;
-  deliveryFeeTotal: number;
-  totalPayableAmount: number;
-  currency: 'NGN';
-  paymentProviderRef?: string;
-  parentOrderId?: string;
-  payerSummary?: {
-    payerName: string;
-    maskedEmail: string;
-    paidAt?: string;
-    paymentProviderRef?: string;
-  };
-  parentOrderNumber?: string;
-}
-
-function maskEmailAddress(email: string): string {
-  const parts = email.split('@');
-  if (parts.length !== 2) return '***';
-  const local = parts[0];
-  const domain = parts[1];
-  const visible = local.slice(0, Math.min(2, local.length));
-  return `${visible}***@${domain}`;
-}
-
-/**
- * Strips cart owner email/phone/street-level billing and internal hashes before sending a Payment Request to a Payer.
- */
-export function buildPayerSafeRequestView(
-  request: PaymentRequestRecord
-): PayerSafeRequestView {
-  const firstName = request.orderOwnerName.split(' ')[0] || 'UsedRight Customer';
-  const recipientFirst = request.giftDetails?.recipientName.split(' ')[0];
-
-  return {
-    id: request.id,
-    requestReference: request.requestReference,
-    status: request.status,
-    createdAt: request.createdAt,
-    expiresAt: request.expiresAt,
-    validityHours: request.validityHours,
-    paidAt: request.paidAt,
-    invalidatedReason: request.invalidatedReason,
-    lastFailureReason: request.lastFailureReason,
-    orderOwnerDisplayName: firstName,
-    deliveryMethod: request.deliveryMethod,
-    deliveryDestinationSummary:
-      request.deliveryMethod === 'physical_pickup'
-        ? `In-Store Pickup · ${request.deliveryAddress.state}`
-        : `${request.deliveryAddress.city}, ${request.deliveryAddress.state}`,
-    isGift: request.isGift,
-    giftRecipientFirstName: recipientFirst,
-    giftOccasion: request.giftDetails?.occasion,
-    giftSenderVisibility: request.giftDetails?.senderVisibility,
-    vendorCount:
-      request.vendorGroupsSummary?.length ||
-      new Set(request.itemsSnapshot.map((i) => i.vendorId)).size,
-    items: request.itemsSnapshot,
-    vendorGroupsSummary: request.vendorGroupsSummary,
-    subtotalAmount: request.subtotalAmount,
-    customerFeeRate: request.customerFeeRate,
-    customer_platform_service_fee: request.customer_platform_service_fee,
-    deliveryFeeTotal: request.deliveryFeeTotal,
-    totalPayableAmount: request.totalPayableAmount,
-    currency: request.currency,
-    paymentProviderRef: request.paymentProviderRef || request.payerInfo?.paymentProviderRef,
-    parentOrderId: request.parentOrderId,
-    payerSummary: request.payerInfo
-      ? {
-          payerName: request.payerInfo.payerName,
-          maskedEmail: maskEmailAddress(request.payerInfo.payerEmail),
-          paidAt: request.payerInfo.paidAt,
-          paymentProviderRef: request.payerInfo.paymentProviderRef,
-        }
-      : undefined,
-    parentOrderNumber: request.parentOrderNumber,
   };
 }
 

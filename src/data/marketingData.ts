@@ -20,7 +20,7 @@ export const INITIAL_COLLABORATION_CAMPAIGNS: CollaborationCampaign[] = [
     status: 'Active',
     submittedAt: 'Nov 1, 2026',
     reviewedAt: 'Nov 2, 2026',
-    notes: 'Approved by UsedRight Marketing Desk. Featured on homepage top banner shelf.',
+    notes: 'Approved by UrPlug Marketing Desk. Featured on homepage top banner shelf.',
   },
   {
     id: 'camp-102',

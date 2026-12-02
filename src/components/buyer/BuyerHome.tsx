@@ -1,38 +1,51 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  BadgeCheck,
-  Clock,
-  FileCheck2,
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   AccessoryItem,
   Category,
   DeviceListing,
   PlatformConfig,
+  SpecialDiscoveryFilter,
   VendorStorefront,
 } from '../../types/marketplace';
+import type { CampaignDto } from '../../utils/apiClient';
 import {
   CatalogToolbarFilters,
   filterListings,
 } from '../../utils/marketplace';
+import {
+  isBodyReplacedListing,
+  isCustomisedListing,
+} from '../../utils/productConfig';
 import { selectPopularDevices } from '../../utils/homeUiPolicy';
 import { CATEGORY_PHOTO_MAP } from '../../data/richNigerianCatalog';
 import { SmartImage } from '../common/SmartImage';
 import { TrustTileIcon } from '../common/TrustGraphics';
+import {
+  InspectionClock3DIcon,
+  TransparentDetails3DIcon,
+  VerifiedVendor3DIcon,
+} from '../common/UrPlug3DIcons';
 import { HeroCarousel } from './HeroCarousel';
 import { ProductCard } from './ProductCard';
 
 interface BuyerHomeProps {
   listings: DeviceListing[];
   vendors?: VendorStorefront[];
+  activeCampaigns?: CampaignDto[];
   platformConfig: PlatformConfig;
   customerState?: string;
   catalogFilters: CatalogToolbarFilters;
   onCatalogFiltersChange: (next: CatalogToolbarFilters) => void;
   onSelectCategory: (category: Category | 'all') => void;
   onSelectBrandCategory?: (category: Category, brandFilter: string) => void;
+  onSelectSpecialDiscovery?: (discovery: SpecialDiscoveryFilter) => void;
   onSelectDeals: () => void;
+  onSelectStarterPacks?: () => void;
   onViewDetails: (listing: DeviceListing) => void;
   onAddToCart: (listing: DeviceListing, selectedAccessories?: AccessoryItem[]) => void;
   onOpenHowItWorks: () => void;
@@ -48,10 +61,13 @@ interface BuyerHomeProps {
 export const BuyerHome: React.FC<BuyerHomeProps> = ({
   listings,
   vendors,
+  activeCampaigns = [],
   platformConfig,
   onSelectCategory,
   onSelectBrandCategory,
+  onSelectSpecialDiscovery,
   onSelectDeals,
+  onSelectStarterPacks,
   onViewDetails,
   onAddToCart,
   onOpenHowItWorks,
@@ -138,71 +154,53 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
   ];
 
   const inspectionHours = platformConfig.inspectionHours || 24;
+  const trustCarouselRef = useRef<HTMLDivElement | null>(null);
+  const [activeTrustSlide, setActiveTrustSlide] = useState(0);
+
+  const trustHighlights = [
+    {
+      id: 'verified-vendors',
+      title: 'Verified Vendors',
+      description: 'Identity-checked tech merchants with approved store records.',
+      icon: <VerifiedVendor3DIcon className="w-11 h-11 shrink-0" />,
+      onClick: onOpenHowItWorks,
+    },
+    {
+      id: 'transparent-details',
+      title: 'Transparent Device Details',
+      description: 'Cosmetic grade, battery health & fault history disclosed upfront.',
+      icon: <TransparentDetails3DIcon className="w-11 h-11 shrink-0" />,
+      onClick: onOpenHowItWorks,
+    },
+    {
+      id: 'inspection-window',
+      title: `${inspectionHours}-Hour Inspection`,
+      description: 'Starts only after verified physical delivery or pickup.',
+      icon: <InspectionClock3DIcon className="w-11 h-11 shrink-0" />,
+      onClick: onOpenBuyerProtection,
+    },
+  ];
+
+  const scrollToTrustSlide = (index: number) => {
+    const clamped = Math.max(0, Math.min(trustHighlights.length - 1, index));
+    setActiveTrustSlide(clamped);
+    const track = trustCarouselRef.current;
+    if (!track) return;
+    const target = track.children[clamped] as HTMLElement | undefined;
+    if (target) {
+      track.scrollTo({ left: target.offsetLeft - track.offsetLeft, behavior: 'smooth' });
+    }
+  };
 
   return (
-    <div className="space-y-5 sm:space-y-7 pb-8 bg-[#FAF9FC] min-w-0">
+    <div className="space-y-5 sm:space-y-7 pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-12 bg-[#FAF9FC] min-w-0">
       {/* 2. Hero Image Carousel */}
       <HeroCarousel
         onExploreDevices={() => onNavigateToExplore()}
         onHowItWorks={onOpenHowItWorks}
       />
 
-      {/* 3. Compact 3-Item Trust Strip */}
-      <section
-        aria-label="Marketplace trust highlights"
-        data-section="trust-strip"
-        className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-w-0"
-      >
-        <div className="bg-white rounded-2xl border border-[#EAE6F0] divide-y sm:divide-y-0 sm:divide-x divide-[#EAE6F0] grid grid-cols-1 sm:grid-cols-3">
-          <div className="px-4 py-3 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] flex items-center justify-center shrink-0">
-              <BadgeCheck className="w-4 h-4 text-[#A981FF]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#211B2B] truncate">
-                Verified Vendors
-              </div>
-              <div className="text-[11px] text-[#716B7B] truncate">
-                Identity-checked tech merchants
-              </div>
-            </div>
-          </div>
-
-          <div className="px-4 py-3 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] flex items-center justify-center shrink-0">
-              <FileCheck2 className="w-4 h-4 text-[#A981FF]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#211B2B] truncate">
-                Transparent Device Details
-              </div>
-              <div className="text-[11px] text-[#716B7B] truncate">
-                Cosmetic grade &amp; fault history disclosed
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenBuyerProtection}
-            className="px-4 py-3 flex items-center gap-3 text-left hover:bg-[#FAF9FC] transition-colors rounded-b-2xl sm:rounded-b-none sm:rounded-r-2xl"
-          >
-            <div className="w-9 h-9 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] flex items-center justify-center shrink-0">
-              <Clock className="w-4 h-4 text-[#238653]" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#211B2B] truncate">
-                {inspectionHours}-Hour Inspection
-              </div>
-              <div className="text-[11px] text-[#716B7B] truncate">
-                Protected payment hold until confirmed
-              </div>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* 4. Shop by Category */}
+      {/* 3. Shop by Category */}
       <section
         aria-labelledby="home-shop-by-category"
         data-section="shop-by-category"
@@ -226,7 +224,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
           {categoryTileOrder.map((tile) => (
             <button
               key={tile.key}
@@ -263,7 +261,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
           <button
             type="button"
             onClick={onSelectDeals}
-            className="group p-3 rounded-2xl bg-[#F5F0FF] border border-[#D0BCFC] shadow-sm hover:shadow-md hover:border-[#A981FF] text-left transition-all duration-200 flex flex-col gap-2.5"
+            className="group p-3 rounded-2xl bg-[#24212B] border border-[#A981FF]/60 shadow-sm hover:shadow-md hover:border-[#B796FE] text-left transition-all duration-200 flex flex-col gap-2.5"
           >
             <div className="aspect-[4/3] w-full rounded-xl bg-white relative flex items-center justify-center p-2 overflow-hidden">
               <SmartImage
@@ -272,22 +270,70 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 category="phones"
                 className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
               />
-              <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#FEF3C7] border border-[#FDE68A] text-[9px] font-semibold text-[#92400E]">
-                DEALS
+              <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#24212B] border border-[#A981FF]/60 text-[9px] font-semibold text-white">
+                🔥 DEALS
+              </span>
+            </div>
+            <div className="px-0.5">
+              <div className="text-xs sm:text-[13px] font-semibold text-white group-hover:text-[#D0BCFC] transition-colors truncate">
+                Latest Deals
+              </div>
+              <div className="text-[11px] text-[#D0BCFC] truncate">
+                Weekly drops &amp; offers
+              </div>
+            </div>
+          </button>
+
+          {/* Distinct "Starter Packs" Shortcut Card */}
+          <button
+            type="button"
+            onClick={() => (onSelectStarterPacks ? onSelectStarterPacks() : onSelectDeals())}
+            data-testid="category-tile-starter-packs"
+            className="group p-3 rounded-2xl bg-[#FAF8F4] border border-[#D0BCFC] shadow-sm hover:shadow-md hover:border-[#A981FF] text-left transition-all duration-200 flex flex-col gap-2.5"
+          >
+            <div className="aspect-[4/3] w-full rounded-xl bg-white relative flex items-center justify-center p-2 overflow-hidden">
+              <div className="grid grid-cols-2 gap-1.5 w-full h-full items-center relative">
+                <div className="h-full w-full rounded-lg bg-[#F7F6FA] p-1 flex items-center justify-center overflow-hidden">
+                  <SmartImage
+                    src="/assets/images/iphone_15_natural_titanium_1794643998199.jpg"
+                    alt="Device in Starter Pack"
+                    category="phones"
+                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                  />
+                </div>
+                <div className="h-full w-full rounded-lg bg-[#F7F6FA] p-1 flex items-center justify-center overflow-hidden">
+                  <SmartImage
+                    src="/assets/images/usbc_charger_20w_studio_1794644013084.jpg"
+                    alt="Accessories in Starter Pack"
+                    category="accessories"
+                    className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                  />
+                </div>
+                <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#A981FF] text-white text-[11px] font-bold flex items-center justify-center shadow-sm">
+                  +
+                </span>
+              </div>
+              <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#A981FF] text-[9px] font-semibold text-white">
+                PACKS
               </span>
             </div>
             <div className="px-0.5">
               <div className="text-xs sm:text-[13px] font-semibold text-[#211B2B] group-hover:text-[#A981FF] transition-colors truncate">
-                Latest Deals
+                Starter Packs
               </div>
               <div className="text-[11px] text-[#4A4356] truncate">
-                Weekly discounts &amp; bundles
+                Device + kit combos
               </div>
             </div>
           </button>
         </div>
       </section>
 
+      {/* Subtle URPLUG Purple Ambient Wash Around Catalog Grids */}
+      <div
+        data-testid="home-catalog-ambient-wash"
+        className="py-5 sm:py-7 bg-[radial-gradient(ellipse_at_top_left,rgba(208,188,252,0.24),transparent_48%),radial-gradient(ellipse_at_bottom_right,rgba(169,129,255,0.18),transparent_52%),linear-gradient(180deg,#FAF8F4_0%,#FFFFFF_55%,#FAF8F4_100%)] border-y border-[#D0BCFC]/40 space-y-6 sm:space-y-8"
+      >
       {/* 5. Popular Devices */}
       {popularDevices.length > 0 && (
         <section
@@ -317,6 +363,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               <ProductCard
                 key={item.id}
                 listing={item}
+                vendors={vendors}
+                activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
@@ -366,6 +414,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               <ProductCard
                 key={item.id}
                 listing={item}
+                vendors={vendors}
+                activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
@@ -405,6 +455,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               <ProductCard
                 key={item.id}
                 listing={item}
+                vendors={vendors}
+                activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
@@ -444,6 +496,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               <ProductCard
                 key={item.id}
                 listing={item}
+                vendors={vendors}
+                activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
@@ -485,6 +539,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                   <ProductCard
                     key={item.id}
                     listing={item}
+                    vendors={vendors}
+                    activeCampaigns={activeCampaigns}
                     onViewDetails={onViewDetails}
                     onAddToCart={onAddToCart}
                     isSaved={savedItemIds.includes(item.id)}
@@ -512,6 +568,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                   <ProductCard
                     key={item.id}
                     listing={item}
+                    vendors={vendors}
+                    activeCampaigns={activeCampaigns}
                     onViewDetails={onViewDetails}
                     onAddToCart={onAddToCart}
                     isSaved={savedItemIds.includes(item.id)}
@@ -523,18 +581,19 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
           )}
         </section>
       )}
+      </div>
 
-      {/* 10. Why UsedRight */}
+      {/* 10. Why UrPlug */}
       <section
-        aria-labelledby="home-why-usedright"
-        data-section="why-usedright"
+        aria-labelledby="home-why-urplug"
+        data-section="why-urplug"
         className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-w-0"
       >
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
-              <h2 id="home-why-usedright" className="text-base sm:text-lg font-semibold text-[#211B2B]">
-                Why UsedRight
+              <h2 id="home-why-urplug" className="text-base sm:text-lg font-semibold text-[#24212B]">
+                Why UrPlug
               </h2>
               <p className="text-xs sm:text-sm text-[#716B7B] mt-0.5">
                 Know Exactly What You’re Buying — transparent disclosures before payment.
@@ -555,10 +614,10 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               <TrustTileIcon variant="provenance" size="sm" />
               <div>
                 <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                  Foreign-Used Provenance
+                  Origin &amp; Batch Records
                 </h3>
                 <p className="text-xs text-[#716B7B] mt-1 leading-relaxed">
-                  Import origin status and reviewed batch manifests are shown clearly per listing.
+                  Declared origin and reviewed batch documentation are shown clearly per listing.
                 </p>
               </div>
             </div>
@@ -591,10 +650,10 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               <TrustTileIcon variant="escrow" size="sm" />
               <div>
                 <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                  {inspectionHours}-Hour Inspection Hold
+                  {inspectionHours}-Hour Post-Delivery Inspection
                 </h3>
                 <p className="text-xs text-[#716B7B] mt-1 leading-relaxed">
-                  Payout remains protected until verified delivery or pickup matches the listing.
+                  Inspection window begins only after verified physical delivery or pickup confirmation.
                 </p>
               </div>
             </div>
@@ -602,17 +661,17 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
         </div>
       </section>
 
-      {/* 11. How UsedRight Works */}
+      {/* 11. How UrPlug Works */}
       <section
         aria-labelledby="home-how-it-works"
-        data-section="how-usedright-works"
+        data-section="how-urplug-works"
         className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-w-0"
       >
         <div className="bg-gradient-to-br from-[#F5F0FF]/80 via-white to-[#FAF8F4] rounded-2xl border border-[#D0BCFC]/70 p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
-              <h2 id="home-how-it-works" className="text-base sm:text-lg font-semibold text-[#211B2B]">
-                How UsedRight Works
+              <h2 id="home-how-it-works" className="text-base sm:text-lg font-semibold text-[#24212B]">
+                How UrPlug Works
               </h2>
               <p className="text-xs sm:text-sm text-[#4A4356] mt-0.5">
                 Protected ordering from device inspection to {inspectionHours}-hour post-delivery check.
@@ -653,10 +712,10 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
             <div className="p-4 rounded-2xl bg-white border border-[#EAE6F0] space-y-2">
               <TrustTileIcon variant="lock" size="sm" />
               <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                2. Pay Into Protected Hold
+                2. Complete Order Checkout
               </h3>
               <p className="text-xs text-[#716B7B] leading-relaxed">
-                Your Naira payment is held conditionally instead of going directly to the seller.
+                Pay securely in Naira with itemized fees before your 6-digit handover PIN is issued.
               </p>
             </div>
 
@@ -680,6 +739,98 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
               </p>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* 12. Bottom Swipeable Marketplace Trust Carousel */}
+      <section
+        aria-label="Marketplace trust highlights"
+        data-section="trust-carousel"
+        className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-3 min-w-0"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm sm:text-base font-semibold text-[#24212B]">
+              UrPlug Buyer Guarantees
+            </h2>
+            <p className="text-[11px] sm:text-xs text-[#716B7B]">
+              Swipe or tap to explore our vendor &amp; inspection protections
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => scrollToTrustSlide((activeTrustSlide - 1 + trustHighlights.length) % trustHighlights.length)}
+              aria-label="Previous trust highlight"
+              className="w-8 h-8 rounded-full bg-white border border-[#EAE6F0] hover:border-[#A981FF] flex items-center justify-center text-[#24212B] transition-colors"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToTrustSlide((activeTrustSlide + 1) % trustHighlights.length)}
+              aria-label="Next trust highlight"
+              className="w-8 h-8 rounded-full bg-white border border-[#EAE6F0] hover:border-[#A981FF] flex items-center justify-center text-[#24212B] transition-colors"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div
+          ref={trustCarouselRef}
+          onScroll={(e) => {
+            const track = e.currentTarget;
+            const slideEls = Array.from(track.children) as HTMLElement[];
+            if (slideEls.length === 0) return;
+            let closestIdx = 0;
+            let bestDist = Infinity;
+            slideEls.forEach((el, idx) => {
+              const dist = Math.abs(el.offsetLeft - track.offsetLeft - track.scrollLeft);
+              if (dist < bestDist) {
+                bestDist = dist;
+                closestIdx = idx;
+              }
+            });
+            setActiveTrustSlide(closestIdx);
+          }}
+          className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-1"
+        >
+          {trustHighlights.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onClick}
+              className="w-full sm:w-[75%] md:w-[52%] shrink-0 snap-center p-4 sm:p-5 rounded-2xl bg-white border border-[#D0BCFC]/80 hover:border-[#A981FF] text-left flex items-center gap-3.5 shadow-xs transition-all"
+            >
+              {item.icon}
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-xs sm:text-sm font-semibold text-[#24212B]">
+                  {item.title}
+                </div>
+                <div className="text-xs text-[#716B7B] leading-relaxed">
+                  {item.description}
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-center gap-1.5 pt-0.5">
+          {trustHighlights.map((item, idx) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-label={`View ${item.title}`}
+              aria-current={activeTrustSlide === idx ? 'true' : undefined}
+              onClick={() => scrollToTrustSlide(idx)}
+              className={`h-2 rounded-full transition-all ${
+                activeTrustSlide === idx
+                  ? 'w-6 bg-[#A981FF]'
+                  : 'w-2 bg-[#D0BCFC] hover:bg-[#B796FE]'
+              }`}
+            />
+          ))}
         </div>
       </section>
     </div>

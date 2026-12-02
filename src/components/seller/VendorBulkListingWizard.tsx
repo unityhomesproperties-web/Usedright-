@@ -15,6 +15,8 @@ import {
   DeviceListing,
   ForeignUseEvidenceBatch,
   PlatformConfig,
+  ReplacedBodyComponent,
+  ReplacedBodyPartOrigin,
   VendorStorefront,
 } from '../../types/marketplace';
 import {
@@ -27,6 +29,7 @@ import {
   validateBulkUnitMatrix,
 } from '../../utils/vendorBulk';
 import { PLAIN_ENGLISH_ISSUE_PRESETS } from '../../utils/simpleEnglish';
+import { buildAutoPopulatedCategorySpecs } from '../../utils/deviceSpecs';
 import { SmartImage } from '../common/SmartImage';
 
 interface VendorBulkListingWizardProps {
@@ -66,7 +69,32 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
   ]);
   const [errors, setErrors] = useState<string[]>([]);
 
+  const [isCustomised, setIsCustomised] = useState(false);
+  const [origManufacturer, setOrigManufacturer] = useState('Apple');
+  const [origModel, setOrigModel] = useState('');
+  const [requestedFinish, setRequestedFinish] = useState('');
+  const [modifiedParts, setModifiedParts] = useState('Rear housing / custom outer shell');
+  const [originalPartsRetained, setOriginalPartsRetained] = useState('Logic board, Face ID, display & cameras');
+  const [warrantyImpactNotes, setWarrantyImpactNotes] = useState(
+    'Original manufacturer warranty no longer applies; vendor workmanship warranty applies.'
+  );
+  const [customDisclosureStatement, setCustomDisclosureStatement] = useState('');
+
+  const [isBodyReplaced, setIsBodyReplaced] = useState(false);
+  const [replacedComponents, setReplacedComponents] = useState<ReplacedBodyComponent[]>(['rear_housing']);
+  const [partOrigin, setPartOrigin] = useState<ReplacedBodyPartOrigin>('Aftermarket');
+  const [evidenceAvailable, setEvidenceAvailable] = useState(true);
+  const [affectsAccessoryFit, setAffectsAccessoryFit] = useState(false);
+  const [bodyDisclosureSummary, setBodyDisclosureSummary] = useState('');
+  const [bodyLimitations, setBodyLimitations] = useState('');
+
   const activeCategories = platformConfig.categories.filter((c) => c.enabled);
+
+  const toggleReplacedComponent = (comp: ReplacedBodyComponent) => {
+    setReplacedComponents((prev) =>
+      prev.includes(comp) ? (prev.length > 1 ? prev.filter((c) => c !== comp) : prev) : [...prev, comp]
+    );
+  };
 
   const handleSelectParentTemplate = (tpl: CentralModelTemplate) => {
     setSelectedTemplate(tpl);
@@ -133,21 +161,84 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const check = validateBulkUnitMatrix(parentDraft, units, platformConfig);
+  const submitWithStatus = (targetStatus: 'Active' | 'Draft') => {
+    const resolvedOrigModel = (origModel || parentDraft.model).trim();
+    const resolvedOrigMfr = (origManufacturer || parentDraft.brand).trim();
+    const enrichedDraft: GroupedParentDraft = {
+      ...parentDraft,
+      status: targetStatus,
+      isCustomised,
+      customisationSpec: isCustomised
+        ? {
+            originalManufacturer: resolvedOrigMfr,
+            originalModel: resolvedOrigModel,
+            requestedFinish: requestedFinish.trim() || 'Custom Finish',
+            modifiedParts: modifiedParts.split(',').map((s) => s.trim()).filter(Boolean),
+            originalPartsRetained: originalPartsRetained.split(',').map((s) => s.trim()).filter(Boolean),
+            warrantyImpactNotes: warrantyImpactNotes.trim(),
+            disclosureStatement:
+              customDisclosureStatement.trim() ||
+              `Customised ${resolvedOrigMfr} ${resolvedOrigModel} (${requestedFinish.trim() || 'Custom Finish'}).`,
+          }
+        : undefined,
+      isBodyReplaced,
+      replacedBodySpec: isBodyReplaced
+        ? {
+            hasReplacedBody: true,
+            replacedComponents,
+            partOrigin,
+            evidenceAvailable,
+            affectsStandardAccessoryFit: affectsAccessoryFit,
+            disclosureSummary:
+              bodyDisclosureSummary.trim() ||
+              `Body replacement disclosed (${replacedComponents.join(', ')}, ${partOrigin} parts).`,
+            limitations: bodyLimitations.trim() || undefined,
+          }
+        : undefined,
+    };
+
+    const check = validateBulkUnitMatrix(enrichedDraft, units, platformConfig);
     if (!check.valid) {
       setErrors(check.errors);
       return;
     }
     setErrors([]);
     const grouped = buildGroupedListingFromBulkUnits(
-      parentDraft,
+      enrichedDraft,
       units,
       vendor,
       useCustomModel ? undefined : selectedTemplate
     );
-    onPublishGroupedListing(grouped);
+    const autoSpecs = buildAutoPopulatedCategorySpecs({
+      category: grouped.category,
+      brand: grouped.brand,
+      model: grouped.model,
+      title: grouped.title,
+      storage: grouped.storage,
+      ram: grouped.ram,
+      color: grouped.color,
+      modelYear: grouped.modelYear,
+      yearMade: grouped.yearMade,
+      operatingSystem: grouped.operatingSystem,
+      processor: grouped.processor,
+      screenSize: grouped.screenSize,
+      simStatus: grouped.simStatus,
+      isWifiOnly: grouped.isWifiOnly,
+      categorySpecs: grouped.categorySpecs,
+    });
+    onPublishGroupedListing({
+      ...grouped,
+      categorySpecs: {
+        ...autoSpecs,
+        ...(grouped.categorySpecs || {}),
+      },
+      screenSize: grouped.screenSize || autoSpecs['Screen Size'],
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitWithStatus('Active');
   };
 
   return (
@@ -321,6 +412,168 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
             />
           </div>
         </div>
+
+        {/* Device Classification (Combinable: Standard, Customised, Replaced-Body) */}
+        <div className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-3">
+          <div className="font-semibold text-[#211B2B]">
+            Device Classification (Select any applicable disclosures)
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <label className="inline-flex items-center gap-2 font-medium text-[#211B2B] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={!isCustomised && !isBodyReplaced}
+                onChange={() => {
+                  setIsCustomised(false);
+                  setIsBodyReplaced(false);
+                }}
+                className="accent-[#A981FF]"
+              />
+              <span>Standard Pre-Owned</span>
+            </label>
+            <label className="inline-flex items-center gap-2 font-medium text-[#211B2B] cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="bulk-toggle-customised"
+                checked={isCustomised}
+                onChange={(e) => setIsCustomised(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              <span>Customised Device</span>
+            </label>
+            <label className="inline-flex items-center gap-2 font-medium text-[#211B2B] cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="bulk-toggle-body-replaced"
+                checked={isBodyReplaced}
+                onChange={(e) => setIsBodyReplaced(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              <span>Replaced-Body Device</span>
+            </label>
+          </div>
+
+          {isCustomised && (
+            <div className="p-3 rounded-xl bg-white border border-[#D0BCFC] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Original Manufacturer *</label>
+                <input
+                  type="text"
+                  value={origManufacturer}
+                  onChange={(e) => setOrigManufacturer(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Original Base Model *</label>
+                <input
+                  type="text"
+                  value={origModel}
+                  onChange={(e) => setOrigModel(e.target.value)}
+                  placeholder={parentDraft.model}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Custom Finish / Style *</label>
+                <input
+                  type="text"
+                  value={requestedFinish}
+                  onChange={(e) => setRequestedFinish(e.target.value)}
+                  placeholder="e.g. Titanium Gold Custom Shell"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0]"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Honest Customer Disclosure *</label>
+                <input
+                  type="text"
+                  value={customDisclosureStatement}
+                  onChange={(e) => setCustomDisclosureStatement(e.target.value)}
+                  placeholder="State clearly what original hardware is inside and what outer shell/finish was applied."
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0]"
+                />
+              </div>
+            </div>
+          )}
+
+          {isBodyReplaced && (
+            <div className="p-3 rounded-xl bg-white border-2 border-[#24212B]/30 space-y-2.5">
+              <div className="font-semibold text-[#211B2B]">Mandatory Body Replacement Disclosure</div>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: 'front_frame', label: 'Front Frame' },
+                    { id: 'rear_housing', label: 'Rear Housing' },
+                    { id: 'back_cover', label: 'Back Cover' },
+                    { id: 'full_body', label: 'Full Body Housing' },
+                  ] as Array<{ id: ReplacedBodyComponent; label: string }>
+                ).map((comp) => (
+                  <label
+                    key={comp.id}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={replacedComponents.includes(comp.id)}
+                      onChange={() => toggleReplacedComponent(comp.id)}
+                      className="accent-[#A981FF]"
+                    />
+                    <span>{comp.label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-[#211B2B] mb-1">Part Origin *</label>
+                  <select
+                    value={partOrigin}
+                    onChange={(e) => setPartOrigin(e.target.value as ReplacedBodyPartOrigin)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                  >
+                    <option value="Original">Original OEM Part</option>
+                    <option value="Aftermarket">Aftermarket Replacement</option>
+                    <option value="Unknown">Unknown Origin</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 pt-4 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={evidenceAvailable}
+                    onChange={(e) => setEvidenceAvailable(e.target.checked)}
+                    className="accent-[#A981FF]"
+                  />
+                  <span>Repair / conversion evidence available</span>
+                </label>
+                <label className="flex items-center gap-2 pt-4 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={affectsAccessoryFit}
+                    onChange={(e) => setAffectsAccessoryFit(e.target.checked)}
+                    className="accent-[#A981FF]"
+                  />
+                  <span>Affects standard case / accessory fit</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={bodyDisclosureSummary}
+                  onChange={(e) => setBodyDisclosureSummary(e.target.value)}
+                  placeholder="Body replacement summary (e.g. Rear housing swapped with OEM pull)"
+                  className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0]"
+                />
+                <input
+                  type="text"
+                  value={bodyLimitations}
+                  onChange={(e) => setBodyLimitations(e.target.value)}
+                  placeholder="Limitations (e.g. Water resistance reseal not factory-rated)"
+                  className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0]"
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* STEP 2: INDIVIDUAL DEVICE MATRIX */}
@@ -332,7 +585,7 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
               {units.length === 1 ? '' : 's'} under {parentDraft.brand} {parentDraft.model})
             </div>
             <p className="text-[#716B7B]">
-              Cosmetic grade describes body wear only. Disclose component status, faults, and photos separately per unit.
+              Grade A (Excellent: minimal/no marks) · Grade B (Very Good: light micro-wear) · Grade C (Good: visible signs of use). Disclose component status &amp; faults separately per unit.
             </p>
           </div>
           <button
@@ -664,13 +917,21 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
           Add Physical Unit
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={onCancel}
             className="px-4 py-2.5 rounded-xl border border-[#EAE6F0] text-[#211B2B] font-medium"
           >
             Cancel
+          </button>
+          <button
+            type="button"
+            data-testid="bulk-save-draft-btn"
+            onClick={() => submitWithStatus('Draft')}
+            className="px-4 py-2.5 rounded-xl border border-[#D0BCFC] bg-[#F5F0FF] hover:bg-[#EAE1FF] text-[#24212B] font-semibold"
+          >
+            Save as Draft
           </button>
           <button
             type="submit"

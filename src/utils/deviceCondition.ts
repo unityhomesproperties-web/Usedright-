@@ -54,9 +54,9 @@ export interface VerificationLayersResult {
     label: 'Origin Verified' | 'Origin Not Verified';
     detail: string;
   };
-  physicalInspection: {
-    inspected: boolean;
-    label: 'UsedRight Inspected' | 'Not Physically Inspected by UsedRight';
+  conditionDisclosure: {
+    vendorDeclared: boolean;
+    label: 'Vendor-Declared Condition · 24h Assessment Window';
     detail: string;
   };
 }
@@ -117,6 +117,31 @@ function isLaptopReport(
   return Boolean(report && 'trackpad' in report);
 }
 
+export function isPositiveSpecNote(text: string): boolean {
+  const lower = (text || '').toLowerCase().trim();
+  if (!lower) return false;
+
+  const cleaned = lower
+    .replace(/\bzero\s+[a-z0-9,\s/-]{1,45}/g, '')
+    .replace(/\bno\s+(mdm|icloud|locks?|passwords?|carrier restrictions?|image retention|dead pixels?|screen burn)\b/g, '')
+    .replace(/\bwithout\s+(passwords?|locks?)\b/g, '');
+
+  const issuePattern =
+    /(below 80|service|replace soon|replaced|disabled|not working|fault|failure|dead pixel|delamination|sticky|scuff|scratch(?!-free|-resistant)|abrasion|dent|\bwear\b|hairline|crack|broken|not tested|partial check|wi-fi only|wifi only|\bno sim\b|sim locked|carrier locked|rsim|esim only|dual esim|without physical sim|consumes higher|4-5 hours|holds approx|degrad|mdm enrolled|cannot make|decommissioned|detached|missing|issue|limit|untested|locked to|blocked|\b7[0-9]%\b|\b[1-6][0-9]%\b)/;
+  if (issuePattern.test(cleaned)) return false;
+
+  const positivePattern =
+    /(battery cycle count|battery:\s*[89]\d%|battery health:\s*[89]\d%|battery health at [89]\d%|battery health\s*[89]\d%|factory battery|earbud batteries hold|wireless charging case holds|mAh battery delivers|original|true tone|clean icloud|clean esn|clean bios|clean enterprise bios|clean apple id|unlocked|functional|working|verified|tested|processor|graphics|ram|display|amoled|retina|sound|anc|solar|gnss|thunderbolt|webcam|gyroscopic|touch bar|numberpad|shutter|sapphire crystal|rotating bezel|unpaired|zero locks|zero icloud|zero mdm|100%|9\d%|8[0-9]%)/i;
+  return positivePattern.test(lower);
+}
+
+export function filterActualDisclosedIssues(items?: string[]): string[] {
+  if (!items || items.length === 0) return [];
+  return items
+    .map((x) => (x || '').trim())
+    .filter((x) => Boolean(x) && !isPositiveSpecNote(x));
+}
+
 function collectDisclosedStrings(
   listing: DeviceListing,
   variation?: ProductVariation | null,
@@ -124,19 +149,24 @@ function collectDisclosedStrings(
 ): string[] {
   const items: string[] = [];
   if (disclosedLabelsOverride) {
-    items.push(...disclosedLabelsOverride);
+    items.push(...filterActualDisclosedIssues(disclosedLabelsOverride));
   } else if (variation?.disclosedFaults?.length) {
-    items.push(...variation.disclosedFaults);
+    items.push(...filterActualDisclosedIssues(variation.disclosedFaults));
   } else {
-    if (listing.disclosedFaults?.length) items.push(...listing.disclosedFaults);
+    if (listing.disclosedFaults?.length) {
+      items.push(...filterActualDisclosedIssues(listing.disclosedFaults));
+    }
     if (listing.disclosedFaultsList?.length) {
-      items.push(...listing.disclosedFaultsList.map((f) => `${f.label} ${f.description}`));
+      const listLabels = listing.disclosedFaultsList
+        .filter((f) => !isPositiveSpecNote(f.label))
+        .map((f) => `${f.label} ${f.description}`);
+      items.push(...listLabels);
     }
   }
   return items.filter(Boolean);
 }
 
-function isPurelyCosmeticFaultText(text: string): boolean {
+export function isPurelyCosmeticFaultText(text: string): boolean {
   const lower = text.toLowerCase();
   const cosmeticKeywords = [
     'cosmetic',
@@ -152,7 +182,10 @@ function isPurelyCosmeticFaultText(text: string): boolean {
     'surface wear',
     'titanium rail',
     'micro-mark',
+    'micro-abrasion',
     'aluminum frame',
+    'signs of use',
+    'light wear',
   ];
   const explicitFaultKeywords = [
     'wi-fi only',
@@ -162,6 +195,8 @@ function isPurelyCosmeticFaultText(text: string): boolean {
     'network lock',
     'carrier lock',
     'sim locked',
+    'esim only',
+    'dual esim',
     'screen replaced',
     'replaced screen',
     'aftermarket',
@@ -169,6 +204,7 @@ function isPurelyCosmeticFaultText(text: string): boolean {
     'replaced battery',
     'service recommended',
     'replace soon',
+    'below 80',
     'degrad',
     'not working',
     'faulty',
@@ -181,6 +217,7 @@ function isPurelyCosmeticFaultText(text: string): boolean {
     'icloud',
     'activation lock',
     'not tested',
+    'partial check',
     'disabled',
     'broken',
     'cracked',
@@ -188,6 +225,10 @@ function isPurelyCosmeticFaultText(text: string): boolean {
   const hasCosmetic = cosmeticKeywords.some((k) => lower.includes(k));
   const hasExplicitFault = explicitFaultKeywords.some((k) => lower.includes(k));
   return hasCosmetic && !hasExplicitFault;
+}
+
+export function isNonCosmeticDisclosedIssue(text: string): boolean {
+  return Boolean(text.trim()) && !isPositiveSpecNote(text) && !isPurelyCosmeticFaultText(text);
 }
 
 export function hasReplacedBattery(
@@ -620,6 +661,61 @@ export function getPrimaryCardWarning(
   return null;
 }
 
+export function getCardMaterialDisclosures(
+  listing: DeviceListing,
+  variation?: ProductVariation | null
+): {
+  primary: { label: string; tone: 'danger' | 'warning' } | null;
+  extraCount: number;
+  allLabels: string[];
+} {
+  const labels: string[] = [];
+  const pushUnique = (txt: string) => {
+    const clean = txt.trim();
+    if (!clean) return;
+    if (!labels.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+      labels.push(clean);
+    }
+  };
+
+  const status = getEffectiveFunctionalStatus({ listing, variation });
+  if (status === 'Not Working') {
+    pushUnique('Hardware fault disclosed');
+  } else if (status === 'Not Tested') {
+    pushUnique('Not tested · Partial check');
+  }
+
+  const sim = getSimRestrictionDetails(listing, variation);
+  if (sim.type === 'carrier_locked') {
+    pushUnique(sim.carrier ? `SIM Locked (${sim.carrier})` : 'SIM Locked');
+  } else if (sim.type === 'wifi_only') {
+    pushUnique('Wi-Fi Only · No SIM');
+  }
+
+  if (hasFaceIdOrBiometricFault(listing, variation)) {
+    pushUnique('Face ID not working');
+  }
+  if (hasReplacedScreen(listing, variation)) {
+    pushUnique('Screen replaced');
+  }
+  if (hasReplacedBattery(listing, variation)) {
+    pushUnique('Battery replaced');
+  }
+
+  for (const f of collectDisclosedStrings(listing, variation)) {
+    if (!isPurelyCosmeticFaultText(f)) {
+      pushUnique(f);
+    }
+  }
+
+  const primary = getPrimaryCardWarning(listing, variation);
+  return {
+    primary,
+    extraCount: primary ? Math.max(0, labels.length - 1) : 0,
+    allLabels: labels,
+  };
+}
+
 function mapRawComponentStatus(
   raw: string | undefined,
   workingText: string = 'Working'
@@ -634,14 +730,14 @@ function mapRawComponentStatus(
   if (lower.includes('not applicable')) {
     return { value: 'Not applicable', state: 'info' };
   }
-  if (lower.includes('working') || lower.includes('clean') || lower.includes('unlocked') || lower.includes('healthy')) {
-    return { value: workingText === 'Working' ? raw : workingText, state: 'working' };
-  }
   if (lower.includes('not working') || lower.includes('faulty') || /\blocked\b/.test(lower) || lower.includes('enrolled')) {
     return { value: raw === 'Faulty' ? 'Not working' : raw, state: 'issue' };
   }
   if (lower.includes('replac')) {
     return { value: raw, state: 'issue' };
+  }
+  if (lower.includes('working') || lower.includes('clean') || lower.includes('unlocked') || lower.includes('healthy')) {
+    return { value: workingText === 'Working' ? raw : workingText, state: 'working' };
   }
   return { value: raw, state: 'info' };
 }
@@ -935,29 +1031,27 @@ export function buildVerificationLayers(
     listing.originEvidenceReviewed !== undefined
       ? listing.originEvidenceReviewed
       : listing.foreignUsedStatus === 'Verified Foreign-Used';
-  const usedRightInspected = Boolean(listing.usedRightInspected);
 
   return {
     vendorVerification: {
       verified: vendorVerified,
       label: vendorVerified ? 'Verified Vendor' : 'Unverified Vendor',
       detail: vendorVerified
-        ? 'Vendor identity and business registration documents are approved on UsedRight.'
+        ? 'Vendor identity and business registration documents are approved on UrPlug.'
         : 'Vendor identity verification is still pending or unverified.',
     },
     originEvidence: {
       reviewed: originReviewed,
       label: originReviewed ? 'Origin Verified' : 'Origin Not Verified',
       detail: originReviewed
-        ? `Origin and batch records (${listing.batchReference || 'Import batch'}) were checked.`
-        : 'Origin or import batch records have not been verified for this listing.',
+        ? 'Supporting documentation was reviewed for this listing.'
+        : 'Supporting documentation has not been reviewed for this listing.',
     },
-    physicalInspection: {
-      inspected: usedRightInspected,
-      label: usedRightInspected ? 'UsedRight Inspected' : 'Not Physically Inspected by UsedRight',
-      detail: usedRightInspected
-        ? 'Physically inspected on a UsedRight diagnostic bench prior to listing.'
-        : 'Condition details are vendor-declared and covered by your 24-hour post-delivery inspection window.',
+    conditionDisclosure: {
+      vendorDeclared: true,
+      label: 'Vendor-Declared Condition · 24h Assessment Window',
+      detail:
+        'Condition grades and hardware checks are reported by the vendor. UrPlug does not physically inspect devices; you have a 24-hour post-delivery window to inspect your device.',
     },
   };
 }
@@ -970,9 +1064,9 @@ export function sanitizeVendorFreeText(
   let cleaned = (text || '').trim();
   if (!cleaned) return { cleaned: '', blockedPhrases };
 
-  if (/\bcertified(\s+by\s+usedright)?\b/i.test(cleaned)) {
+  if (/\bcertified(\s+by\s+(?:usedright|urplug))?\b/i.test(cleaned)) {
     blockedPhrases.push('Certified');
-    cleaned = cleaned.replace(/\bcertified(\s+by\s+usedright)?\b/gi, 'checked');
+    cleaned = cleaned.replace(/\bcertified(\s+by\s+(?:usedright|urplug))?\b/gi, 'checked');
   }
   if (/\brefurbished\b/i.test(cleaned)) {
     blockedPhrases.push('Refurbished');
@@ -1001,8 +1095,8 @@ export function validateVendorConditionClaims(
   const text = (input.descriptionText || '').trim();
   if (!text) return { valid: true, errors };
 
-  if (/\bcertified(\s+by\s+usedright)?\b/i.test(text)) {
-    errors.push('Do not use "Certified" or "Certified by UsedRight" unless officially inspected.');
+  if (/\bcertified(\s+by\s+(?:usedright|urplug))?\b/i.test(text)) {
+    errors.push('Do not use "Certified" or "Certified by UrPlug" unless officially inspected.');
   }
   if (/\b(refurbished|renewed)\b/i.test(text)) {
     errors.push('Do not classify listings as "Refurbished" or "Renewed". Use Pre-Owned and disclose any replaced parts.');
@@ -1015,3 +1109,96 @@ export function validateVendorConditionClaims(
 
   return { valid: errors.length === 0, errors };
 }
+
+/**
+ * Returns true ONLY when the listing explicitly represents a unique single-unit
+ * item (`quantity === 1` without multi-unit stock or multi-grade/multi-variation rows).
+ */
+export function isSingleUnitListing(listing: DeviceListing): boolean {
+  if (listing.variations && listing.variations.length > 1) {
+    return false;
+  }
+
+  if (listing.variations && listing.variations.length === 1) {
+    const onlyVar = listing.variations[0];
+    const varQty = onlyVar.isAvailable ? onlyVar.stockQuantity : 0;
+    const totalStock =
+      typeof listing.totalStock === 'number' ? listing.totalStock : varQty;
+    const stockQty =
+      typeof listing.stockQuantity === 'number' ? listing.stockQuantity : varQty;
+    return varQty === 1 && totalStock === 1 && stockQty === 1;
+  }
+
+  const hasTotal = typeof listing.totalStock === 'number';
+  const hasStock = typeof listing.stockQuantity === 'number';
+
+  if (hasTotal && hasStock) {
+    return listing.totalStock === 1 && listing.stockQuantity === 1;
+  }
+  if (hasTotal) {
+    return listing.totalStock === 1;
+  }
+  if (hasStock) {
+    return listing.stockQuantity === 1;
+  }
+
+  return false;
+}
+
+/**
+ * Returns a storage label ONLY when it is not already present in the product title
+ * or description text, preventing duplicate metadata pills/lines on listing cards.
+ */
+export function getNonDuplicatedCardStorage(
+  listing: DeviceListing,
+  displayTitle?: string
+): string | null {
+  const storage = (listing.storage || listing.storageCapacity || '').trim();
+  if (!storage || storage.toLowerCase() === 'standard' || storage.toLowerCase() === 'n/a') {
+    return null;
+  }
+
+  const normalizeText = (text: string) =>
+    text.toLowerCase().replace(/\s+/g, '');
+
+  const normalizedStorage = normalizeText(storage);
+  if (!normalizedStorage) return null;
+
+  const searchableSources = [
+    displayTitle ?? listing.title ?? '',
+    listing.structuredDescription?.overview ?? '',
+    listing.structuredDescription?.specsSummary ?? '',
+    listing.cosmeticDescription ?? '',
+  ]
+    .map(normalizeText)
+    .join(' ');
+
+  if (searchableSources.includes(normalizedStorage)) {
+    return null;
+  }
+
+  // Also prevent duplicating capacity tokens (e.g., storage="512GB NVMe SSD" when title already says "512GB SSD")
+  const capacityMatch = normalizedStorage.match(/\d+(?:gb|tb)/i);
+  if (capacityMatch && searchableSources.includes(capacityMatch[0])) {
+    return null;
+  }
+
+  return storage;
+}
+
+/**
+ * Front listing cards only display a concise fault note when the listing is
+ * explicitly a single-unit (`quantity === 1`) item with a disclosed fault.
+ * Multi-unit and multi-grade listings keep fault disclosures inside Product Detail.
+ */
+export function getFrontCardFaultDisclosure(listing: DeviceListing): {
+  primary: { label: string; tone: 'danger' | 'warning' } | null;
+  extraCount: number;
+  allLabels: string[];
+} {
+  if (!isSingleUnitListing(listing)) {
+    return { primary: null, extraCount: 0, allLabels: [] };
+  }
+  return getCardMaterialDisclosures(listing);
+}
+

@@ -1,7 +1,7 @@
 import { YearMadePrecision } from '../types/marketplace';
 
 /**
- * UsedRight Simple English Utility
+ * UrPlug Simple English Utility
  * Translates technical jargon into plain, neutral, customer-friendly explanations
  * without concealing actual hardware conditions or limitations.
  */
@@ -134,7 +134,20 @@ export function toSimpleEnglish(term: string): { label: string; explanation: str
       explanation: 'Locked to a specific foreign network. Wi-Fi works normally.',
     };
   }
-  if (normalized.includes('face id') && (normalized.includes('not working') || normalized.includes('faulty') || normalized.includes('fail'))) {
+  if (
+    (normalized.includes('face id') || normalized.includes('face unlock')) &&
+    (normalized.includes('not working') ||
+      normalized.includes('faulty') ||
+      normalized.includes('fail') ||
+      normalized.includes('disabled'))
+  ) {
+    if (normalized.includes('face unlock')) {
+      return {
+        label: 'Face Unlock not working',
+        explanation:
+          'You can still unlock and use the phone with its passcode or fingerprint. Face Unlock is not available.',
+      };
+    }
     return TECHNICAL_TERM_MAP['Face ID Failure'];
   }
   if (normalized.includes('screen replaced') || normalized.includes('replaced screen') || normalized.includes('aftermarket')) {
@@ -158,16 +171,24 @@ export function toSimpleEnglish(term: string): { label: string; explanation: str
   if (normalized.includes('not tested')) {
     return TECHNICAL_TERM_MAP['Not Tested'];
   }
+  if (
+    normalized.includes('faulty') ||
+    normalized.includes('not working') ||
+    normalized.includes('disabled')
+  ) {
+    const cleanedTerm = sanitizeConditionText(term).trim();
+    return {
+      label:
+        cleanedTerm.toLowerCase() === 'faulty' || cleanedTerm.toLowerCase() === 'not working'
+          ? 'Not working'
+          : cleanedTerm,
+      explanation: 'This specific feature is not working.',
+    };
+  }
   if (normalized.includes('working')) {
     return {
       label: 'Working properly',
       explanation: 'Tested and working normally.',
-    };
-  }
-  if (normalized.includes('faulty') || normalized.includes('not working')) {
-    return {
-      label: 'Not working',
-      explanation: 'This specific feature is not working.',
     };
   }
 

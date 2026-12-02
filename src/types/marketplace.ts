@@ -215,6 +215,7 @@ export interface ProductColorSwatch {
 
 export type PromoBadgeType =
   | 'DEAL OF THE WEEK'
+  | 'BLACK FRIDAY'
   | 'BUNDLE DEAL'
   | 'COMBO DEAL'
   | 'GIFT PACK'
@@ -229,9 +230,61 @@ export interface BundleItemSummary {
 }
 
 
+export interface CompatibilityProfile {
+  brand?: string;
+  modelSeries?: string;
+  deviceModels?: string[];
+  formFactor?: string;
+  connectorType?: 'USB-C' | 'Lightning' | 'MagSafe' | '3.5mm' | 'Bluetooth' | 'Universal' | string;
+  wattageRating?: number;
+  screenSizeInches?: number;
+  supportedBrands?: string[];
+  accessoryType?: string;
+}
+
+export interface CustomisationSpec {
+  originalManufacturer: string;
+  originalModel: string;
+  originalModelYear?: number;
+  conversionStyle?: string;
+  requestedFinish?: string;
+  modifiedParts: string[];
+  originalPartsRetained: string[];
+  warrantyImpactNotes?: string;
+  disclosureStatement: string;
+}
+
+export type ReplacedBodyComponent =
+  | 'front_frame'
+  | 'rear_housing'
+  | 'back_cover'
+  | 'full_body';
+
+export type ReplacedBodyPartOrigin = 'Original' | 'Aftermarket' | 'Unknown';
+
+export interface ReplacedBodySpec {
+  hasReplacedBody: boolean;
+  replacedComponents: ReplacedBodyComponent[];
+  partOrigin: ReplacedBodyPartOrigin;
+  evidenceAvailable?: boolean;
+  affectsStandardAccessoryFit?: boolean;
+  disclosureSummary?: string;
+  limitations?: string;
+}
+
 export interface DeviceListing {
   id: string;
   category: Category;
+  subcategory?: string;
+  isCustomised?: boolean;
+  isBodyReplaced?: boolean;
+  compatibilityProfile?: CompatibilityProfile;
+  customisationSpec?: CustomisationSpec;
+  replacedBodySpec?: ReplacedBodySpec;
+  description?: string;
+  compareAtPrice?: number;
+  isComboBundle?: boolean;
+  bundleSavingsNaira?: number;
   condition: DeviceCondition;
   title: string;
   brand: string;
@@ -261,7 +314,6 @@ export interface DeviceListing {
   sellerSalesCount: number;
   foreignUsedStatus: 'Verified Foreign-Used' | 'Under Review' | 'Evidence Required';
   originEvidenceReviewed?: boolean;
-  usedRightInspected?: boolean;
   functionalTestStatus?: FunctionalTestStatus;
   sourceCountry: string;
   batchReference: string;
@@ -365,6 +417,7 @@ export interface CustomerReview {
 
 export interface PayoutBankAccount {
   bankName: string;
+  bankCode?: string;
   accountNumber: string;
   accountName: string;
   verified?: boolean;
@@ -427,6 +480,16 @@ export interface OrderWarrantyRecord {
   disclosedFaultsExcluded: string[];
   policyVersion: string;
   isImmutableSnapshot: true;
+  returnWindowDays?: number;
+  returnPolicy30DaySnapshot?: {
+    mandatory30DayReturn: boolean;
+    returnWindowDays: number;
+    vendorFaultDeliveryRule: string;
+    voluntaryGoodwillVendorSharePercent: number;
+    confirmedAt?: string | null;
+  };
+  additionalWarrantyMonths?: number;
+  warrantyClaimProcessSnapshot?: string;
 }
 
 export type WarrantyClaimCategory =
@@ -548,6 +611,15 @@ export interface VendorStorefront {
   legalName: string;
   businessType: 'individual' | 'registered_business';
   cacNumber?: string;
+  cacStatus?: 'not_submitted' | 'under_review' | 'approved' | 'rejected' | 'needs_info';
+  cacVerifiedAt?: string | null;
+  cacDocumentFileId?: string | null;
+  repNinStatus?: 'not_started' | 'unverified' | 'pending' | 'verified' | 'failed' | 'manual_review';
+  repLivenessStatus?: 'not_started' | 'pending' | 'passed' | 'failed' | 'manual_review';
+  repFaceMatchStatus?: 'not_performed' | 'pending' | 'matched' | 'not_matched' | 'mismatch' | 'unavailable';
+  bankVerificationStatus?: 'unverified' | 'verified' | 'failed';
+  resubmissionCount?: number;
+  lastVerificationNotes?: string | null;
   logo: string;
   banner: string;
   description: string;
@@ -585,6 +657,14 @@ export interface VendorStorefront {
   negotiatedVendorFeeRate?: number;
   agreementAcceptedVersion?: string;
   agreementAcceptedAt?: string;
+  returnPolicy30DayAccepted?: boolean;
+  returnPolicyConfirmedAt?: string | null;
+  returnPolicyAcceptedAt?: string | null;
+  additionalWarrantyMonths?: number | null;
+  warrantyCoverage?: string | null;
+  warrantyExclusions?: string | null;
+  warrantyClaimProcess?: string | null;
+  warrantyCommitmentConfirmed?: boolean;
 }
 
 export interface CustomerAddress {
@@ -606,6 +686,16 @@ export interface CartItem {
   quantity: number;
   selectedAccessories?: AccessoryItem[];
   includedFreeGift?: FreeGiftPromotion;
+  starterPackId?: string;
+  starterPackTitle?: string;
+  starterPackItems?: Array<{
+    listingId: string;
+    title: string;
+    quantity: number;
+    quantityRequired: number;
+    unitPrice: number;
+    role: 'main_device' | 'accessory';
+  }>;
 }
 
 export type DeliveryMethod = 'usedright_delivery' | 'physical_pickup';
@@ -709,106 +799,6 @@ export interface PayerInfoRecord {
   paymentProviderRef?: string;
 }
 
-export type PaymentRequestStatus =
-  | 'Draft'
-  | 'Pending payment'
-  | 'Payment processing'
-  | 'Paid'
-  | 'Expired'
-  | 'Cancelled'
-  | 'Failed'
-  | 'Invalidated';
-
-export interface PaymentRequestItemSnapshot {
-  cartItemId: string;
-  listingId: string;
-  variationId?: string;
-  title: string;
-  brand: string;
-  model: string;
-  category: Category;
-  condition: DeviceCondition;
-  cosmeticGrade: CosmeticGrade;
-  color: string;
-  storage?: string;
-  ram?: string;
-  image: string;
-  vendorId: string;
-  vendorName: string;
-  vendorState: string;
-  vendorNumber: string;
-  quantity: number;
-  unitPrice: number;
-  accessoriesTotal: number;
-  lineSubtotal: number;
-  disclosedFaults: string[];
-  selectedAccessories: AccessoryItem[];
-  includedFreeGift?: FreeGiftPromotion;
-}
-
-export interface PaymentRequestAuditEvent {
-  id: string;
-  timestamp: string;
-  actorRole: 'buyer' | 'payer' | 'admin' | 'system';
-  actorName: string;
-  action: string;
-  note?: string;
-}
-
-export interface PaymentRequestRecord {
-  id: string;
-  requestReference: string;
-  tokenHash: string;
-  shareTokenDemo?: string;
-  orderOwnerId: string;
-  orderOwnerName: string;
-  orderOwnerEmail: string;
-  orderOwnerPhone: string;
-  status: PaymentRequestStatus;
-  createdAt: string;
-  expiresAt: string;
-  validityHours: number;
-  paidAt?: string;
-  cancelledAt?: string;
-  invalidatedReason?: string;
-  lastFailureReason?: string;
-  deliveryMethod: DeliveryMethod;
-  deliveryAddress: {
-    fullName: string;
-    phone: string;
-    street: string;
-    city: string;
-    state: string;
-    landmark?: string;
-  };
-  isGift: boolean;
-  giftDetails?: GiftOrderDetails;
-  cartItemsSnapshot: CartItem[];
-  itemsSnapshot: PaymentRequestItemSnapshot[];
-  vendorGroupsSummary: {
-    vendorId: string;
-    vendorName: string;
-    vendorState: string;
-    subtotal: number;
-    deliveryFee: number;
-    vendorFee: number;
-    customerFeeShare: number;
-  }[];
-  subtotalAmount: number;
-  customerFeeRate: number;
-  customer_platform_service_fee: number;
-  deliveryFeeTotal: number;
-  totalPayableAmount: number;
-  currency: 'NGN';
-  payerInfo?: PayerInfoRecord;
-  paymentProviderRef?: string;
-  parentOrderId?: string;
-  parentOrderNumber?: string;
-  childOrderIds?: string[];
-  suspiciousAttemptsCount?: number;
-  auditEvents: PaymentRequestAuditEvent[];
-}
-
 export type RecipientComplaintCategory =
   | 'Wrong product'
   | 'Undisclosed defect'
@@ -847,8 +837,6 @@ export interface ParentOrderRecord {
   buyerPhone: string;
   payerInfo?: PayerInfoRecord;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
-  paymentRequestId?: string;
-  paymentRequestReference?: string;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
   deliveryMethod: DeliveryMethod;
@@ -867,6 +855,12 @@ export interface ParentOrderRecord {
   customerFeeRate: number;
   customer_platform_service_fee: number;
   deliveryFeeTotal: number;
+  actualDeliveryCostTotal?: number;
+  deliverySubsidyTotal?: number;
+  subsidyPayer?: 'platform' | 'vendor' | 'none';
+  deliveryProvider?: string;
+  deliveryQuote?: number;
+  deliveryPaymentStatus?: string;
   referralDiscountApplied: number;
   totalPaid: number;
   createdAt: string;
@@ -895,6 +889,9 @@ export interface Order {
     includedFreeGift?: FreeGiftPromotion;
     unitPriceSnapshot?: number;
     conditionSummarySnapshot?: string;
+    starterPackId?: string;
+    starterPackTitle?: string;
+    starterPackItems?: { listingId: string; title: string; quantity: number; role: string }[];
   }[];
   buyerId: string;
   orderOwnerId?: string;
@@ -903,8 +900,6 @@ export interface Order {
   buyerPhone: string;
   payerInfo?: PayerInfoRecord;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
-  paymentRequestId?: string;
-  paymentRequestReference?: string;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
   deliveryMethod?: DeliveryMethod;
@@ -948,6 +943,13 @@ export interface Order {
   buyerServiceCharge: number;
   deliveryFee: number;
   fixedDeliveryFeeApplied?: number;
+  actualDeliveryCost?: number;
+  customerDeliveryCharge?: number;
+  deliverySubsidy?: number;
+  subsidyPayer?: 'platform' | 'vendor' | 'none';
+  deliveryProvider?: string;
+  deliveryQuote?: number;
+  deliveryPaymentStatus?: string;
   totalAmount: number;
   paymentStatus: 'Paid (Escrow Secured)' | 'Paid (Demo Verified)' | 'Pending' | 'Failed' | 'Refunded';
   fulfillmentStatus: OrderStatus;
@@ -1048,11 +1050,17 @@ export interface ForeignUseEvidenceBatch {
 
 export interface SellerVerificationState {
   status: 'Approved' | 'Under Review' | 'Not Started' | 'Additional Information Required' | 'Rejected';
+  applicationStatus?: 'submitted' | 'under_review' | 'more_info_required' | 'approved' | 'not_approved' | 'suspended';
   vendorNumber?: string;
   businessType?: 'individual' | 'registered_business';
   businessName?: string;
+  storeName?: string;
+  cacType?: string;
   cacNumber?: string;
+  city?: string;
   state?: string;
+  websiteUrl?: string;
+  adminMoreInfoPrompt?: string;
   submittedAt?: string;
   socialLinks?: VendorSocialLink[];
   alternativeManualVerification?: boolean;
@@ -1104,24 +1112,85 @@ export interface ReferralState {
   walletBalance: number;
 }
 
+export type NotificationCategory =
+  | 'wishlist_deal'
+  | 'wishlist_restock'
+  | 'store_update'
+  | 'order'
+  | 'inspection'
+  | 'message'
+  | 'dispute'
+  | 'warranty'
+  | 'verification'
+  | 'reward'
+  | 'admin'
+  | 'safety'
+  | 'vendor_demand'
+  | 'birthday'
+  | 'investigation'
+  | 'system';
+
+export interface WishlistItemRecord {
+  id: string;
+  userUid: string;
+  listingId: string;
+  savedPriceNaira: number;
+  savedStockQuantity: number;
+  targetPriceNaira?: number | null;
+  priceDropAlertEnabled: boolean;
+  restockAlertEnabled: boolean;
+  lastNotifiedPriceNaira?: number | null;
+  lastNotifiedStockState: 'in_stock' | 'low_stock' | 'out_of_stock';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppNotification {
   id: string;
   title: string;
   message: string;
   time: string;
   read: boolean;
-  type: 'order' | 'inspection' | 'reward' | 'message' | 'dispute' | 'admin' | 'warranty' | 'safety';
+  type:
+    | 'wishlist'
+    | 'promotion'
+    | 'store'
+    | 'order'
+    | 'inspection'
+    | 'reward'
+    | 'message'
+    | 'dispute'
+    | 'verification'
+    | 'admin'
+    | 'warranty'
+    | 'safety';
+  category?: NotificationCategory;
+  recipientUid?: string;
   recipientRole?: 'buyer' | 'vendor' | 'admin' | 'recipient' | 'payer';
   orderId?: string;
   conversationId?: string;
-  paymentRequestId?: string;
+  listingId?: string;
+  vendorId?: string;
+  actionLabel?: string;
+  metadata?: Record<string, unknown>;
+  createdAt?: string;
   isRecipientSafe?: boolean;
 }
 
 export type DemoRole = 'visitor' | 'buyer' | 'seller_approved' | 'seller_pending' | 'admin';
 
+export type SpecialDiscoveryFilter =
+  | 'customised_phones'
+  | 'replaced_body_phones';
+
 export interface ListingFilters {
   category?: Category | 'all';
+  subcategory?: string | 'all';
+  customisedOnly?: boolean;
+  bodyReplacedOnly?: boolean;
+  deviceGroup?: 'all' | 'phones' | 'gadgets';
+  customisationStyle?: string;
+  specialDiscovery?: SpecialDiscoveryFilter;
   condition?: 'all' | 'Foreign-Used' | 'Brand-New';
   searchQuery?: string;
   brands?: string[];
@@ -1138,6 +1207,7 @@ export interface ListingFilters {
   hasFreeGiftOnly?: boolean;
   colors?: string[];
   dealsOnly?: boolean;
+  starterPacksOnly?: boolean;
   locationState?: string;
   functionalStatus?: FunctionalTestStatus | 'all';
   simFilter?: 'all' | 'unlocked' | 'locked' | 'wifi_only';
@@ -1321,22 +1391,15 @@ export interface AuditLogEntry {
     | 'policy_published'
     | 'vendor_agreement_accepted'
     | 'report_submitted'
-    | 'payment_request_created'
-    | 'payment_request_paid'
-    | 'payment_request_cancelled'
-    | 'payment_request_expired'
-    | 'payment_request_invalidated'
-    | 'payment_request_failed'
-    | 'payment_request_suspicious'
     | 'gift_recipient_complaint';
   entityRef: string;
   details: string;
 }
 
 export interface PlatformFeeConfig {
-  customerFeeRate: number; // Max 0.007 (0.7%)
+  customerFeeRate: number; // Max 0.005 (0.5%)
   vendorFeeRate: number; // Max 0.01 (1.0%)
-  maxCustomerFeeRate: number; // Hard ceiling 0.007
+  maxCustomerFeeRate: number; // Hard ceiling 0.005
   maxVendorFeeRate: number; // Hard ceiling 0.01
   promotionalLabel?: string;
   effectiveDate: string;
@@ -1421,7 +1484,6 @@ export interface VendorAgreementAcceptance {
 export interface PlatformConfig {
   brandNewEnabled: boolean;
   inspectionHours: number;
-  paymentRequestValidityHours?: number;
   categories: CategoryConfig[];
 }
 
@@ -1496,7 +1558,6 @@ export interface MarketplaceState {
   policies?: PolicyDocument[];
   vendorAcceptances?: VendorAgreementAcceptance[];
   parentOrders?: ParentOrderRecord[];
-  paymentRequests?: PaymentRequestRecord[];
   recipientComplaints?: RecipientComplaintRecord[];
   listings: DeviceListing[];
   vendors: VendorStorefront[];
@@ -1508,6 +1569,8 @@ export interface MarketplaceState {
   warrantyClaims?: WarrantyClaim[];
   moderationFlags?: ModerationFlag[];
   followedVendorIds?: string[];
+  wishlistItems?: WishlistItemRecord[];
+  listingWishlistCounts?: Record<string, number>;
   restrictedMessagingUserIds?: string[];
   evidenceBatches: ForeignUseEvidenceBatch[];
   pendingSellerState: SellerVerificationState;
@@ -1515,4 +1578,235 @@ export interface MarketplaceState {
   reports: UserReport[];
   blocks: BlockRecord[];
   auditLog: AuditLogEntry[];
+  reviews?: CustomerReview[];
 }
+
+export interface StarterPackItemDto {
+  id?: string;
+  starterPackId?: string;
+  listingId: string;
+  title?: string;
+  titleSnapshot?: string;
+  category?: string;
+  subcategory?: string;
+  brand?: string;
+  model?: string;
+  price?: number;
+  unitPrice?: number;
+  unitPriceSnapshot?: number;
+  stockQuantity?: number;
+  image?: string;
+  quantity?: number;
+  quantityRequired?: number;
+  isRequired?: boolean;
+  itemRole?: 'main_device' | 'accessory';
+  componentRole?: 'main_device' | 'accessory';
+  listing?: DeviceListing;
+}
+
+export interface StarterPackDto {
+  id: string;
+  vendorId: string;
+  vendorName?: string;
+  vendorNumber?: string;
+  vendorState?: string;
+  vendorRating?: number;
+  vendorVerified?: boolean;
+  vendorReturnPolicy30Day?: boolean;
+  vendorAdditionalWarrantyMonths?: number;
+  title: string;
+  slug: string;
+  description: string;
+  mainListingId: string;
+  mainListingTitle?: string;
+  mainListing?: DeviceListing;
+  category?: string;
+  subcategory?: string;
+  bundlePrice?: number;
+  packagePriceNaira?: number;
+  combinedIndividualPrice?: number;
+  combinedIndividualPriceNaira?: number;
+  savingsAmount?: number;
+  savingsNaira?: number;
+  savingsPercent?: number;
+  availableStock: number;
+  stockQuantity?: number;
+  promoLabel?: string;
+  campaignId?: string | null;
+  status: 'Active' | 'Paused' | 'Archived' | 'active' | 'paused' | 'ended' | 'flagged';
+  flagReason?: string | null;
+  images?: string[];
+  adminFeatured?: boolean;
+  moderationNote?: string | null;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  metadata?: Record<string, any>;
+  items: StarterPackItemDto[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CompatibleAccessoryCandidateDto {
+  linkId?: string;
+  source: 'explicit_link' | 'compatibility_engine';
+  sameVendor: boolean;
+  matchScore: number;
+  matchReason: string;
+  vendorId: string;
+  vendorName: string;
+  vendorVerified: boolean;
+  listing: DeviceListing;
+  availableStock: number;
+}
+
+export interface ReturnCaseEventDto {
+  id: string;
+  returnCaseId: string;
+  actorUid: string;
+  actorRole: string;
+  eventType: string;
+  message?: string;
+  note?: string;
+  createdAt: string;
+}
+
+export interface ReturnCaseDto {
+  id: string;
+  caseNumber: string;
+  orderId: string;
+  orderNumber?: string;
+  buyerUid: string;
+  buyerName?: string;
+  vendorId: string;
+  vendorName?: string;
+  listingId?: string;
+  listingTitle?: string;
+  reason:
+    | 'defective_or_damaged'
+    | 'wrong_item'
+    | 'undisclosed_fault'
+    | 'missing_items'
+    | 'goodwill_change_of_mind';
+  returnReason?: string;
+  description: string;
+  evidenceFileIds?: string[];
+  evidenceUrls?: string[];
+  status:
+    | 'requested'
+    | 'vendor_responded'
+    | 'approved'
+    | 'rejected'
+    | 'escalated'
+    | 'refunded'
+    | 'closed';
+  isVoluntaryGoodwill: boolean;
+  returnDeliveryCostNaira: number;
+  vendorDeliveryShareNaira: number;
+  buyerDeliveryShareNaira: number;
+  refundAmountNaira: number;
+  refundReference?: string | null;
+  vendorResponse?: string | null;
+  adminDecision?: string | null;
+  deliveredAtSnapshot: string | null;
+  returnDeadlineAt: string;
+  within30Days?: boolean;
+  events?: ReturnCaseEventDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomiseServiceDto {
+  id: string;
+  vendorId: string;
+  vendorName?: string;
+  vendorRating?: number;
+  vendorState?: string;
+  title: string;
+  description: string;
+  compatibleModels: string[];
+  pricingType: 'fixed' | 'quote_based';
+  basePriceNaira: number;
+  turnaroundDays: number;
+  workmanshipWarrantyMonths: number;
+  partsWarrantyMonths: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CustomiseHandoverRecordDto {
+  id: string;
+  requestId: string;
+  direction: 'inbound_to_vendor' | 'outbound_to_customer';
+  deviceIdentity: string;
+  imeiLast4?: string | null;
+  existingCondition: string;
+  accessoriesReceived?: string[];
+  photoFileIds?: string[];
+  receivingPartyUid?: string;
+  receivingPartyName?: string | null;
+  notes?: string | null;
+  recordedAt: string;
+}
+
+export interface CustomiseScopeChangeDto {
+  id: string;
+  requestId: string;
+  proposedByUid: string;
+  description: string;
+  additionalCostNaira: number;
+  status: 'pending_customer' | 'approved' | 'rejected';
+  customerDecisionAt?: string | null;
+  createdAt: string;
+}
+
+export interface CustomiseProgressEventDto {
+  id: string;
+  requestId: string;
+  actorUid: string;
+  actorRole: string;
+  stage: string;
+  note: string;
+  photoFileIds?: string[];
+  createdAt: string;
+}
+
+export interface CustomiseRequestDto {
+  id: string;
+  requestNumber: string;
+  customerUid: string;
+  customerName?: string;
+  vendorId: string;
+  vendorName?: string;
+  serviceId?: string | null;
+  mode: 'customer_owned' | 'vendor_supplied';
+  originalManufacturer: string;
+  originalModel: string;
+  requestedFinish: string;
+  workScope: string;
+  referenceImageIds?: string[];
+  completionImageIds?: string[];
+  quoteAmountNaira?: number | null;
+  quoteNotes?: string | null;
+  quoteAcceptedAt?: string | null;
+  paymentStatus: 'unpaid' | 'demo_paid' | 'verified_paid' | 'refunded';
+  paymentReference?: string | null;
+  deliveryMethod?: string;
+  status:
+    | 'submitted'
+    | 'quoted'
+    | 'quote_accepted'
+    | 'quote_rejected'
+    | 'paid'
+    | 'handover_recorded'
+    | 'in_progress'
+    | 'scope_change_pending'
+    | 'completed'
+    | 'cancelled';
+  handovers?: CustomiseHandoverRecordDto[];
+  scopeChanges?: CustomiseScopeChangeDto[];
+  progressEvents?: CustomiseProgressEventDto[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+

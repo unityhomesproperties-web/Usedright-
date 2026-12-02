@@ -535,7 +535,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
     });
     setReportDetails('');
     setShowReportModal(false);
-    setBlockNotice('Your safety report has been submitted to UsedRight Support.');
+    setBlockNotice('Your safety report has been submitted to UrPlug Support.');
   };
 
   const getCustomerPaymentStatusLabel = () => {
@@ -554,18 +554,18 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
   const getVendorPaymentStatusLabel = () => {
     if (activeHold?.status === 'Refunded') return 'Payment refunded to customer';
     if (activeDispute && activeDispute.status !== 'Resolved' && activeDispute.status !== 'Closed') {
-      return 'Payment paused — Dispute under review';
+      return 'Payout paused — Dispute under review';
     }
     if (activeHold?.status === 'Settled') return 'Payment settled';
     if (activeHold?.status === 'Payment Approved for Release') return 'Payment approved for release';
     if (activeOrder?.fulfillmentStatus === 'Delivered_In_Inspection' || activeOrder?.fulfillmentStatus === 'Delivered') {
-      return 'Payment held — Awaiting inspection completion';
+      return 'Awaiting 24h inspection completion';
     }
-    return 'Payment held — Not available for withdrawal yet';
+    return 'Awaiting verified delivery & inspection';
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE6F0] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[calc(100dvh-13.5rem)] min-h-[420px] lg:h-[78vh] lg:min-h-[600px] lg:max-h-[820px]">
+    <div className="bg-white rounded-2xl border border-[#EAE6F0] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[calc(100dvh-11.25rem)] min-h-[520px] lg:h-[78vh] lg:min-h-[600px] lg:max-h-[820px]">
       {/* LEFT SIDEBAR: CONVERSATIONS & FILTERS */}
       <aside
         className={`lg:col-span-4 border-r border-[#EAE6F0] flex flex-col bg-[#FAF9FC] min-h-0 ${
@@ -585,7 +585,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search name, product, or UR-ORD..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] focus:outline-none focus:border-[#A981FF] focus:bg-white"
+              className="w-full pl-9 pr-3 py-2 text-base sm:text-xs rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] focus:outline-none focus:border-[#A981FF] focus:bg-white"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -594,7 +594,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               { id: 'unread', label: 'Unread' },
               { id: 'enquiries', label: 'Enquiries' },
               { id: 'active_orders', label: 'Active Orders' },
-              { id: 'payment_holds', label: 'Holds' },
+              { id: 'payment_holds', label: 'Inspection' },
               { id: 'disputes', label: 'Disputes' },
               { id: 'completed', label: 'Completed' },
             ].map((tab) => (
@@ -712,7 +712,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
             <MessageSquare className="w-10 h-10 text-[#D0BCFC] mb-2" />
             <p className="text-sm font-medium text-[#211B2B]">Select a conversation</p>
             <p className="text-xs mt-1">
-              Every pre-purchase question, order update, payment hold, and dispute lives in one place.
+              Every pre-purchase question, order update, inspection window, and dispute lives in one place.
             </p>
           </div>
         ) : (
@@ -772,7 +772,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                       if (blockingCheck.isRestricted) {
                         setBlockNotice(
                           blockingCheck.reason ||
-                            'You cannot block this account while an active order or dispute is being handled by UsedRight.'
+                            'You cannot block this account while an active order or dispute is being handled by UrPlug.'
                         );
                       } else {
                         setBlockNotice('Account blocked for future enquiries.');
@@ -815,7 +815,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
             {/* COMPACT PINNED TRANSACTION & PAYMENT-HOLD HEADER */}
             <div
               data-testid="chat-order-header"
-              className="bg-[#FAF9FC] border-b border-[#EAE6F0] px-3.5 sm:px-4 py-2.5 shrink-0 space-y-2"
+              className="bg-[#FAF9FC] border-b border-[#EAE6F0] px-3 sm:px-4 py-2 shrink-0 space-y-1.5"
             >
               {activeOrder && orderSummary ? (
                 <>
@@ -863,9 +863,9 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                     </button>
                   </div>
 
-                  {/* Compact Key Metrics Row */}
-                  <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                    <div className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE6F0]">
+                  {/* Compact Key Metrics Strip */}
+                  <div className="rounded-lg bg-white border border-[#EAE6F0] divide-x divide-[#EAE6F0] grid grid-cols-3 text-[11px] overflow-hidden">
+                    <div className="px-2.5 py-1.5">
                       <span className="text-[10px] text-[#716B7B] block">
                         {viewerRole === 'vendor' ? 'Expected Payout' : 'Amount Paid'}
                       </span>
@@ -877,13 +877,13 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                           : formatNaira(activeOrder.totalAmount)}
                       </span>
                     </div>
-                    <div className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE6F0]">
+                    <div className="px-2.5 py-1.5">
                       <span className="text-[10px] text-[#716B7B] block">Delivery</span>
                       <span className="font-medium text-[#211B2B] truncate block">
                         {orderSummary.deliveryStatusLabel}
                       </span>
                     </div>
-                    <div className="px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE6F0]">
+                    <div className="px-2.5 py-1.5">
                       <span className="text-[10px] text-[#716B7B] block">Inspection</span>
                       <span className="font-semibold text-[#5E38C2] flex items-center gap-1 tabular-nums truncate">
                         <Clock className="w-3 h-3 shrink-0" />
@@ -911,7 +911,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                       </div>
                       {viewerRole === 'vendor' && activeHold && activeHold.status !== 'Settled' && activeHold.status !== 'Refunded' && (
                         <p className="text-[11px] text-[#4A4356] bg-[#F5F0FF] p-2 rounded-lg border border-[#D0BCFC]">
-                          Held funds are not available for withdrawal until the inspection window ends without a dispute.
+                          Payout settles after verified delivery and completion of the post-delivery inspection window without an open dispute.
                         </p>
                       )}
                       {activeDispute && (
@@ -1009,7 +1009,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                   )}
 
                   {/* Status-Relevant In-Chat Shortcuts */}
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [&>button]:shrink-0 [&>button]:whitespace-nowrap">
                     {onViewOrder && (
                       <button
                         type="button"
@@ -1149,7 +1149,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                 <div className="flex items-center justify-between">
                   <div className="text-xs font-semibold text-[#C53030] flex items-center gap-1.5">
                     <AlertOctagon className="w-4 h-4" />
-                    Report a Problem on {activeOrder.orderNumber} (Auto-attaches order & payment hold)
+                    Report a Problem on {activeOrder.orderNumber} (Auto-attaches order details)
                   </div>
                   <button
                     type="button"
@@ -1166,11 +1166,12 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                   <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">Reason</label>
+                    <label htmlFor="chat-dispute-reason" className="block font-medium text-[#211B2B] mb-1">Reason</label>
                     <select
+                      id="chat-dispute-reason"
                       value={disputeReason}
                       onChange={(e) => setDisputeReason(e.target.value as DisputeReason)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     >
                       {DISPUTE_REASONS.map((r) => (
                         <option key={r} value={r}>
@@ -1180,13 +1181,14 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">Requested Resolution</label>
+                    <label htmlFor="chat-dispute-resolution" className="block font-medium text-[#211B2B] mb-1">Requested Resolution</label>
                     <select
+                      id="chat-dispute-resolution"
                       value={disputeResolution}
                       onChange={(e) =>
                         setDisputeResolution(e.target.value as DisputeResolutionType)
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                      className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
                     >
                       {RESOLUTION_OPTIONS.map((res) => (
                         <option key={res} value={res}>
@@ -1198,30 +1200,32 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                 </div>
 
                 <textarea
+                  aria-label="Describe the issue"
                   rows={2}
                   required
                   value={disputeDescription}
                   onChange={(e) => setDisputeDescription(e.target.value)}
-                  placeholder="Describe clearly what is wrong so UsedRight Support can review..."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#EAE6F0] bg-white"
+                  placeholder="Describe clearly what is wrong so UrPlug Support can review..."
+                  className="w-full px-3 py-2 text-base sm:text-xs rounded-lg border border-[#EAE6F0] bg-white"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs">
-                    <FileUp className="w-4 h-4 text-[#716B7B]" />
+                  <div className="flex items-center gap-2 text-xs min-w-0 flex-1">
+                    <FileUp className="w-4 h-4 text-[#716B7B] shrink-0" />
                     <input
                       type="text"
+                      aria-label="Evidence attachment filename"
                       value={disputeEvidenceName}
                       onChange={(e) => setDisputeEvidenceName(e.target.value)}
                       placeholder="Attach photo/video filename (e.g. battery_test.jpg)"
-                      className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-xs w-64"
+                      className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs w-full sm:w-64"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg bg-[#D9534F] text-white text-xs font-medium hover:bg-[#C53030]"
+                    className="px-4 py-2 rounded-lg bg-[#D9534F] text-white text-xs font-medium hover:bg-[#C53030] min-h-[40px]"
                   >
-                    Submit Problem & Freeze Payout
+                    Submit Problem &amp; Pause Settlement
                   </button>
                 </div>
               </form>
@@ -1327,7 +1331,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <span className="inline-flex items-center gap-1.5 font-semibold text-[#30102F]">
                               <ShieldCheck className="w-4 h-4 text-[#7E4EF2]" />
-                              {m.senderLabel || 'USED RIGHT SUPPORT'}
+                              {m.senderLabel || 'URPLUG SUPPORT'}
                             </span>
                             <span className="text-[11px] font-medium text-[#4A4356] tabular-nums shrink-0">
                               {m.timestamp}
@@ -1460,7 +1464,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
             >
               {isMessagingRestricted && (
                 <div className="px-3 py-2 rounded-lg bg-[#FFF5F5] border border-[#FED7D7] text-xs text-[#C53030] font-medium">
-                  Messaging has been temporarily restricted by UsedRight Moderation. Contact UsedRight Support via your notifications or order view.
+                  Messaging has been temporarily restricted by UrPlug Moderation. Contact UrPlug Support via your notifications or order view.
                 </div>
               )}
 
@@ -1590,10 +1594,10 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                   }}
                   placeholder={
                     viewerRole === 'admin'
-                      ? 'Send an official USED RIGHT SUPPORT message...'
+                      ? 'Send an official URPLUG SUPPORT message...'
                       : 'Ask a question, upload packaging/unboxing proof, or post update...'
                   }
-                  className="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF] disabled:bg-[#FAF9FC]"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF] disabled:bg-[#FAF9FC]"
                 />
                 <button
                   type="submit"
@@ -1614,7 +1618,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A4356]">
                 <span className="flex items-center gap-1">
                   <Lock className="w-3 h-3 text-[#7E4EF2]" />
-                  Protected on UsedRight — Keep all chats &amp; payments inside escrow.
+                  Protected on UrPlug — Keep all chats &amp; payments on UrPlug.
                 </span>
                 {onOpenPolicyCentre && (
                   <button
@@ -1688,7 +1692,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
         >
           <form
             onSubmit={handleReportSubmit}
-            className="bg-white rounded-2xl max-w-md w-full p-5 border border-[#EAE6F0] space-y-3"
+            className="bg-white rounded-2xl max-w-md w-full p-5 border border-[#EAE6F0] space-y-3 max-h-[92dvh] overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[#211B2B]">Report Account Behaviour</h3>
@@ -1705,12 +1709,13 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               <span className="font-medium text-[#211B2B]">
                 {viewerRole === 'buyer' ? activeConv.vendorName : activeConv.buyerName}
               </span>{' '}
-              for UsedRight Support review.
+              for UrPlug Support review.
             </p>
             <select
+              aria-label="Report reason category"
               value={reportCategory}
               onChange={(e) => setReportCategory(e.target.value as UserReport['reasonCategory'])}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#EAE6F0]"
+              className="w-full px-3 py-2 text-base sm:text-xs rounded-xl border border-[#EAE6F0]"
             >
               {[
                 'Suspicious behaviour',
@@ -1726,12 +1731,13 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               ))}
             </select>
             <textarea
+              aria-label="Report details"
               rows={3}
               required
               value={reportDetails}
               onChange={(e) => setReportDetails(e.target.value)}
               placeholder="Explain what happened..."
-              className="w-full px-3 py-2 text-xs rounded-xl border border-[#EAE6F0]"
+              className="w-full px-3 py-2 text-base sm:text-xs rounded-xl border border-[#EAE6F0]"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -1760,7 +1766,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
           aria-label="Confirm device receipt in chat"
           className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 border border-[#EAE6F0] space-y-3 shadow-xl">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 border border-[#EAE6F0] space-y-3 shadow-xl max-h-[92dvh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[#211B2B]">
                 Confirm You Received {activeOrder.orderNumber}
@@ -1774,7 +1780,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               </button>
             </div>
             <p className="text-xs text-[#4A4356] leading-relaxed">
-              Have you received your device? Confirming starts your 24-hour inspection period while payment remains safely protected in escrow.
+              Have you received your device? Confirming starts your 24-hour post-delivery inspection window while your order remains protected.
             </p>
             <div className="flex justify-end gap-2">
               <button

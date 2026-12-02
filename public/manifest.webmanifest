@@ -1,0 +1,21 @@
+{
+  "name": "UrPlug",
+  "short_name": "UrPlug",
+  "description": "Know Exactly What You’re Buying. Pre-owned technology marketplace with transparent condition disclosures and 24-hour inspection protection.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF8F4",
+  "theme_color": "#A981FF",
+  "icons": [
+    {
+      "src": "/assets/urplug-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/urplug-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

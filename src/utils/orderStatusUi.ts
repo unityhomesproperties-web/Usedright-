@@ -182,7 +182,6 @@ export function shouldHideFooterTrustStack(activeView: string): boolean {
     'messages',
     'order_details',
     'profile',
-    'payment_request',
     'gift_recipient_portal',
     'seller_dashboard',
     'admin_dashboard',

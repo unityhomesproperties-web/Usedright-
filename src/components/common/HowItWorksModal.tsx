@@ -31,8 +31,8 @@ export const HowItWorksModal: React.FC<HowItWorksModalProps> = ({
     },
     {
       graphic: 'lock',
-      title: '2. Pay Through UsedRight Protected Hold',
-      desc: 'Your payment is recorded under a conditional payment-hold arrangement rather than released directly to the vendor upfront.',
+      title: '2. Complete Protected Checkout',
+      desc: 'Pay securely on UrPlug with transparent Naira pricing, itemized service fees, and a confidential 6-digit delivery PIN.',
     },
     {
       graphic: 'delivery',
@@ -41,8 +41,8 @@ export const HowItWorksModal: React.FC<HowItWorksModalProps> = ({
     },
     {
       graphic: 'escrow',
-      title: `4. Complete Your ${inspectionHours}-Hour 10-Point Check`,
-      desc: 'Test the screen, battery, camera, charging, SIM/Wi-Fi, speakers, and locks. Confirm receipt if everything matches, or tap REPORT A PROBLEM directly inside chat.',
+      title: `4. Inspect Within Your ${inspectionHours}-Hour Post-Delivery Window`,
+      desc: 'Test the screen, battery, camera, charging, SIM/Wi-Fi, speakers, and locks. Confirm satisfaction or open a dispute directly inside transaction chat.',
     },
   ];
 
@@ -50,13 +50,13 @@ export const HowItWorksModal: React.FC<HowItWorksModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="How UsedRight Works"
+      aria-label="How UrPlug Works"
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
     >
       <div className="bg-white rounded-2xl max-w-2xl w-full p-5 sm:p-6 border border-[#EAE6F0] shadow-2xl max-h-[90vh] overflow-y-auto space-y-5">
         <div className="flex items-center justify-between border-b border-[#EAE6F0] pb-3">
           <div>
-            <h2 className="text-lg font-semibold text-[#211B2B]">How UsedRight Works</h2>
+            <h2 className="text-lg font-semibold text-[#24212B]">How UrPlug Works</h2>
             <p className="text-xs text-[#716B7B]">
               One connected transaction flow from enquiry to {inspectionHours}-hour inspection settlement.
             </p>
@@ -87,7 +87,7 @@ export const HowItWorksModal: React.FC<HowItWorksModalProps> = ({
         <div className="p-4 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-xs text-[#C53030] flex items-start gap-2.5">
           <AlertOctagon className="w-4 h-4 shrink-0 mt-0.5" />
           <span>
-            If you open a dispute inside the transaction chat, automatic payout release pauses immediately and UsedRight Support joins your conversation.
+            If you open a dispute inside the transaction chat, automatic payout release pauses immediately and UrPlug Support joins your conversation.
           </span>
         </div>
 

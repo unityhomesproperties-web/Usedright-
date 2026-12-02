@@ -5,15 +5,19 @@ import {
   FLAGSHIP_IPHONE_15_PRO_MAX_LISTING,
   IPHONE_15_PRO_MODELS,
 } from '../data/flagshipIphone15Data';
-import { buildFlagshipGradeOptions } from './productConfig';
+import { buildFlagshipGradeOptions, buildGenericGradeOptions } from './productConfig';
 import { filterListings, validateDeviceListing } from './marketplace';
 import {
   buildConditionStatement,
   buildFunctionalityChecklistRows,
   buildGroupedHardwareChecks,
   buildVerificationLayers,
+  filterActualDisclosedIssues,
   getEffectiveFunctionalStatus,
+  getFrontCardFaultDisclosure,
+  getNonDuplicatedCardStorage,
   getPrimaryCardWarning,
+  isSingleUnitListing,
   mapCosmeticGrade,
   qualifiesForWorksLikeNew,
   sanitizeVendorFreeText,
@@ -89,6 +93,14 @@ test('Scenario 4: Excellent grade + Face ID not working NEVER shows "Works like 
   assert.equal(/works like new/i.test(statement), false);
   assert.match(statement, /Face ID is not working/);
   assert.equal(getPrimaryCardWarning(faceIdFaultPhone)?.label, 'Face ID not working');
+
+  const groups = buildGroupedHardwareChecks({
+    listing: faceIdFaultPhone,
+    faceIdOverride: 'Not working',
+  });
+  const bioGroup = groups.find((g) => g.id === 'biometrics')!;
+  assert.equal(bioGroup.hasIssue, true);
+  assert.equal(bioGroup.rows[0]?.state, 'issue');
 });
 
 test('Scenario 5: Carrier SIM Locked device blocks "Works like new." and shows SIM Locked warning', () => {
@@ -172,23 +184,27 @@ test('Scenario 9: Partially untested device blocks "Works like new." and NEVER f
   );
 });
 
-test('Scenario 10-12: Three Verification Layers stay strictly separate and never imply one another', () => {
+test('Scenario 10-12: Three Verification Layers stay strictly separate and never claim UsedRight physical inspection', () => {
   const state = createInitialMarketplaceState();
-  const inspectedListing = state.listings.find((l) => l.id === 'ur-deal-ip14-promax-128')!;
+  const dealListing = state.listings.find((l) => l.id === 'ur-deal-ip14-promax-128')!;
   const flagshipVendorOnly = FLAGSHIP_IPHONE_15_PRO_MAX_LISTING;
   const untestedUnreviewed = state.listings.find((l) => l.id === 'ur-samsung-s23-untested')!;
 
-  const layersInspected = buildVerificationLayers(inspectedListing);
-  assert.equal(layersInspected.vendorVerification.label, 'Verified Vendor');
-  assert.equal(layersInspected.originEvidence.label, 'Origin Verified');
-  assert.equal(layersInspected.physicalInspection.label, 'UsedRight Inspected');
+  const layersDeal = buildVerificationLayers(dealListing);
+  assert.equal(layersDeal.vendorVerification.label, 'Verified Vendor');
+  assert.equal(layersDeal.originEvidence.label, 'Origin Verified');
+  assert.equal(
+    layersDeal.conditionDisclosure.label,
+    'Vendor-Declared Condition · 24h Assessment Window'
+  );
+  assert.equal((layersDeal as any).physicalInspection, undefined);
 
   const layersVendorOnly = buildVerificationLayers(flagshipVendorOnly);
   assert.equal(layersVendorOnly.vendorVerification.label, 'Verified Vendor');
   assert.equal(layersVendorOnly.originEvidence.label, 'Origin Verified');
   assert.equal(
-    layersVendorOnly.physicalInspection.label,
-    'Not Physically Inspected by UsedRight'
+    layersVendorOnly.conditionDisclosure.label,
+    'Vendor-Declared Condition · 24h Assessment Window'
   );
 
   const layersUnverifiedOrigin = buildVerificationLayers({
@@ -198,8 +214,8 @@ test('Scenario 10-12: Three Verification Layers stay strictly separate and never
   assert.equal(layersUnverifiedOrigin.vendorVerification.label, 'Unverified Vendor');
   assert.equal(layersUnverifiedOrigin.originEvidence.label, 'Origin Not Verified');
   assert.equal(
-    layersUnverifiedOrigin.physicalInspection.label,
-    'Not Physically Inspected by UsedRight'
+    layersUnverifiedOrigin.conditionDisclosure.label,
+    'Vendor-Declared Condition · 24h Assessment Window'
   );
 });
 
@@ -311,8 +327,191 @@ test('Scenario 16: buildGroupedHardwareChecks organizes hardware into logical se
   const cameraGroup = untestedGroups.find((g) => g.id === 'cameras')!;
   assert.equal(cameraGroup.hasUntested, true);
   assert.equal(
-    cameraGroup.rows.every((r) => r.state === 'not_tested'),
-    true
+    cameraGroup.rows.find((r) => r.label === 'Front Camera')?.state,
+    'not_tested'
+  );
+  assert.equal(
+    cameraGroup.rows.find((r) => r.label === 'Rear Camera')?.state,
+    'working'
   );
 });
+
+test('Scenario 17: Positive spec notes never trigger disclosed limitation warnings on clean units (e.g. MacBook Air M1)', () => {
+  const state = createInitialMarketplaceState();
+  const macbookM1 = state.listings.find((l) => l.id === 'dev-laptop-6')!;
+  assert.ok(macbookM1, 'dev-laptop-6 must exist');
+  assert.deepEqual(macbookM1.disclosedFaults, []);
+  assert.ok(
+    macbookM1.thingsToKnow?.some((t) => t.includes('78 cycles')),
+    'Positive battery cycle info should be preserved in thingsToKnow'
+  );
+  assert.equal(qualifiesForWorksLikeNew({ listing: macbookM1 }), true);
+  assert.equal(
+    buildConditionStatement({ listing: macbookM1 }),
+    'Nearly flawless appearance. Works like new.'
+  );
+  assert.equal(getPrimaryCardWarning(macbookM1), null);
+
+  const gradeOptions = buildGenericGradeOptions(macbookM1, macbookM1.color, macbookM1.variations || []);
+  const gradeA = gradeOptions.find((g) => g.grade === 'Grade A')!;
+  assert.equal(gradeA.worksLikeNewEligible, true);
+  assert.deepEqual(gradeA.disclosedIssues, []);
+
+  assert.deepEqual(
+    filterActualDisclosedIssues([
+      'Battery cycle count: 78 cycles (93% health)',
+      '100% Original Apple Retina panel with True Tone',
+      'Clean iCloud status',
+    ]),
+    []
+  );
+});
+
+test('Scenario 18: buildGenericGradeOptions preserves non-cosmetic listing faults across grades', () => {
+  const state = createInitialMarketplaceState();
+  const untested = state.listings.find((l) => l.id === 'ur-samsung-s23-untested')!;
+  const options = buildGenericGradeOptions(untested, untested.color, untested.variations || []);
+  const gradeA = options.find((g) => g.grade === 'Grade A')!;
+  assert.equal(gradeA.worksLikeNewEligible, false);
+  assert.equal(gradeA.functionalStatus, 'Not Tested');
+  assert.ok(
+    gradeA.disclosedIssues.some((i) => i.label.toLowerCase().includes('partial check')),
+    'Grade A on untested unit must preserve untested/partial check disclosure'
+  );
+});
+
+test('Scenario 19: Front-card fault notes show ONLY on explicit single-unit (quantity === 1) fault listings', () => {
+  const state = createInitialMarketplaceState();
+
+  // Single-unit disclosed-fault listings (quantity === 1, no multi-variations)
+  const wifiOnlySingle = state.listings.find((l) => l.id === 'dev-phone-3')!;
+  const screenReplacedSingle = state.listings.find((l) => l.id === 'dev-phone-8')!;
+  assert.equal(isSingleUnitListing(wifiOnlySingle), true);
+  assert.equal(isSingleUnitListing(screenReplacedSingle), true);
+  assert.equal(
+    getFrontCardFaultDisclosure(wifiOnlySingle).primary?.label,
+    'Wi-Fi Only · No SIM'
+  );
+  assert.equal(
+    getFrontCardFaultDisclosure(screenReplacedSingle).primary?.label,
+    'Screen replaced'
+  );
+
+  // Multi-unit and multi-variation fault listings must NOT show fault notes on the front card
+  const multiUnitBattReplaced = state.listings.find((l) => l.id === 'ur-ip13pro-batt-replaced')!;
+  const multiUnitPartialCheck = state.listings.find((l) => l.id === 'ur-samsung-s23-untested')!;
+  const multiUnitSimLocked = state.listings.find((l) => l.id === 'dev-phone-4')!;
+  const multiVariationListing = state.listings.find((l) => l.id === 'ur-deal-ip16-256')!;
+
+  assert.equal(isSingleUnitListing(multiUnitBattReplaced), false);
+  assert.equal(isSingleUnitListing(multiUnitPartialCheck), false);
+  assert.equal(isSingleUnitListing(multiUnitSimLocked), false);
+  assert.equal(isSingleUnitListing(multiVariationListing), false);
+
+  assert.equal(getFrontCardFaultDisclosure(multiUnitBattReplaced).primary, null);
+  assert.equal(getFrontCardFaultDisclosure(multiUnitPartialCheck).primary, null);
+  assert.equal(getFrontCardFaultDisclosure(multiUnitSimLocked).primary, null);
+  assert.equal(getFrontCardFaultDisclosure(multiVariationListing).primary, null);
+});
+
+test('Scenario 20: Storage is suppressed when already present in product title or description', () => {
+  const state = createInitialMarketplaceState();
+  const inTitleListing = state.listings.find((l) => l.id === 'ur-deal-ip14-promax-128')!;
+  assert.equal(getNonDuplicatedCardStorage(inTitleListing), null);
+
+  const inDescriptionListing = state.listings.find((l) => l.id === 'dev-phone-ip13-demo')!;
+  assert.equal(getNonDuplicatedCardStorage(inDescriptionListing), null);
+
+  const laptopCapacityInTitle = state.listings.find((l) => l.id === 'dev-laptop-1')!;
+  assert.equal(getNonDuplicatedCardStorage(laptopCapacityInTitle), null);
+
+  const missingStorageTextListing: DeviceListing = {
+    ...inTitleListing,
+    id: 'test-no-storage-text',
+    title: 'Apple iPhone 14 Pro Max Deep Purple',
+    storage: '256GB',
+    structuredDescription: {
+      overview: 'Clean US-origin device in great working shape.',
+      specsSummary: '6.7-inch 120Hz OLED, A16 Bionic, Unlocked.',
+      includedItems: 'Phone and SIM pin.',
+    },
+    cosmeticDescription: 'Clean frame and glass.',
+  };
+  assert.equal(getNonDuplicatedCardStorage(missingStorageTextListing), '256GB');
+});
+
+test('Scenario 21: buildVerificationLayers never leaks batchReference or country codes in customer-facing detail', () => {
+  const state = createInitialMarketplaceState();
+  const dealListing = state.listings.find((l) => l.id === 'ur-deal-ip14-promax-128')!;
+  const layers = buildVerificationLayers(dealListing);
+  assert.equal(layers.originEvidence.detail.includes(dealListing.batchReference), false);
+  assert.equal(layers.originEvidence.detail.includes(dealListing.sourceCountry), false);
+  assert.match(layers.conditionDisclosure.detail, /reported by the vendor/i);
+  assert.match(layers.conditionDisclosure.detail, /does not physically inspect/i);
+});
+
+test('Scenario 22: Configuration helpers never fabricate battery health, missing swatches, or fake grades on single-unit listings', async () => {
+  const {
+    buildGenuineMultiVariationConfig,
+    buildGenuineUnitOption,
+    getEffectiveListingVariations,
+  } = await import('./productConfig.ts');
+  const state = createInitialMarketplaceState();
+
+  // 1. buildGenericGradeOptions must NOT invent 91/86/82 when batteryHealth is missing
+  const noBatteryListing: DeviceListing = {
+    ...state.listings.find((l) => l.id === 'dev-phone-3')!,
+    batteryHealth: undefined,
+    conditionReport: {
+      ...(state.listings.find((l) => l.id === 'dev-phone-3')!.conditionReport as any),
+      batteryHealth: undefined,
+    },
+  };
+  const genericGrades = buildGenericGradeOptions(noBatteryListing, noBatteryListing.color, []);
+  assert.ok(genericGrades.every((g) => g.batteryHealth === 0));
+
+  // 2. ur-deal-ip16-256 has Black and Ultramarine variations only — unbacked White swatch must not appear
+  const ip16 = state.listings.find((l) => l.id === 'ur-deal-ip16-256')!;
+  const ip16Config = buildGenuineMultiVariationConfig(ip16, getEffectiveListingVariations(ip16), {});
+  assert.deepEqual(
+    ip16Config.colors.map((c) => c.name),
+    ['Black', 'Ultramarine']
+  );
+  assert.deepEqual(
+    ip16Config.storages.map((s) => s.value),
+    ['256GB']
+  );
+
+  // 3. dev-phone-ip13-demo exposes genuine 128GB & 256GB storages and genuine color/unit options
+  const ip13Demo = state.listings.find((l) => l.id === 'dev-phone-ip13-demo')!;
+  const ip13Config = buildGenuineMultiVariationConfig(
+    ip13Demo,
+    getEffectiveListingVariations(ip13Demo),
+    { selectedStorage: '256GB' }
+  );
+  assert.deepEqual(
+    ip13Config.storages.map((s) => s.value),
+    ['128GB', '256GB']
+  );
+  assert.equal(ip13Config.activeStorage, '256GB');
+  assert.equal(ip13Config.activeColorName, 'Black');
+  assert.equal(ip13Config.activeUnit.price, 315000);
+
+  // 4. dev-phone-10 (IPHONE_12_VARIATIONS) marks Red (0 stock) unavailable everywhere
+  const ip12 = state.listings.find((l) => l.id === 'dev-phone-10')!;
+  const ip12Config = buildGenuineMultiVariationConfig(ip12, getEffectiveListingVariations(ip12), {});
+  const redOption = ip12Config.colors.find((c) => c.name === 'Red')!;
+  assert.equal(redOption.isAvailableAnywhere, false);
+
+  // 5. Single-unit listing (dev-phone-3) preserves exact single configuration without inventing tiers
+  const pixelSingle = state.listings.find((l) => l.id === 'dev-phone-3')!;
+  assert.equal(getEffectiveListingVariations(pixelSingle).length, 0);
+  const singleOpt = buildGenuineUnitOption(pixelSingle, undefined);
+  assert.equal(singleOpt.batteryHealth, 76);
+  assert.equal(singleOpt.price, 245000);
+  assert.equal(singleOpt.stock, 1);
+  assert.equal(singleOpt.worksLikeNewEligible, false);
+});
+
+
 

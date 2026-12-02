@@ -1,17 +1,29 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { ArrowLeft, MapPin, Search, SlidersHorizontal, Tag, X, RotateCcw } from 'lucide-react';
+import {
+  ArrowLeft,
+  MapPin,
+  Search,
+  SlidersHorizontal,
+  Tag,
+  X,
+  RotateCcw,
+  Package,
+} from 'lucide-react';
 import {
   AccessoryItem,
   Category,
   CosmeticGrade,
   DeviceListing,
   PlatformConfig,
+  SpecialDiscoveryFilter,
+  StarterPackDto,
   VendorStorefront,
 } from '../../types/marketplace';
 import {
   applyCatalogToolbarFilters,
   CatalogToolbarFilters,
   DEFAULT_CATALOG_TOOLBAR_FILTERS,
+  getSubcategoriesForCategory,
   hasActiveCatalogFilters,
 } from '../../utils/marketplace';
 import {
@@ -20,21 +32,27 @@ import {
   normalizeNigerianState,
 } from '../../utils/nigerianStates';
 import { ProductCard } from './ProductCard';
+import { PromoTag3DIcon, StarterPack3DIcon } from '../common/UrPlug3DIcons';
 
 interface ExploreViewProps {
   listings: DeviceListing[];
   vendors?: VendorStorefront[];
+  starterPacks?: StarterPackDto[];
   platformConfig: PlatformConfig;
   customerState?: string;
   initialCategory?: Category | 'all';
   dealsOnly?: boolean;
+  starterPacksOnly?: boolean;
   initialSearchQuery?: string;
   catalogFilters: CatalogToolbarFilters;
   onCatalogFiltersChange: (next: CatalogToolbarFilters) => void;
   onSelectDealsRoute?: () => void;
+  onSelectStarterPacksRoute?: () => void;
   onSelectCategoryRoute?: (category: Category | 'all') => void;
   onViewDetails: (item: DeviceListing) => void;
   onAddToCart: (item: DeviceListing, accessories?: AccessoryItem[]) => void;
+  onAddStarterPackToCart?: (pack: StarterPackDto) => void;
+  onViewVendorStorefront?: (vendorId: string) => void;
   savedItemIds: string[];
   onToggleSave: (id: string) => void;
   onBack?: () => void;
@@ -43,24 +61,31 @@ interface ExploreViewProps {
 export const ExploreView: React.FC<ExploreViewProps> = ({
   listings,
   vendors,
+  starterPacks = [],
   platformConfig,
   customerState,
   initialCategory = 'all',
   dealsOnly = false,
+  starterPacksOnly = false,
   initialSearchQuery = '',
   catalogFilters,
   onCatalogFiltersChange,
   onSelectDealsRoute,
+  onSelectStarterPacksRoute,
   onSelectCategoryRoute,
   onViewDetails,
   onAddToCart,
+  onAddStarterPackToCart,
+  onViewVendorStorefront,
   savedItemIds,
   onToggleSave,
   onBack,
 }) => {
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [selectedCategory, setSelectedCategory] = useState<Category | 'all'>(initialCategory);
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('all');
   const [dealsFilterActive, setDealsFilterActive] = useState<boolean>(dealsOnly);
+  const [starterPacksFilterActive, setStarterPacksFilterActive] = useState<boolean>(starterPacksOnly);
   const [minBatteryHealth, setMinBatteryHealth] = useState<number>(0);
   const [selectedRam, setSelectedRam] = useState<string>('all');
   const [hasDisclosedFaultsOnly, setHasDisclosedFaultsOnly] = useState<boolean>(false);
@@ -68,11 +93,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     setSelectedCategory(initialCategory);
+    setSelectedSubcategory('all');
   }, [initialCategory]);
 
   useEffect(() => {
     setDealsFilterActive(dealsOnly);
   }, [dealsOnly]);
+
+  useEffect(() => {
+    setStarterPacksFilterActive(starterPacksOnly);
+  }, [starterPacksOnly]);
 
   useEffect(() => {
     setSearchQuery(initialSearchQuery);
@@ -82,6 +112,15 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     (c) => c.enabled && (c.id as string) !== 'other_tech'
   );
 
+  const availableSubcategories = useMemo(
+    () => (selectedCategory === 'all' ? [] : getSubcategoriesForCategory(selectedCategory)),
+    [selectedCategory]
+  );
+
+  void starterPacks;
+  void onAddStarterPackToCart;
+  void onViewVendorStorefront;
+
   const filtered = useMemo(() => {
     return applyCatalogToolbarFilters(
       listings,
@@ -89,7 +128,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       platformConfig,
       {
         category: selectedCategory,
+        subcategory: selectedSubcategory !== 'all' ? selectedSubcategory : undefined,
         dealsOnly: dealsFilterActive,
+        starterPacksOnly: starterPacksFilterActive,
         searchQuery,
         minBatteryHealth: minBatteryHealth > 0 ? minBatteryHealth : undefined,
         ram: selectedRam !== 'all' ? [selectedRam] : undefined,
@@ -103,7 +144,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     catalogFilters,
     platformConfig,
     selectedCategory,
+    selectedSubcategory,
     dealsFilterActive,
+    starterPacksFilterActive,
     searchQuery,
     minBatteryHealth,
     selectedRam,
@@ -113,14 +156,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const handleReset = () => {
     setSearchQuery('');
     setSelectedCategory('all');
+    setSelectedSubcategory('all');
     setDealsFilterActive(false);
+    setStarterPacksFilterActive(false);
     setMinBatteryHealth(0);
     setSelectedRam('all');
     setHasDisclosedFaultsOnly(false);
     onCatalogFiltersChange(DEFAULT_CATALOG_TOOLBAR_FILTERS);
   };
 
-  const activeCategoryLabel = dealsFilterActive
+  const activeCategoryLabel = catalogFilters.specialDiscovery === 'customised_phones'
+    ? 'Customised Phones'
+    : catalogFilters.specialDiscovery === 'replaced_body_phones'
+    ? 'Replaced-Body Phones'
+    : starterPacksFilterActive
+    ? 'Starter Packs & Vendor Bundles'
+    : dealsFilterActive
     ? 'Latest Deals & Discounts'
     : selectedCategory === 'all'
     ? 'Explore All Pre-Owned Tech'
@@ -129,6 +180,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const anyExtraDirty =
     hasActiveCatalogFilters(catalogFilters) ||
     searchQuery.trim() !== '' ||
+    selectedSubcategory !== 'all' ||
+    starterPacksFilterActive ||
     minBatteryHealth > 0 ||
     selectedRam !== 'all' ||
     hasDisclosedFaultsOnly;
@@ -150,11 +203,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </button>
             )}
             <div>
-              <div className="flex items-center gap-2">
-                {dealsFilterActive && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF3C7] border border-[#FDE68A] text-[10px] font-semibold text-[#92400E]">
-                    <Tag className="w-3 h-3" />
-                    DEALS
+              <div className="flex flex-wrap items-center gap-2">
+                {dealsFilterActive && !starterPacksFilterActive && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#24212B] border border-[#A981FF]/60 text-[10px] font-semibold text-white whitespace-nowrap shrink-0">
+                    🔥 DEALS
+                  </span>
+                )}
+                {starterPacksFilterActive && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#A981FF] text-[10px] font-semibold text-white whitespace-nowrap shrink-0">
+                    <StarterPack3DIcon className="w-4 h-4 shrink-0" />
+                    STARTER PACKS
                   </span>
                 )}
                 <h1 className="text-lg sm:text-xl font-semibold text-[#211B2B]">
@@ -163,7 +221,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </div>
               <p className="text-xs text-[#716B7B] mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span>
-                  Showing {filtered.length} verified product{filtered.length === 1 ? '' : 's'}
+                  {starterPacksFilterActive
+                    ? `Showing ${filtered.length} starter pack & bundle listing${filtered.length === 1 ? '' : 's'}`
+                    : `Showing ${filtered.length} verified product${filtered.length === 1 ? '' : 's'}`}
                 </span>
                 {catalogFilters.locationState !== 'all' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] font-medium text-[#211B2B]">
@@ -236,17 +296,25 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           )}
         </div>
 
-        {/* Category + Latest Deals Horizontal Pills */}
+        {/* Category + Latest Deals + Starter Packs Horizontal Pills */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => {
               setDealsFilterActive(false);
+              setStarterPacksFilterActive(false);
               setSelectedCategory('all');
+              setSelectedSubcategory('all');
+              if (catalogFilters.specialDiscovery) {
+                onCatalogFiltersChange({ ...catalogFilters, specialDiscovery: undefined });
+              }
               onSelectCategoryRoute?.('all');
             }}
             className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-              selectedCategory === 'all' && !dealsFilterActive
+              selectedCategory === 'all' &&
+              !dealsFilterActive &&
+              !starterPacksFilterActive &&
+              !catalogFilters.specialDiscovery
                 ? 'bg-[#A981FF] text-white'
                 : 'bg-[#FAF9FC] border border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
             }`}
@@ -256,19 +324,47 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
           <button
             type="button"
+            data-testid="explore-filter-starter-packs"
             onClick={() => {
-              setDealsFilterActive(true);
+              setStarterPacksFilterActive(true);
+              setDealsFilterActive(false);
               setSelectedCategory('all');
-              onSelectDealsRoute?.();
+              setSelectedSubcategory('all');
+              if (catalogFilters.specialDiscovery) {
+                onCatalogFiltersChange({ ...catalogFilters, specialDiscovery: undefined });
+              }
+              onSelectStarterPacksRoute?.();
             }}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1 ${
-              dealsFilterActive
+            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+              starterPacksFilterActive
                 ? 'bg-[#A981FF] text-white'
                 : 'bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B] hover:border-[#A981FF]'
             }`}
           >
-            <Tag className="w-3.5 h-3.5" />
-            Latest Deals
+            <StarterPack3DIcon className="w-4 h-4 shrink-0" />
+            Starter Packs
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDealsFilterActive(true);
+              setStarterPacksFilterActive(false);
+              setSelectedCategory('all');
+              setSelectedSubcategory('all');
+              if (catalogFilters.specialDiscovery) {
+                onCatalogFiltersChange({ ...catalogFilters, specialDiscovery: undefined });
+              }
+              onSelectDealsRoute?.();
+            }}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+              dealsFilterActive
+                ? 'bg-[#24212B] text-white border border-[#A981FF]'
+                : 'bg-[#FAF8F4] border border-[#D0BCFC] text-[#24212B] hover:border-[#A981FF]'
+            }`}
+          >
+            <PromoTag3DIcon className="w-4 h-4 shrink-0" />
+            🔥 Latest Deals
           </button>
 
           {enabledCategories.map((cat) => (
@@ -277,11 +373,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               type="button"
               onClick={() => {
                 setDealsFilterActive(false);
+                setStarterPacksFilterActive(false);
                 setSelectedCategory(cat.id);
+                setSelectedSubcategory('all');
+                if (catalogFilters.specialDiscovery) {
+                  onCatalogFiltersChange({ ...catalogFilters, specialDiscovery: undefined });
+                }
                 onSelectCategoryRoute?.(cat.id);
               }}
               className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-                selectedCategory === cat.id && !dealsFilterActive
+                selectedCategory === cat.id &&
+                !dealsFilterActive &&
+                !starterPacksFilterActive &&
+                !catalogFilters.specialDiscovery
                   ? 'bg-[#A981FF] text-white'
                   : 'bg-[#FAF9FC] border border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
               }`}
@@ -290,6 +394,37 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             </button>
           ))}
         </div>
+
+        {/* Subcategory Pills when a specific category is selected */}
+        {availableSubcategories.length > 0 && (
+          <div data-testid="explore-subcategory-pills" className="flex flex-wrap gap-1.5 pt-1 border-t border-[#EAE6F0]">
+            <button
+              type="button"
+              onClick={() => setSelectedSubcategory('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                selectedSubcategory === 'all'
+                  ? 'bg-[#24212B] text-white'
+                  : 'bg-[#FAF9FC] border border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
+              }`}
+            >
+              All {enabledCategories.find((c) => c.id === selectedCategory)?.shortLabel || 'Types'}
+            </button>
+            {availableSubcategories.map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setSelectedSubcategory(sub.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                  selectedSubcategory === sub.id
+                    ? 'bg-[#24212B] text-white'
+                    : 'bg-[#FAF9FC] border border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
+                }`}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Filters + Results Grid */}
@@ -335,10 +470,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
             <div>
               <label className="block font-medium text-[#211B2B] mb-1">
-                Cosmetic Grade
+                Condition
               </label>
               <select
-                aria-label="Sidebar filter by cosmetic grade"
+                aria-label="Sidebar filter by condition"
                 value={catalogFilters.grade}
                 onChange={(e) =>
                   onCatalogFiltersChange({
@@ -348,10 +483,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
               >
-                <option value="all">All Cosmetic Grades</option>
-                <option value="Grade A">Excellent (Grade A)</option>
-                <option value="Grade B">Very Good (Grade B)</option>
-                <option value="Grade C">Good (Grade C)</option>
+                <option value="all">All Conditions</option>
+                <option value="Grade A">Excellent</option>
+                <option value="Grade B">Very Good</option>
+                <option value="Grade C">Good</option>
               </select>
             </div>
 
@@ -497,6 +632,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
+                checked={starterPacksFilterActive}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setStarterPacksFilterActive(checked);
+                  if (checked) setDealsFilterActive(false);
+                }}
+                className="rounded border-[#EAE6F0] accent-[#A981FF]"
+              />
+              <span className="text-[#211B2B]">Starter Packs &amp; vendor bundles only</span>
+            </label>
+
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
                 checked={dealsFilterActive}
                 onChange={(e) => setDealsFilterActive(e.target.checked)}
                 className="rounded border-[#EAE6F0] accent-[#A981FF]"
@@ -531,7 +680,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           {filtered.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#EAE6F0] p-10 text-center space-y-3">
               <p className="text-sm font-medium text-[#211B2B]">
-                No matching pre-owned products found.
+                {starterPacksFilterActive
+                  ? 'No matching Starter Packs found.'
+                  : 'No matching pre-owned products found.'}
               </p>
               <button
                 type="button"
@@ -542,17 +693,23 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
-              {filtered.map((item) => (
-                <ProductCard
-                  key={item.id}
-                  listing={item}
-                  onViewDetails={onViewDetails}
-                  onAddToCart={onAddToCart}
-                  isSaved={savedItemIds.includes(item.id)}
-                  onToggleSave={onToggleSave}
-                />
-              ))}
+            <div
+              data-testid="explore-grid-ambient-wash"
+              className="rounded-3xl p-2.5 sm:p-4 bg-[radial-gradient(ellipse_at_top_left,rgba(208,188,252,0.24),transparent_52%),radial-gradient(ellipse_at_bottom_right,rgba(169,129,255,0.18),transparent_55%),#FAF8F4] border border-[#D0BCFC]/45"
+            >
+              <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4">
+                {filtered.map((item) => (
+                  <ProductCard
+                    key={item.id}
+                    listing={item}
+                    vendors={vendors}
+                    onViewDetails={onViewDetails}
+                    onAddToCart={onAddToCart}
+                    isSaved={savedItemIds.includes(item.id)}
+                    onToggleSave={onToggleSave}
+                  />
+                ))}
+              </div>
             </div>
           )}
         </div>

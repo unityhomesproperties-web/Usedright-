@@ -23,7 +23,6 @@ import {
   Wrench,
   Gift,
   ExternalLink,
-  CreditCard,
   ChevronDown,
   ChevronUp,
   BookOpen,
@@ -62,6 +61,14 @@ import {
   isDeliveryPinAllowedForViewer,
 } from '../../utils/orderStatusUi';
 import { SmartImage } from '../common/SmartImage';
+import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
+import {
+  DeliveryTruck3DIcon,
+  DocumentActivity3DIcon,
+  ProtectionShield3DIcon,
+  VendorStore3DIcon,
+  VerifiedCheck3DIcon,
+} from '../common/UrPlug3DIcons';
 
 interface OrderDetailViewProps {
   order: Order;
@@ -283,7 +290,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
     setWarrantyModalOpen(false);
     setClaimDescription('');
     setClaimAttachmentName('');
-    setClaimSuccessNotice('3-Month Warranty claim submitted. The vendor and UsedRight Support have been notified.');
+    setClaimSuccessNotice('3-Month Warranty claim submitted. The vendor and UrPlug Support have been notified.');
   };
 
   const handleSubmitDeliveryProblem = (e: React.FormEvent) => {
@@ -397,7 +404,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         <div className="p-3.5 rounded-2xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B] flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-[#A981FF] shrink-0" />
           <span>
-            Delivery report recorded. Both the vendor and UsedRight Support have been notified in your notifications and audit log.
+            Delivery report recorded. Both the vendor and UrPlug Support have been notified in your notifications and audit log.
           </span>
         </div>
       )}
@@ -519,36 +526,6 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 : 'Gift recipient PIN & complaint escalation active without purchaser price exposure.'}
             </div>
           </div>
-        </div>
-      )}
-
-      {/* THIRD-PARTY PAYER & REFUND TRACEABILITY CARD */}
-      {order.payerInfo && viewerRole !== 'vendor' && (
-        <div
-          data-testid="order-detail-payer-card"
-          className="bg-white rounded-2xl border border-[#EAE6F0] p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-        >
-          <div className="flex items-start gap-2.5">
-            <CreditCard className="w-4 h-4 text-[#A981FF] shrink-0 mt-0.5" />
-            <div>
-              <div className="font-semibold text-[#211B2B]">
-                Paid on Behalf of Order Owner by {order.payerInfo.payerName}
-              </div>
-              <div className="text-[11px] text-[#716B7B]">
-                {order.paymentRequestReference ? `Request ${order.paymentRequestReference} · ` : ''}
-                Payment Ref:{' '}
-                <span className="font-mono text-[#211B2B]">
-                  {order.payerInfo.paymentProviderRef || order.transactionNumber}
-                </span>
-              </div>
-              {order.refundTargetSummary && (
-                <div className="text-[11px] text-[#30102F] mt-0.5">{order.refundTargetSummary}</div>
-              )}
-            </div>
-          </div>
-          <span className="px-2.5 py-1 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0] text-[11px] font-medium text-[#4A4356]">
-            Refunds trace to original payment channel
-          </span>
         </div>
       )}
 
@@ -697,46 +674,53 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                   <div className="sm:col-span-2 text-[#C53030] font-medium">{altError}</div>
                 )}
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">Recipient Full Name</label>
+                  <label htmlFor="order-alt-name" className="block font-medium text-[#211B2B] mb-1">Recipient Full Name</label>
                   <input
+                    id="order-alt-name"
                     type="text"
                     required
+                    autoComplete="name"
                     value={altName}
                     onChange={(e) => setAltName(e.target.value)}
                     placeholder="e.g. Tolu Olayinka"
-                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">Recipient Phone</label>
+                  <label htmlFor="order-alt-phone" className="block font-medium text-[#211B2B] mb-1">Recipient Phone</label>
                   <input
+                    id="order-alt-phone"
                     type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     required
                     value={altPhone}
                     onChange={(e) => setAltPhone(e.target.value)}
                     placeholder="0803 111 2222"
-                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">Relationship</label>
+                  <label htmlFor="order-alt-relationship" className="block font-medium text-[#211B2B] mb-1">Relationship</label>
                   <input
+                    id="order-alt-relationship"
                     type="text"
                     required
                     value={altRelationship}
                     onChange={(e) => setAltRelationship(e.target.value)}
                     placeholder="e.g. Spouse, Office Reception"
-                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">Handover Note (Optional)</label>
+                  <label htmlFor="order-alt-note" className="block font-medium text-[#211B2B] mb-1">Handover Note (Optional)</label>
                   <input
+                    id="order-alt-note"
                     type="text"
                     value={altNote}
                     onChange={(e) => setAltNote(e.target.value)}
                     placeholder="e.g. At front security desk"
-                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
                   />
                 </div>
                 <div className="sm:col-span-2 flex justify-end">
@@ -758,7 +742,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         </div>
       )}
 
-      {/* TOP ORDER & ESCROW STATUS OVERVIEW */}
+      {/* TOP ORDER & INSPECTION STATUS OVERVIEW */}
       <div
         data-testid="order-status-overview"
         className="bg-white rounded-2xl border border-[#EAE6F0] p-4 sm:p-5 space-y-4"
@@ -770,8 +754,8 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             </h2>
             <p className="text-[11px] text-[#716B7B]">
               {order.deliveryMethod === 'physical_pickup'
-                ? 'In-Store Pickup fulfilment & protected inspection flow'
-                : 'Vendor-managed delivery & protected inspection flow'}
+                ? 'In-Store Pickup fulfilment & post-delivery inspection flow'
+                : 'Vendor-managed delivery & post-delivery inspection flow'}
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-xs font-medium text-[#30102F]">
@@ -779,16 +763,16 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           </span>
         </div>
 
-        {/* Distinct Status Grid: Order, Payment, Delivery, Inspection */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-          <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+        {/* Unified 4-Cell Status Strip (reduces nested card boxes) */}
+        <div className="rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] divide-y sm:divide-y-0 sm:divide-x divide-[#EAE6F0] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 text-xs overflow-hidden">
+          <div className="p-3">
             <div className="text-[10px] font-medium text-[#716B7B]">Order Stage</div>
             <div className="font-semibold text-[#211B2B] mt-0.5 leading-snug">
               {orderSummary.orderStatusLabel}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
-            <div className="text-[10px] font-medium text-[#716B7B]">Payment Status</div>
+          <div className="p-3">
+            <div className="text-[10px] font-medium text-[#716B7B]">Order Protection</div>
             <div
               className={`font-semibold mt-0.5 leading-snug ${
                 orderSummary.paymentTone === 'paused' || orderSummary.paymentTone === 'refunded'
@@ -801,7 +785,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               {orderSummary.paymentStatusLabel}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+          <div className="p-3">
             <div className="text-[10px] font-medium text-[#716B7B]">Delivery Status</div>
             <div
               className={`font-semibold mt-0.5 leading-snug ${
@@ -815,7 +799,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               {orderSummary.deliveryStatusLabel}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC]">
+          <div className="p-3 bg-[#F5F0FF]/80">
             <div className="text-[10px] font-medium text-[#5B37B7]">
               {inspectionHours}h Inspection Status
             </div>
@@ -1009,7 +993,11 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 </span>
               )}
               <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
-                Condition: {mapCosmeticGrade(variation?.grade || order.listing.cosmeticGrade).label} ({variation?.grade || order.listing.cosmeticGrade}) · Pre-Owned
+                Condition:{' '}
+                {viewerRole === 'buyer'
+                  ? formatCustomerConditionLabel(variation?.grade || order.listing.cosmeticGrade)
+                  : `${mapCosmeticGrade(variation?.grade || order.listing.cosmeticGrade).label} (${variation?.grade || order.listing.cosmeticGrade})`}{' '}
+                · Pre-Owned
               </span>
             </div>
 
@@ -1032,18 +1020,18 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         </div>
       </div>
 
-      {/* Payment Hold, Inspection & Vendor-Managed Dispatch Grid */}
+      {/* Inspection, Fees & Vendor-Managed Dispatch Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3">
           <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#A981FF]" />
-            Payment Hold, Fees &amp; Inspection Window
+            <ProtectionShield3DIcon className="w-6 h-6 shrink-0" />
+            Inspection Window &amp; Payment Breakdown
           </h3>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-[#716B7B]">Hold Status</span>
+              <span className="text-[#716B7B]">Order Status</span>
               <span className="font-medium text-[#211B2B]">
-                {paymentHold?.status || 'Payment Received'}
+                {orderSummary.paymentStatusLabel}
               </span>
             </div>
             <div className="flex justify-between">
@@ -1089,7 +1077,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                   <span className="tabular-nums">{formatNaira(feeBase)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#716B7B]">Customer Platform Service Fee (Up to 0.7%)</span>
+                  <span className="text-[#716B7B]">Service fee (Up to 0.5%)</span>
                   <span className="tabular-nums">{formatNaira(customerFee)}</span>
                 </div>
                 <div className="flex justify-between">
@@ -1171,7 +1159,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         {/* Vendor-Managed Dispatch & Party Card */}
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3">
           <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-            <Truck className="w-4 h-4 text-[#A981FF]" />
+            <DeliveryTruck3DIcon className="w-6 h-6 shrink-0" />
             Vendor-Managed Delivery &amp; Party Info
           </h3>
           <div className="space-y-2 text-xs">
@@ -1257,9 +1245,9 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => onViewVendorStorefront(order.listing.sellerId)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7E4EF2] hover:underline pt-1"
+                className="inline-flex items-center gap-2 text-xs font-medium text-[#7E4EF2] hover:underline pt-1"
               >
-                <Store className="w-3.5 h-3.5" />
+                <VendorStore3DIcon className="w-5 h-5 shrink-0" />
                 Visit {order.vendorName || order.listing.sellerName} Storefront
               </button>
             )}
@@ -1276,8 +1264,8 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EAE6F0] pb-3.5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#A981FF]" />
+              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                <ProtectionShield3DIcon className="w-6 h-6 shrink-0" />
                 {orderWarranty.durationMonths}-Month Vendor Hardware Warranty
               </h3>
               <span className="px-2 py-0.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] font-mono text-[11px] text-[#30102F]">
@@ -1295,7 +1283,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-[#716B7B] mt-1">
-              Backed by {orderWarranty.vendorName} ({orderWarranty.vendorNumber}) · Separate from the {inspectionHours}-hour escrow inspection window
+              Backed by {orderWarranty.vendorName} ({orderWarranty.vendorNumber}) · Separate from the {inspectionHours}-hour post-delivery inspection window
             </p>
           </div>
 
@@ -1324,8 +1312,8 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-          <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
+        <div className="rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] divide-y sm:divide-y-0 sm:divide-x divide-[#EAE6F0] grid grid-cols-1 sm:grid-cols-3 text-xs overflow-hidden">
+          <div className="p-3">
             <div className="text-[11px] text-[#716B7B]">Warranty Start Date</div>
             <div className="font-semibold text-[#211B2B] mt-0.5">
               {orderWarranty.startDate
@@ -1333,7 +1321,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 : 'Activates upon verified delivery'}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
+          <div className="p-3">
             <div className="text-[11px] text-[#716B7B]">Warranty Expiry Date</div>
             <div className="font-semibold text-[#211B2B] mt-0.5">
               {orderWarranty.expiryDate
@@ -1341,7 +1329,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 : `${orderWarranty.durationMonths} calendar months after delivery`}
             </div>
           </div>
-          <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
+          <div className="p-3">
             <div className="text-[11px] text-[#716B7B]">Device / IMEI Snapshot</div>
             <div className="font-mono text-[#211B2B] mt-0.5 truncate">
               {orderWarranty.serialOrImei || order.listing.imeiOrSerial || 'Recorded in order'}
@@ -1358,13 +1346,13 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           </div>
         )}
 
-        <div className="border border-[#EAE6F0] rounded-xl overflow-hidden">
+        <div className="border-t border-[#EAE6F0] pt-2">
           <button
             type="button"
             data-testid="toggle-warranty-terms"
             aria-expanded={warrantyTermsExpanded}
             onClick={() => setWarrantyTermsExpanded((v) => !v)}
-            className="w-full px-3.5 py-2.5 bg-[#FAF9FC] hover:bg-[#F5F0FF] flex items-center justify-between text-xs font-medium text-[#211B2B] transition-colors"
+            className="w-full py-2 flex items-center justify-between text-xs font-medium text-[#211B2B] hover:text-[#5B37B7] transition-colors"
           >
             <span>Warranty Coverage &amp; Exclusion Terms</span>
             <span className="inline-flex items-center gap-1 text-[11px] text-[#5B37B7]">
@@ -1377,8 +1365,8 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             </span>
           </button>
           {warrantyTermsExpanded && (
-            <div className="p-3.5 bg-white border-t border-[#EAE6F0] grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-1.5">
+            <div className="pt-2.5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs border-t border-[#EAE6F0]">
+              <div className="space-y-1.5">
                 <div className="font-semibold text-[#211B2B]">Covered Under Warranty</div>
                 <ul className="space-y-1 text-[11px] text-[#4A4356]">
                   {orderWarranty.coveredTerms.map((term, i) => (
@@ -1386,7 +1374,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                   ))}
                 </ul>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-1.5">
+              <div className="space-y-1.5">
                 <div className="font-semibold text-[#211B2B]">Excluded from Coverage</div>
                 <ul className="space-y-1 text-[11px] text-[#4A4356]">
                   {orderWarranty.excludedTerms.map((term, i) => (
@@ -1438,7 +1426,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
       <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#A981FF]" />
+            <DocumentActivity3DIcon className="w-6 h-6 shrink-0" />
             Order Activity History ({order.events.length})
           </h3>
           {order.events.length > 2 && (
@@ -1461,7 +1449,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         <div className="space-y-2.5">
           {(activityExpanded ? order.events : order.events.slice(-2)).map((ev, idx) => (
             <div key={idx} className="flex items-start gap-2.5 text-xs">
-              <CheckCircle2 className="w-4 h-4 text-[#A981FF] shrink-0 mt-0.5" />
+              <VerifiedCheck3DIcon className="w-5 h-5 shrink-0 mt-0.5" />
               <div>
                 <div className="text-[#211B2B] font-medium">{ev.title}</div>
                 <div className="text-[11px] text-[#716B7B]">{ev.time}</div>
@@ -1473,7 +1461,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
 
       {(onOpenPolicyCentre || onOpenHelp) && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#FAF8F4] border border-[#EAE6F0] text-xs text-[#716B7B]">
-          <span>Questions about delivery, escrow hold, or warranty terms?</span>
+          <span>Questions about delivery, inspection protection, or warranty terms?</span>
           <div className="flex items-center gap-4">
             {onOpenHelp && (
               <button
@@ -1508,7 +1496,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         >
           <form
             onSubmit={handleSubmitWarrantyClaimForm}
-            className="bg-white max-w-md w-full rounded-2xl border border-[#EAE6F0] p-5 space-y-3.5 shadow-xl text-xs"
+            className="bg-white max-w-md w-full rounded-2xl border border-[#EAE6F0] p-5 space-y-3.5 shadow-xl text-xs max-h-[92dvh] overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between border-b border-[#EAE6F0] pb-3">
               <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
@@ -1526,7 +1514,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             </div>
 
             <div className="p-2.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F]">
-              Warranty claims route directly to {orderWarranty.vendorName} (with UsedRight Support oversight) for repair, diagnostic check, or replacement. Completed escrow settlements are not reversed by warranty claims.
+              Warranty claims route directly to {orderWarranty.vendorName} (with UrPlug Support oversight) for repair, diagnostic check, or replacement. Completed order settlements are not reversed by warranty claims.
             </div>
 
             {claimError && (
@@ -1536,11 +1524,12 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             )}
 
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">Hardware Fault Category</label>
+              <label htmlFor="warranty-claim-category" className="block font-medium text-[#211B2B] mb-1">Hardware Fault Category</label>
               <select
+                id="warranty-claim-category"
                 value={claimCategory}
                 onChange={(e) => setClaimCategory(e.target.value as WarrantyClaimCategory)}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B]"
+                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B] text-base sm:text-xs"
               >
                 {WARRANTY_CLAIM_CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -1551,29 +1540,31 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             </div>
 
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">
+              <label htmlFor="warranty-claim-description" className="block font-medium text-[#211B2B] mb-1">
                 Describe the Hardware Issue
               </label>
               <textarea
+                id="warranty-claim-description"
                 rows={3}
                 required
                 value={claimDescription}
                 onChange={(e) => setClaimDescription(e.target.value)}
                 placeholder="Explain when the issue started and what symptoms appear during normal use..."
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-base sm:text-xs"
               />
             </div>
 
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">
+              <label htmlFor="warranty-claim-attachment" className="block font-medium text-[#211B2B] mb-1">
                 Supporting Photo / Video Filename (Optional)
               </label>
               <input
+                id="warranty-claim-attachment"
                 type="text"
                 value={claimAttachmentName}
                 onChange={(e) => setClaimAttachmentName(e.target.value)}
                 placeholder="e.g. battery_drain_diagnostic.mp4"
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-base sm:text-xs"
               />
             </div>
 
@@ -1606,7 +1597,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         >
           <form
             onSubmit={handleSubmitDeliveryProblem}
-            className="bg-white max-w-md w-full rounded-2xl border border-[#EAE6F0] p-5 space-y-4 shadow-xl text-xs"
+            className="bg-white max-w-md w-full rounded-2xl border border-[#EAE6F0] p-5 space-y-4 shadow-xl text-xs max-h-[92dvh] overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between border-b border-[#EAE6F0] pb-3">
               <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
@@ -1624,11 +1615,12 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             </div>
 
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">Issue Type</label>
+              <label htmlFor="delivery-problem-type" className="block font-medium text-[#211B2B] mb-1">Issue Type</label>
               <select
+                id="delivery-problem-type"
                 value={problemType}
                 onChange={(e) => setProblemType(e.target.value as DeliveryProblemType)}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B]"
+                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B] text-base sm:text-xs"
               >
                 <option value="reschedule_requested">Request Delivery Reschedule</option>
                 <option value="overdue_dispatch">Overdue Dispatch / No Tracking Update</option>
@@ -1640,28 +1632,30 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
 
             {problemType === 'reschedule_requested' && (
               <div>
-                <label className="block font-medium text-[#211B2B] mb-1">
+                <label htmlFor="delivery-problem-date" className="block font-medium text-[#211B2B] mb-1">
                   Preferred Delivery Date / Time
                 </label>
                 <input
+                  id="delivery-problem-date"
                   type="text"
                   value={problemRescheduleDate}
                   onChange={(e) => setProblemRescheduleDate(e.target.value)}
                   placeholder="e.g. Tomorrow afternoon (2:00 PM – 5:00 PM)"
-                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-base sm:text-xs"
                 />
               </div>
             )}
 
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">Details</label>
+              <label htmlFor="delivery-problem-details" className="block font-medium text-[#211B2B] mb-1">Details</label>
               <textarea
+                id="delivery-problem-details"
                 rows={3}
                 required
                 value={problemDetails}
                 onChange={(e) => setProblemDetails(e.target.value)}
                 placeholder="Explain what happened or when the dispatcher should arrive..."
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-base sm:text-xs"
               />
             </div>
 

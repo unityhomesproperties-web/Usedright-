@@ -34,10 +34,13 @@ import {
 } from '../../types/marketplace';
 import { formatNaira } from '../../utils/marketplace';
 import {
+  formatVariationAttributesSummary,
   getListingStartingPrice,
+  getVariationAvailableStock,
   isBodyReplacedListing,
   isCustomisedListing,
 } from '../../utils/productConfig';
+import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
 import { hasStaffPermission, StaffProfileDto } from '../../server/governance';
 import {
   addInvestigationNoteApi,
@@ -1596,6 +1599,8 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
   const [page, setPage] = useState(1);
   const [data, setData] = useState<PaginatedResult<DeviceListing> | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [expandedVariantIds, setExpandedVariantIds] = useState<Record<string, boolean>>({});
+  const [expandedAuditIds, setExpandedAuditIds] = useState<Record<string, boolean>>({});
 
   const [customiseOverview, setCustomiseOverview] = useState<{
     listings: DeviceListing[];
@@ -1731,8 +1736,12 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
                 const startSummary = getListingStartingPrice(l);
                 const custom = isCustomisedListing(l);
                 const bodyRep = isBodyReplacedListing(l);
+                const variantsOpen = Boolean(expandedVariantIds[l.id]);
+                const auditOpen = Boolean(expandedAuditIds[l.id]);
+                const auditLogs = l.recentInventoryAuditLogs || [];
                 return (
-              <tr key={l.id} className="hover:bg-[#FAF9FC]">
+              <React.Fragment key={l.id}>
+              <tr className="hover:bg-[#FAF9FC]">
                 <td className="py-2.5 px-4">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold text-[#211B2B]">{l.title}</span>
@@ -1747,9 +1756,35 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] text-[#716B7B]">
-                    {l.sellerName} · {startSummary.availableGrades.join(' / ')} · {l.sellerVerified ? 'CAC Verified Vendor' : 'Unverified'}
-                    {l.variations && l.variations.length > 1 ? ` · ${l.variations.length} configs` : ''}
+                  <div className="text-[11px] text-[#716B7B] flex flex-wrap items-center gap-2 mt-0.5">
+                    <span>
+                      {l.sellerName} · {startSummary.availableGrades.join(' / ')} · {l.sellerVerified ? 'CAC Verified Vendor' : 'Unverified'}
+                      {l.variations && l.variations.length > 0 ? ` · ${l.variations.length} configs` : ''}
+                    </span>
+                    {l.variations && l.variations.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid={`admin-inspect-variants-${l.id}`}
+                        onClick={() =>
+                          setExpandedVariantIds((prev) => ({ ...prev, [l.id]: !prev[l.id] }))
+                        }
+                        className="px-2 py-0.5 rounded bg-[#F5F0FF] border border-[#D0BCFC] text-[#6B3FA0] font-semibold hover:border-[#A981FF]"
+                      >
+                        {variantsOpen ? 'Hide Variants' : `Inspect Variants (${l.variations.length})`}
+                      </button>
+                    )}
+                    {auditLogs.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid={`admin-inspect-audit-${l.id}`}
+                        onClick={() =>
+                          setExpandedAuditIds((prev) => ({ ...prev, [l.id]: !prev[l.id] }))
+                        }
+                        className="px-2 py-0.5 rounded bg-white border border-[#EAE6F0] text-[#211B2B] font-medium hover:border-[#A981FF]"
+                      >
+                        {auditOpen ? 'Hide Audit Logs' : `Audit History (${auditLogs.length})`}
+                      </button>
+                    )}
                   </div>
                 </td>
                 <td className="py-2.5 px-4 font-mono tabular-nums">
@@ -1792,6 +1827,83 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
                   </button>
                 </td>
               </tr>
+              {variantsOpen && l.variations && l.variations.length > 0 && (
+                <tr className="bg-[#FAF8F4]">
+                  <td colSpan={4} className="px-4 py-3">
+                    <div className="rounded-xl bg-white border border-[#EAE6F0] overflow-x-auto">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="bg-[#FAF9FC] border-b border-[#EAE6F0] text-[#716B7B]">
+                          <tr>
+                            <th className="py-2 px-3 font-medium">Configuration</th>
+                            <th className="py-2 px-3 font-medium">Condition / Grade</th>
+                            <th className="py-2 px-3 font-medium">Price</th>
+                            <th className="py-2 px-3 font-medium">Avail / Raw</th>
+                            <th className="py-2 px-3 font-medium">Reserved</th>
+                            <th className="py-2 px-3 font-medium">Sold</th>
+                            <th className="py-2 px-3 font-medium">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EAE6F0]">
+                          {l.variations.map((v) => {
+                            const avail = getVariationAvailableStock(v);
+                            const raw = Math.max(0, Math.floor(v.stockQuantity ?? 0));
+                            const st = v.disabled ? 'Disabled' : avail <= 0 ? 'Sold Out' : 'In Stock';
+                            return (
+                              <tr key={v.id}>
+                                <td className="py-2 px-3 font-medium text-[#211B2B]">
+                                  {formatVariationAttributesSummary(v, l.category)}
+                                </td>
+                                <td className="py-2 px-3 text-[#4A4356]">
+                                  {formatCustomerConditionLabel(v.grade || v.cosmeticGrade)} ({v.grade})
+                                </td>
+                                <td className="py-2 px-3 font-mono">{formatNaira(v.price)}</td>
+                                <td className="py-2 px-3 font-mono">{avail} / {raw}</td>
+                                <td className="py-2 px-3 font-mono">{v.reservedQuantity ?? 0}</td>
+                                <td className="py-2 px-3 font-mono">{v.soldQuantity ?? 0}</td>
+                                <td className="py-2 px-3">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded font-semibold ${
+                                      st === 'In Stock'
+                                        ? 'bg-[#F0F9F4] text-[#238653]'
+                                        : st === 'Disabled'
+                                        ? 'bg-[#24212B] text-white'
+                                        : 'bg-[#FFF5F5] text-[#C53030]'
+                                    }`}
+                                  >
+                                    {st}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </td>
+                </tr>
+              )}
+              {auditOpen && auditLogs.length > 0 && (
+                <tr className="bg-[#FAF8F4]">
+                  <td colSpan={4} className="px-4 py-3">
+                    <div className="rounded-xl bg-white border border-[#EAE6F0] p-3 space-y-1.5 text-[11px]">
+                      <div className="font-semibold text-[#211B2B]">Recent Inventory Audit Trail</div>
+                      {auditLogs.map((log) => (
+                        <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 py-1 border-t border-[#EAE6F0]">
+                          <div>
+                            <span className="font-semibold text-[#24212B]">{log.action}</span>{' '}
+                            <span className="text-[#716B7B]">by {log.actorRole}</span>
+                            {log.reason ? <span className="text-[#4A4356]"> — {log.reason}</span> : null}
+                          </div>
+                          <div className="font-mono text-[#716B7B]">
+                            {log.createdAt}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </React.Fragment>
                 );
               })}
           </tbody>

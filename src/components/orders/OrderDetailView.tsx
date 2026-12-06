@@ -987,9 +987,39 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
               <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
                 Colour: {variation?.color || order.listing.color}
               </span>
+              {(variation?.ram || order.listing.ram) && (
+                <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
+                  RAM: {variation?.ram || order.listing.ram}
+                </span>
+              )}
               {(variation?.storage || order.listing.storage) && (
                 <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
                   Storage: {variation?.storage || order.listing.storage}
+                </span>
+              )}
+              {(variation?.caseSize || order.listing.caseSize) && (
+                <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
+                  Case Size: {variation?.caseSize || order.listing.caseSize}
+                </span>
+              )}
+              {variation?.bandSize && (
+                <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
+                  Band: {variation.bandSize}
+                </span>
+              )}
+              {(variation?.connectivity || order.listing.connectivity) && (
+                <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
+                  Connectivity: {variation?.connectivity || order.listing.connectivity}
+                </span>
+              )}
+              {(variation?.edition || order.listing.edition) && (
+                <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
+                  Edition: {variation?.edition || order.listing.edition}
+                </span>
+              )}
+              {variation?.processor && (
+                <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">
+                  Chip: {variation.processor}
                 </span>
               )}
               <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0]">

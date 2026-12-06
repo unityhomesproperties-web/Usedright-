@@ -388,26 +388,33 @@ paymentsFinanceRouter.post('/payments/initialize', requireAuth(), paymentRateLim
 
     // Reserve inventory slots in PostgreSQL (skip on immediately simulated failed demo checkout)
     if (demoOutcome !== 'failed') {
-      for (const ci of cartItems) {
-        if (ci.starterPackId && ci.starterPackItems?.length) {
-          for (const comp of ci.starterPackItems) {
+      try {
+        for (const ci of cartItems) {
+          if (ci.starterPackId && ci.starterPackItems?.length) {
+            for (const comp of ci.starterPackItems) {
+              await createInventoryReservation({
+                listingId: comp.listingId,
+                variationId: null,
+                sessionReference: reference,
+                buyerUid: buyerId,
+                quantity: ci.quantity * Math.max(1, comp.quantity ?? comp.quantityRequired ?? 1),
+                ttlMinutes: 15,
+              });
+            }
+          } else {
             await createInventoryReservation({
-              listingId: comp.listingId,
+              listingId: ci.listing.id,
+              variationId: ci.selectedVariation?.id ?? null,
               sessionReference: reference,
               buyerUid: buyerId,
-              quantity: ci.quantity * Math.max(1, comp.quantity ?? comp.quantityRequired ?? 1),
+              quantity: ci.quantity,
               ttlMinutes: 15,
             });
           }
-        } else {
-          await createInventoryReservation({
-            listingId: ci.listing.id,
-            sessionReference: reference,
-            buyerUid: buyerId,
-            quantity: ci.quantity,
-            ttlMinutes: 15,
-          });
         }
+      } catch (reserveErr) {
+        await releaseInventoryReservationsForSession(reference).catch(() => {});
+        throw reserveErr;
       }
     }
 

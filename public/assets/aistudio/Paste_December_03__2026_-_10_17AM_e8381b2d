@@ -1,0 +1,820 @@
+URPLUG: UNIVERSAL PRODUCT VARIANTS, DYNAMIC STOCK AVAILABILITY AND IMAGE-BASED COLOUR SELECTION
+
+Role
+
+Act as a senior full-stack marketplace engineer, database architect, senior e-commerce UI/UX designer, product catalogue specialist and conversion-rate optimisation expert.
+
+Implement a complete, connected product-configuration and inventory-selection system across the existing UrPlug marketplace.
+
+The system must support phones, laptops, tablets, smartwatches, audio devices and other gadgets.
+
+The implementation must cover:
+
+* Vendor product uploads.
+* Product and variant management.
+* Backend inventory and pricing.
+* Customer product detail pages.
+* Dynamic availability indicators.
+* Product image switching.
+* Cart.
+* Buy Now.
+* Checkout.
+* Vendor dashboards.
+* Admin inventory oversight.
+
+This is a feature improvement to the existing UrPlug application. Do not rebuild the marketplace or disrupt existing functionality.
+
+1. THE CORE EXPERIENCE WE WANT TO REPRODUCE
+
+Study the two supplied reference videos again.
+
+Reproduce the demonstrated product-selection behaviour, not just the appearance of the selectors.
+
+The customer selects product configurations, and the availability of colours, storage, grades and other options changes dynamically according to actual inventory.
+
+For example, a customer selecting Grade A should not see every Blue device as unavailable simply because Blue, 128GB, Grade A has sold out.
+
+Blue might still be available in Grade A at 256GB, or in Grade B at 128GB.
+
+The system must understand availability for every individual combination.
+
+The same logic must work for every applicable product category, not just phones.
+
+2. PRODUCT DETAIL PAGE: FOLLOW THE REFERENCE SELECTION ORDER
+
+This is a very important design requirement.
+
+The product detail page must present the selectors immediately after the product image gallery.
+
+Use this visual order:
+
+1. Product image gallery.
+2. Choose Your Colour.
+3. Choose Your Storage or relevant memory/configuration options.
+4. Choose Your Condition or Grade, where applicable.
+5. Other category-specific options.
+6. Relevant product information and disclosures.
+7. Warranty and 30-day eligible returns.
+8. Compatible accessories and additional information.
+9. Purchase actions.
+
+The colour selector must not be buried underneath long product descriptions, technical specifications, vendor information or other secondary sections.
+
+Customers should see the colour options immediately after viewing the product photographs.
+
+Important colour-selection experience
+
+When a customer chooses Black, Blue, White, Silver or another available colour:
+
+* Update the selected colour immediately.
+* Update the main product photograph to the selected colour’s actual images.
+* Update the thumbnail gallery to show photographs of that colour.
+* Clearly highlight the selected colour.
+* Display the colour name beside or underneath the selected swatch.
+* Preserve the current selection while the customer changes storage or grade, provided that combination exists.
+
+This is essential.
+
+Customers must not have to scroll back up to discover what the selected colour looks like.
+
+The image gallery and colour selectors must remain visually connected.
+
+When the customer selects another colour, the visible gallery should immediately show the corresponding photographs without requiring a page refresh.
+
+Use genuine vendor-uploaded images associated with the relevant colour and configuration. Never fabricate product photographs.
+
+If a particular colour does not have separate images, use the existing valid shared product images and clearly identify that colour-specific photographs are unavailable. Do not show photographs of another colour as though they were the selected device.
+
+3. UNIVERSAL DYNAMIC VARIANT AND INVENTORY LOGIC
+
+Implement one reusable backend system for product configurations.
+
+Each product may have different configuration attributes depending on its category.
+
+The system must not assume that every gadget has the same attributes.
+
+However, every sellable configuration must have its own stock, price and availability.
+
+A sellable configuration is the complete combination of the relevant options for that product.
+
+For example, a phone configuration could be:
+
+* Blue.
+* 128GB.
+* Grade A.
+* 2 units available.
+* ₦650,000.
+
+Another configuration of the same parent listing could be:
+
+* Blue.
+* 256GB.
+* Grade A.
+* 1 unit available.
+* ₦720,000.
+
+Another:
+
+* Black.
+* 128GB.
+* Grade B.
+* 3 units available.
+* ₦600,000.
+
+These are independent inventory records.
+
+Stock, prices, condition disclosures and images must never be incorrectly shared between configurations.
+
+Availability rules
+
+For every product selector:
+
+1. Read the actual configurations belonging to the current parent listing.
+2. Determine which combinations have available stock.
+3. Display available options as selectable.
+4. Display combinations that are completely unavailable as Sold out.
+5. Recalculate availability whenever the customer changes a selection.
+6. Update the available choices for the remaining selectors.
+7. Update the displayed price using the exact selected configuration.
+8. Never allow an unavailable combination to be purchased.
+
+An option should be shown as available if at least one valid in-stock configuration matches the customer’s current selections and that option.
+
+For example:
+
+Colour	Storage	Grade	Quantity	Status
+Blue	128GB	A	0	Sold out
+Blue	128GB	B	4	Available
+Blue	256GB	A	2	Available
+Blue	256GB	B	0	Sold out
+Black	128GB	A	3	Available
+Black	128GB	B	2	Available
+
+If the customer selects Blue and 128GB:
+
+* Grade A shows Sold out.
+* Grade B remains available.
+
+If the customer changes to Blue and 256GB:
+
+* Grade A becomes available.
+* Grade B shows Sold out.
+
+If the customer changes the colour to Black:
+
+* Both grades become available at 128GB.
+
+The system must calculate this from actual inventory, not hardcoded frontend conditions.
+
+When a customer changes an earlier selection
+
+Do not silently substitute another colour, memory size or condition.
+
+Preserve other selections when the new combination remains valid.
+
+If an existing selection becomes invalid:
+
+* Clearly indicate that the previous selection is no longer available.
+* Reset only the invalid dependent selection.
+* Ask the customer to select an available option.
+* Update the price only after a valid complete configuration has been selected.
+
+Never automatically substitute Grade B for Grade A, or 128GB for 256GB, without the customer’s agreement.
+
+4. CATEGORY-SPECIFIC CONFIGURATIONS
+
+The same dynamic inventory system must work across all relevant electronics categories.
+
+Use configurable attributes and category-specific validation rules.
+
+Do not create separate hardcoded inventory engines for every gadget type.
+
+A. Smartphones
+
+Support:
+
+* Colour.
+* Storage capacity.
+* Condition grade.
+* Network/SIM configuration where relevant.
+* Other genuine model-specific configurations.
+
+The customer selection order should be:
+
+Product images → Colour → Storage → Grade → Other applicable options.
+
+Vendors must be able to set different prices and quantities for each combination.
+
+For example:
+
+Black, 128GB, Grade A.
+
+Blue, 128GB, Grade B.
+
+Blue, 256GB, Grade A.
+
+White, 256GB, Grade B.
+
+Each combination has independent stock, price, condition disclosures and applicable images.
+
+Preserve the existing UrPlug Grade A and Grade B grading system and any other already-supported grades.
+
+B. Laptops
+
+Apply exactly the same inventory and availability logic to laptops.
+
+Support relevant configuration attributes such as:
+
+* Colour or exterior finish.
+* RAM capacity.
+* SSD/storage capacity.
+* Processor.
+* Graphics configuration, where applicable.
+* Screen size, where applicable.
+* Condition grade.
+* Keyboard layout, where relevant.
+* Other genuine configuration differences.
+
+Example:
+
+MacBook Pro
+
+Colour: Space Grey / Silver.
+
+RAM:
+
+* 8GB.
+* 16GB.
+* 32GB.
+
+Storage:
+
+* 256GB SSD.
+* 512GB SSD.
+* 1TB SSD.
+
+Condition:
+
+* Grade A.
+* Grade B.
+
+Each actual combination must have its own price and inventory.
+
+If Space Grey, 16GB RAM and 512GB SSD Grade A is sold out, that must not automatically mark every Space Grey laptop or every Grade A laptop as sold out.
+
+A different RAM, SSD or colour combination may still be available.
+
+On the customer page, use relevant labels such as “Choose Your RAM” and “Choose Your Storage” instead of using phone terminology everywhere.
+
+The vendor must be able to add only the configurations actually available.
+
+C. Tablets
+
+Support applicable options such as:
+
+* Colour.
+* Storage.
+* RAM, where applicable.
+* Wi-Fi or cellular configuration.
+* Screen size, where applicable.
+* Condition grade.
+
+Inventory availability must be calculated across the complete selected combination.
+
+D. Smartwatches
+
+Support relevant configuration options such as:
+
+* Case colour or finish.
+* Case size.
+* Band colour.
+* Band size.
+* GPS or GPS + Cellular.
+* Material or edition where applicable.
+* Condition grade.
+
+Example:
+
+Apple Watch:
+
+* 41mm / Midnight / GPS.
+* 41mm / Starlight / GPS.
+* 45mm / Midnight / GPS + Cellular.
+
+Each combination must have independent stock and pricing where the vendor offers it.
+
+Do not force irrelevant storage selectors onto watches that have no meaningful customer-selectable storage option.
+
+E. Audio Devices
+
+Support:
+
+* Product colour.
+* Model or generation where applicable.
+* Earbud or headphone type.
+* Connectivity configuration.
+* Wired or wireless options.
+* Charging case configuration where relevant.
+* Size or fit where applicable.
+* Condition grade.
+
+Examples include:
+
+* AirPods.
+* Wireless earbuds.
+* Headphones.
+* Speakers.
+* Other audio gadgets.
+
+A vendor may offer the same headphones in Black and White with different quantities and prices.
+
+If Black sells out, White must remain available.
+
+Do not introduce meaningless storage selectors for ordinary audio products.
+
+F. Other Gadgets and Electronics
+
+Apply the same system to other relevant UrPlug categories, including cameras, gaming devices, accessories and future gadget categories.
+
+The product category should determine which configuration attributes are relevant.
+
+The backend must support new category-specific attributes without requiring the entire variant system to be rewritten.
+
+5. VENDOR FRONTEND: COMPLETE CONFIGURATION AND STOCK UPLOAD
+
+Implement the vendor-side functionality so vendors can upload grouped product listings and manage every configuration accurately.
+
+The existing grouped product listing approach must remain intact.
+
+A vendor should create one parent product and add all available configurations under that listing.
+
+For example, one vendor-created MacBook listing can contain:
+
+Colour	RAM	SSD	Grade	Price	Quantity
+Space Grey	16GB	512GB	A	₦1,200,000	2
+Space Grey	16GB	512GB	B	₦1,100,000	1
+Silver	16GB	1TB	A	₦1,400,000	2
+
+These values are illustrative.
+
+Vendor must be able to:
+
+* Select product category and product model.
+* Add all available colours.
+* Add all relevant configuration attributes.
+* Add applicable grades.
+* Create only valid combinations.
+* Set price independently for every combination.
+* Set stock quantity independently for every combination.
+* Upload photographs for each colour.
+* Upload configuration-specific photographs where necessary.
+* Add battery health or relevant condition details for pre-owned devices.
+* Save drafts.
+* Publish the parent listing once all required configurations are complete.
+* Edit configurations individually.
+* Add new configurations later.
+* Disable unavailable configurations.
+* View sold-out combinations.
+* Monitor stock per combination.
+* See sales per combination.
+
+Configuration management interface
+
+Use a clear, easy-to-manage table or grid inside the existing vendor upload experience.
+
+Avoid requiring vendors to create a fresh listing for every colour, RAM size, storage size or grade.
+
+Do not force vendors to offer every theoretical combination.
+
+For example, if a vendor only has:
+
+* Black, 128GB, Grade A.
+* Blue, 256GB, Grade B.
+
+The vendor must be able to publish just those two combinations.
+
+The system must not automatically generate Black 256GB Grade A or Blue 128GB Grade B.
+
+Only explicitly created configurations are sellable.
+
+Bulk configuration tools
+
+Where helpful, support controlled bulk actions for vendors, such as:
+
+* Adding several colours.
+* Adding several storage options.
+* Applying common images.
+* Copying a configuration to create another one.
+
+However, require vendors to review the generated combinations and individual prices and quantities before publishing.
+
+Do not automatically create or stock combinations that do not exist.
+
+6. IMAGE MANAGEMENT MUST BE CONNECTED TO COLOUR VARIANTS
+
+Implement proper variant-to-image relationships.
+
+A parent product can have a shared image gallery, but individual colour configurations should support their own photographs.
+
+For example:
+
+iPhone 16:
+
+* Black gallery.
+* Blue gallery.
+* White gallery.
+* Pink gallery.
+
+When the customer selects Blue, the main image and thumbnails should switch to the Blue photographs.
+
+When the customer selects Black, the gallery should switch to the Black photographs.
+
+The customer should immediately see the actual colour they selected.
+
+The vendor interface must clearly show which images are assigned to which colour.
+
+Do not mix photos from different colours in a way that misleads customers.
+
+For products without colour options, retain the normal gallery.
+
+For laptops, watches, headphones and other products, use the same image mapping wherever the relevant configuration changes the product’s physical appearance.
+
+Preserve the current photo upload security, storage and image-processing functionality.
+
+7. CUSTOMER PRODUCT PAGE: VISUAL DESIGN AND SELECTION
+
+The customer selection interface should be visually clear, compact and intuitive.
+
+Required sequence
+
+Immediately beneath the product image gallery:
+
+Choose Your Colour
+
+Display selectable colour swatches with readable names.
+
+For example:
+
+* Black.
+* Blue.
+* Silver.
+* White.
+
+Show a distinct selected state.
+
+Where useful, display small visual colour previews rather than relying only on text.
+
+Immediately after colour selection:
+
+Choose Your Storage
+
+For phones and tablets, show available storage options.
+
+For laptops, show RAM and SSD selectors.
+
+For watches and audio products, show the relevant configuration options for those products instead.
+
+After configuration selection:
+
+Choose Your Condition
+
+Where the product uses UrPlug grading, show the supported grades and their descriptions.
+
+Show a clear Sold out status for unavailable complete combinations.
+
+Update the selected variant’s actual price and available quantity information.
+
+Important layout rules
+
+* Keep the existing product image gallery.
+* Do not move the colour selector far below the photographs.
+* Do not force customers to scroll up to see the selected colour.
+* Do not put long descriptions between the gallery and the colour selector.
+* Do not overcrowd the selection area.
+* Keep all selectors visually connected.
+* Keep the selected values visible.
+* Make controls easy to tap on mobile.
+* Keep the existing UrPlug product grid unchanged.
+
+The gallery and selectors should behave as one connected shopping experience.
+
+8. DYNAMIC PRICE AND STOCK UPDATES
+
+When a customer selects a valid combination:
+
+* Update the displayed price.
+* Update the selected colour.
+* Update the selected storage or memory.
+* Update grade and condition information.
+* Update applicable battery health or device disclosures.
+* Update the displayed availability.
+* Update the gallery images where applicable.
+
+The starting price shown on the product card must be based on the lowest-priced currently available configuration.
+
+If the cheapest configuration sells out, calculate the new starting price using the remaining available configurations.
+
+Never display an unavailable price as though a customer can purchase it.
+
+If no configuration has available stock, show an appropriate sold-out status and disable purchasing.
+
+9. BACKEND AND DATABASE ARCHITECTURE
+
+Implement this as a reusable, category-aware variant and inventory system.
+
+Inspect the existing UrPlug database schema before making changes.
+
+Reuse existing product, grouped listing, grading, cart, order, inventory and pricing models wherever appropriate.
+
+Use a parent product and independently sellable configuration records.
+
+Each configuration must have:
+
+* Configuration ID.
+* Parent product ID.
+* Vendor ID.
+* Category-specific attribute values.
+* Colour where applicable.
+* Storage or memory where applicable.
+* Condition grade where applicable.
+* Configuration-specific disclosures.
+* Configuration-specific image associations.
+* Actual price.
+* Quantity available.
+* Quantity reserved.
+* Availability status.
+
+Use structured configuration attributes, not uncontrolled arbitrary text fields.
+
+Category definitions should determine:
+
+* Which attributes are available.
+* Which attributes are required.
+* Which attributes affect the sellable configuration.
+* Which attributes are informational only.
+* Which attributes affect product images.
+* Which attributes are relevant to compatibility.
+
+Do not force every attribute to be mandatory for every category.
+
+Inventory protection
+
+Use reliable transactional stock updates.
+
+* Prevent negative quantities.
+* Prevent overselling.
+* Reserve stock during the existing checkout process.
+* Release reservations safely when checkout expires or is cancelled.
+* Deduct the correct configuration only.
+* Prevent another colour or grade from being affected.
+* Restore stock only after a valid cancellation or return process.
+* Protect against simultaneous purchases.
+* Use idempotency for repeated checkout and inventory requests.
+
+The database must remain the source of truth.
+
+Frontend availability is informational and must never replace backend stock validation.
+
+10. CART, BUY NOW AND CHECKOUT
+
+Every selected configuration must remain attached to the purchase.
+
+Store:
+
+* Parent product ID.
+* Configuration ID.
+* Vendor ID.
+* Selected colour.
+* Selected storage or RAM.
+* Selected grade.
+* Other relevant configuration attributes.
+* Actual price.
+* Quantity.
+* Relevant condition disclosures.
+* Applicable warranty and return-policy snapshot.
+
+Display the complete selected configuration in the cart and checkout.
+
+For example:
+
+MacBook Pro
+
+Silver | 16GB RAM | 512GB SSD | Grade A
+
+₦1,200,000
+
+Validate the exact selected configuration again on the backend.
+
+If stock has sold out between selection and checkout, explain the issue and require the customer to choose another available option.
+
+Never automatically substitute a different configuration.
+
+Preserve existing Buy Now, Add to Cart, payments and multi-vendor order functionality.
+
+Historical orders must retain the exact configuration purchased, even if the vendor later edits the listing.
+
+11. VENDOR INVENTORY DASHBOARD
+
+Extend the existing vendor dashboard to display grouped listings and their configurations.
+
+For each parent product, vendors should be able to expand and manage its individual configurations.
+
+Display:
+
+* Colour.
+* Storage or memory.
+* Grade.
+* Price.
+* Quantity available.
+* Quantity reserved.
+* Sold-out status.
+* Sales quantity.
+
+Allow individual configuration updates without changing unrelated configurations.
+
+A vendor changing the price of Black, 128GB, Grade A must not change the price of Blue, 256GB, Grade B.
+
+Preserve existing vendor permissions and ownership controls.
+
+12. ADMIN OVERSIGHT
+
+The existing admin interface should support visibility into grouped product listings and individual configurations.
+
+Authorised administrators should be able to see:
+
+* Parent product.
+* Vendor ownership.
+* All available configurations.
+* Price per configuration.
+* Stock per configuration.
+* Sold-out configurations.
+* Sales by configuration.
+* Relevant listing changes.
+* Inventory adjustment history.
+
+Preserve existing role-based access controls and audit logs.
+
+Do not expose internal stock adjustments or private vendor records to ordinary customers.
+
+13. UI/UX DESIGN SYSTEM
+
+Use the official existing UrPlug visual identity:
+
+* Primary Purple: #A981FF
+* Secondary Purple: #B796FE
+* Light Purple: #D0BCFC
+* Off-white: #FAF8F4
+* White: #FFFFFF
+* Dark Charcoal: #24212B
+
+Keep the experience:
+
+* Premium.
+* Mobile-first.
+* Clear.
+* Trustworthy.
+* Easy to navigate.
+* Consistent across devices.
+
+Avoid excessive cards, heavy borders, large decorative icons, unnecessary gradients and duplicated information.
+
+Use clear section labels, compact option selectors, readable prices and obvious selected states.
+
+Use the same design language across phones, laptops, tablets, smartwatches, headphones and other gadgets.
+
+Do not make every category look identical when its configuration requirements are different.
+
+14. TESTING REQUIREMENTS
+
+Test the complete vendor-to-customer workflow for every major category.
+
+Phone tests
+
+* Select Blue, 128GB, Grade A when sold out.
+* Confirm Sold out appears.
+* Change to Grade B and confirm it becomes available.
+* Change to Black and confirm available grades update.
+* Change storage and confirm availability recalculates.
+* Confirm images change when colour changes.
+
+Laptop tests
+
+* Select Space Grey, 16GB RAM, 512GB SSD, Grade A.
+* Sell out that combination.
+* Confirm another RAM or SSD combination remains available.
+* Confirm Grade B availability is independent.
+* Confirm price and gallery update correctly.
+
+Tablet tests
+
+* Test colour, storage, network configuration and grade.
+
+Watch tests
+
+* Test case finish, case size, band size and GPS/Cellular configuration.
+* Confirm unavailable combinations are correctly disabled.
+
+Audio tests
+
+* Test colour and actual available product configurations.
+* Confirm selling out Black does not affect White.
+
+Backend tests
+
+* Test simultaneous purchases.
+* Test stock reservation and release.
+* Test invalid configuration IDs.
+* Test cross-vendor access.
+* Test client price manipulation.
+* Test sold-out configuration checkout.
+* Test image-to-variant associations.
+* Test historical order preservation.
+
+Regression tests
+
+Confirm:
+
+* Existing product grids remain unchanged.
+* Existing grouped listing functionality remains intact.
+* UrPlug’s grading feature remains intact.
+* Existing vendor product uploads still work.
+* Existing Buy Now and Add to Cart remain functional.
+* Checkout and payments are not broken.
+* Accessories and promotions continue working.
+
+Use isolated test accounts and demo data. Demo activity must never alter real stock, customer orders, vendor balances or live payments.
+
+Report only tests that were actually executed.
+
+15. IMPLEMENTATION PROCESS AND RESTRICTIONS
+
+Before coding:
+
+1. Inspect the existing product upload and variant architecture.
+2. Inspect the current customer product image gallery.
+3. Inspect the existing grading implementation.
+4. Inspect product category definitions.
+5. Inspect database stock and pricing logic.
+6. Inspect cart, Buy Now and checkout integration.
+7. Identify reusable components.
+8. Plan the smallest safe changes.
+
+Do not rebuild the marketplace.
+
+Do not replace the product grid.
+
+Do not remove the grading feature.
+
+Do not create separate inventory engines for every category.
+
+Do not create duplicate parent listings for different colours or storage capacities.
+
+Do not create unavailable combinations automatically.
+
+Do not invent stock quantities, prices, colours, device specifications or photographs.
+
+Do not hardcode category availability into the frontend.
+
+Do not change unrelated payment, account, admin or vendor functionality.
+
+Preserve historical order and inventory data.
+
+16. FINAL ACCEPTANCE CRITERIA
+
+The work is complete only when:
+
+1. The same dynamic variant and stock logic works across phones, laptops, tablets, watches, audio devices and other supported gadgets.
+2. Vendors can create grouped product listings with independent configurations.
+3. Vendors can set separate colours, storage, memory, grades, prices and quantities wherever relevant.
+4. Customers see colour selection immediately below the product image gallery.
+5. Selecting a colour immediately updates the actual product gallery images.
+6. Storage or relevant memory selectors appear immediately after the colour selector.
+7. Condition and grade selection follows where applicable.
+8. Sold-out options are displayed accurately.
+9. Availability updates dynamically when another option changes.
+10. Prices update using the exact selected configuration.
+11. Customers cannot purchase invalid or unavailable combinations.
+12. Backend stock validation prevents overselling.
+13. The exact selected configuration is preserved through cart and checkout.
+14. Vendors can manage each configuration independently.
+15. Existing product grids, grouped listings, grading and shopping functionality remain intact.
+
+FINAL NON-NEGOTIABLE INSTRUCTION
+
+Implement one universal, category-aware product variant and inventory system for UrPlug.
+
+For phones, the customer should see:
+
+Product Images → Choose Your Colour → Choose Your Storage → Choose Your Grade.
+
+For laptops, the experience should adapt to:
+
+Product Images → Choose Your Colour → Choose Your RAM → Choose Your Storage → Choose Your Grade.
+
+For watches, audio devices and other gadgets, show the relevant available configuration options without introducing meaningless selectors.
+
+The colour selector must appear immediately after the image gallery, and selecting a colour must update the gallery to show the corresponding actual product photographs.
+
+The availability, price and stock of every option must depend on the exact configuration uploaded by the vendor.
+
+The vendor uploads the configurations. The backend controls the inventory. The customer sees the correct available choices dynamically. All three must work together.

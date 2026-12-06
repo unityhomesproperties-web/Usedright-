@@ -91,12 +91,14 @@ import {
   validateNigerianBankAccount,
 } from '../../utils/marketplace';
 import {
+  formatVariationAttributesSummary,
   getListingStartingPrice,
+  getVariationAvailableStock,
   isBodyReplacedListing,
   isCustomisedListing,
 } from '../../utils/productConfig';
 import { PLAIN_ENGLISH_ISSUE_PRESETS, toSimpleEnglish } from '../../utils/simpleEnglish';
-import { buildAutoPopulatedCategorySpecs } from '../../utils/deviceSpecs';
+import { buildAutoPopulatedCategorySpecs, formatCustomerConditionLabel } from '../../utils/deviceSpecs';
 import { VendorNavTab } from '../common/Navbar';
 import { SmartImage } from '../common/SmartImage';
 import { UnifiedTransactionChat } from '../chat/UnifiedTransactionChat';
@@ -275,6 +277,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [addFormMode, setAddFormMode] = useState<'grouped' | 'accessories' | 'single'>('grouped');
   const [draggedListingId, setDraggedListingId] = useState<string | null>(null);
   const [inlinePriceDrafts, setInlinePriceDrafts] = useState<Record<string, string>>({});
+  const [expandedVariantIds, setExpandedVariantIds] = useState<Record<string, boolean>>({});
   const [inventoryToast, setInventoryToast] = useState<string | null>(null);
 
   // Immutable-snapshot-safe Price/Stock/Variation edit modal state
@@ -284,10 +287,19 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [editStatus, setEditStatus] = useState<DeviceListing['status']>('Active');
   const [editReason, setEditReason] = useState<string>('Market price update');
   const [editVariations, setEditVariations] = useState<ProductVariation[]>([]);
+  const [editColorImages, setEditColorImages] = useState<Record<string, string[]>>({});
+  const [newModalColorImgUrl, setNewModalColorImgUrl] = useState<Record<string, string>>({});
+  const [newModalColorName, setNewModalColorName] = useState<string>('');
   const [editSavedMsg, setEditSavedMsg] = useState<string | null>(null);
+  const [editFormError, setEditFormError] = useState<string | null>(null);
   const [newVarGrade, setNewVarGrade] = useState<CosmeticGrade>('Grade B');
   const [newVarColor, setNewVarColor] = useState<string>('');
   const [newVarStorage, setNewVarStorage] = useState<string>('128GB');
+  const [newVarRam, setNewVarRam] = useState<string>('16GB');
+  const [newVarCaseSize, setNewVarCaseSize] = useState<string>('45mm');
+  const [newVarBandSize, setNewVarBandSize] = useState<string>('M/L');
+  const [newVarConnectivity, setNewVarConnectivity] = useState<string>('Wi-Fi Only');
+  const [newVarEdition, setNewVarEdition] = useState<string>('');
   const [newVarPrice, setNewVarPrice] = useState<string>('');
   const [newVarStock, setNewVarStock] = useState<string>('1');
   const [newVarBattery, setNewVarBattery] = useState<string>('88');
@@ -730,13 +742,31 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     setEditVariations(
       listing.variations ? listing.variations.map((v) => ({ ...v })) : []
     );
+    setEditColorImages(
+      listing.colorImages
+        ? Object.fromEntries(
+            Object.entries(listing.colorImages).map(([k, urls]) => [k, [...urls]])
+          )
+        : {}
+    );
+    setNewModalColorImgUrl({});
+    setNewModalColorName('');
     setNewVarGrade('Grade B');
     setNewVarColor(listing.color || 'Space Black');
     setNewVarStorage(listing.storage || '128GB');
+    setNewVarRam(listing.ram || '16GB');
+    setNewVarCaseSize(listing.caseSize || '45mm');
+    setNewVarBandSize('M/L');
+    setNewVarConnectivity(
+      listing.connectivity ||
+        (listing.category === 'smartwatches' ? 'GPS + Cellular' : 'Wi-Fi Only')
+    );
+    setNewVarEdition(listing.edition || '');
     setNewVarPrice(String(listing.price));
     setNewVarStock('1');
     setNewVarBattery(String(listing.batteryHealth || 88));
     setAddVarError(null);
+    setEditFormError(null);
     setEditSavedMsg(null);
     const baseAuto = buildAutoPopulatedCategorySpecs({
       category: listing.category,
@@ -764,9 +794,10 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const handleAddVariationInModal = () => {
     if (!editingListing) return;
     setAddVarError(null);
+    const cat = (editingListing.category || 'phones').toLowerCase();
     const parsedPrice = Number(newVarPrice);
-    const parsedStock = Math.max(0, Number(newVarStock) || 0);
-    const parsedBattery = Math.min(100, Math.max(50, Number(newVarBattery) || 88));
+    const parsedStock = Math.max(0, Math.floor(Number(newVarStock) || 0));
+    const parsedBattery = Math.min(100, Math.max(40, Number(newVarBattery) || 88));
     if (!newVarColor.trim()) {
       setAddVarError('Enter a colour name for the new configuration.');
       return;
@@ -778,14 +809,33 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     const newVar: ProductVariation = {
       id: `var-${editingListing.id}-${Date.now()}`,
       color: newVarColor.trim(),
-      storage: newVarStorage.trim() || undefined,
+      ...(cat !== 'smartwatches' && cat !== 'audio' && newVarStorage.trim()
+        ? { storage: newVarStorage.trim() }
+        : {}),
+      ...(cat === 'laptops' || cat === 'tablets'
+        ? { ram: newVarRam.trim() || '16GB' }
+        : {}),
+      ...(cat === 'smartwatches'
+        ? {
+            caseSize: newVarCaseSize.trim() || '45mm',
+            bandSize: newVarBandSize.trim() || 'M/L',
+            connectivity: newVarConnectivity.trim() || 'GPS + Cellular',
+          }
+        : {}),
+      ...(cat === 'tablets' || cat === 'audio'
+        ? { connectivity: newVarConnectivity.trim() || 'Wi-Fi Only' }
+        : {}),
+      ...(cat === 'audio' && newVarEdition.trim() ? { edition: newVarEdition.trim() } : {}),
       grade: newVarGrade,
       cosmeticGrade: newVarGrade,
       price: Math.round(parsedPrice),
       stockQuantity: parsedStock,
+      reservedQuantity: 0,
+      soldQuantity: 0,
+      disabled: false,
       isAvailable: parsedStock > 0,
       batteryHealth: parsedBattery,
-      conditionSummary: `${newVarGrade} configuration added by vendor`,
+      conditionSummary: `${formatCustomerConditionLabel(newVarGrade)} (${newVarGrade}) configuration added by vendor`,
     };
     setEditVariations((prev) => [...prev, newVar]);
     setNewVarStock('1');
@@ -794,24 +844,52 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const handleSaveListingEdits = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingListing) return;
+    setEditFormError(null);
+
+    if (editVariations.length > 0) {
+      for (const v of editVariations) {
+        if (!Number.isFinite(v.price) || v.price < 1000) {
+          setEditFormError(
+            `Configuration "${v.color} ${v.storage || v.caseSize || v.edition || ''}" must have a price of at least ₦1,000.`
+          );
+          return;
+        }
+        if (!Number.isFinite(v.stockQuantity) || v.stockQuantity < 0) {
+          setEditFormError(
+            `Configuration "${v.color}" cannot have negative stock.`
+          );
+          return;
+        }
+      }
+    }
+
     const nextVariations =
       editVariations.length > 0
-        ? editVariations.map((v) => ({
-            ...v,
-            isAvailable: v.stockQuantity > 0,
-          }))
+        ? editVariations.map((v) => {
+            const cleanStock = Math.max(0, Math.floor(v.stockQuantity));
+            const isDis = Boolean(v.disabled);
+            return {
+              ...v,
+              stockQuantity: cleanStock,
+              disabled: isDis,
+              isAvailable: !isDis && getVariationAvailableStock({ ...v, stockQuantity: cleanStock, disabled: isDis, isAvailable: true }) > 0,
+            };
+          })
         : undefined;
     const totalStock = nextVariations
-      ? nextVariations.reduce((sum, v) => sum + v.stockQuantity, 0)
+      ? nextVariations.reduce(
+          (sum, v) => sum + (!v.disabled ? Math.max(0, v.stockQuantity) : 0),
+          0
+        )
       : Math.max(0, editStock);
 
     const availableVarPrices = nextVariations
       ? nextVariations
-          .filter((v) => v.stockQuantity > 0 && v.price >= 1000)
+          .filter((v) => !v.disabled && getVariationAvailableStock(v) > 0 && v.price >= 1000)
           .map((v) => v.price)
       : [];
     const fallbackVarPrices = nextVariations
-      ? nextVariations.filter((v) => v.price >= 1000).map((v) => v.price)
+      ? nextVariations.filter((v) => !v.disabled && v.price >= 1000).map((v) => v.price)
       : [];
     const effectiveBasePrice =
       availableVarPrices.length > 0
@@ -819,6 +897,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         : fallbackVarPrices.length > 0
           ? Math.min(...fallbackVarPrices)
           : Math.max(1000, editPrice);
+
+    const cleanedColorImages: Record<string, string[]> = {};
+    for (const [col, urls] of Object.entries(editColorImages)) {
+      const valid = (urls || []).map((u) => u.trim()).filter(Boolean);
+      if (valid.length > 0) cleanedColorImages[col] = Array.from(new Set(valid));
+    }
 
     onUpdateListing(
       editingListing.id,
@@ -828,6 +912,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         totalStock,
         status: editStatus,
         variations: nextVariations,
+        colorImages: Object.keys(cleanedColorImages).length > 0 ? cleanedColorImages : undefined,
         categorySpecs: editSpecs,
         screenSize: editSpecs['Screen Size'] || editingListing.screenSize,
       },
@@ -2684,9 +2769,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                       setInventoryToast(`Updated stock for ${item.title} to ${nextStock} unit(s).`);
                     };
 
+                    const variantsExpanded = Boolean(expandedVariantIds[item.id]);
+
                     return (
+                      <React.Fragment key={item.id}>
                       <tr
-                        key={item.id}
                         draggable={Boolean(onReorderListings)}
                         onDragStart={() => setDraggedListingId(item.id)}
                         onDragOver={(e) => {
@@ -2769,12 +2856,29 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                               <div className="font-semibold text-[#211B2B] truncate max-w-[220px]">
                                 {item.title}
                               </div>
-                              <div className="text-[11px] text-[#716B7B]">
-                                {item.cosmeticGrade}
-                                {item.variations && item.variations.length > 0
-                                  ? ` · ${item.variations.length} variants (From ${formatNaira(getListingStartingPrice(item).price)})`
-                                  : ''}
-                                {item.batchReference ? ` · ${item.batchReference}` : ''}
+                              <div className="text-[11px] text-[#716B7B] flex flex-wrap items-center gap-1.5">
+                                <span>
+                                  {item.cosmeticGrade}
+                                  {item.variations && item.variations.length > 0
+                                    ? ` · ${item.variations.length} variants (From ${formatNaira(getListingStartingPrice(item).price)})`
+                                    : ''}
+                                  {item.batchReference ? ` · ${item.batchReference}` : ''}
+                                </span>
+                                {item.variations && item.variations.length > 0 && (
+                                  <button
+                                    type="button"
+                                    data-testid={`vendor-expand-variants-${item.id}`}
+                                    onClick={() =>
+                                      setExpandedVariantIds((prev) => ({
+                                        ...prev,
+                                        [item.id]: !prev[item.id],
+                                      }))
+                                    }
+                                    className="px-1.5 py-0.5 rounded bg-[#F5F0FF] border border-[#D0BCFC] text-[#6B3FA0] font-semibold hover:border-[#A981FF]"
+                                  >
+                                    {variantsExpanded ? 'Hide Variants' : `Manage Variants (${item.variations.length})`}
+                                  </button>
+                                )}
                               </div>
                               {(isCustomisedListing(item) || isBodyReplacedListing(item)) && (
                                 <div className="flex flex-wrap gap-1 mt-0.5">
@@ -2927,6 +3031,143 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                           </div>
                         </td>
                       </tr>
+                      {item.variations && item.variations.length > 0 && variantsExpanded && (
+                        <tr className="bg-[#FAF8F4]">
+                          <td colSpan={6} className="px-4 py-3 border-b border-[#EAE6F0]">
+                            <div className="rounded-xl bg-white border border-[#EAE6F0] p-3 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-semibold text-[#211B2B]">
+                                  Child Configuration Inventory ({item.variations.length} options) — Sibling options stay unaffected when editing one row
+                                </span>
+                                <span className="text-[11px] text-[#716B7B]">
+                                  Use Stock +/- or Enable/Disable per configuration
+                                </span>
+                              </div>
+                              <div className="divide-y divide-[#EAE6F0]">
+                                {item.variations.map((v) => {
+                                  const avail = getVariationAvailableStock(v);
+                                  const statusLabel = v.disabled
+                                    ? 'Disabled'
+                                    : avail <= 0
+                                    ? 'Sold Out'
+                                    : 'In Stock';
+                                  const applySingleVarPatch = (patch: Partial<ProductVariation>, reason: string) => {
+                                    const nextVars = (item.variations || []).map((cur) => {
+                                      if (cur.id !== v.id) return cur;
+                                      const merged = { ...cur, ...patch };
+                                      const nextStock = Math.max(0, Math.floor(merged.stockQuantity));
+                                      const isDis = Boolean(merged.disabled);
+                                      return {
+                                        ...merged,
+                                        stockQuantity: nextStock,
+                                        isAvailable: !isDis && getVariationAvailableStock({ ...merged, stockQuantity: nextStock, disabled: isDis, isAvailable: true }) > 0,
+                                      };
+                                    });
+                                    const totalActive = nextVars.reduce(
+                                      (s, x) => s + (!x.disabled ? Math.max(0, x.stockQuantity) : 0),
+                                      0
+                                    );
+                                    const inStockPrices = nextVars
+                                      .filter((x) => !x.disabled && getVariationAvailableStock(x) > 0)
+                                      .map((x) => x.price);
+                                    const fallbackPrices = nextVars
+                                      .filter((x) => !x.disabled)
+                                      .map((x) => x.price);
+                                    const nextPrice =
+                                      inStockPrices.length > 0
+                                        ? Math.min(...inStockPrices)
+                                        : fallbackPrices.length > 0
+                                        ? Math.min(...fallbackPrices)
+                                        : item.price;
+                                    onUpdateListing(
+                                      item.id,
+                                      {
+                                        variations: nextVars,
+                                        stockQuantity: totalActive,
+                                        totalStock: totalActive,
+                                        price: nextPrice,
+                                      },
+                                      reason
+                                    );
+                                  };
+                                  return (
+                                    <div
+                                      key={v.id}
+                                      className="py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                                    >
+                                      <div className="min-w-[200px]">
+                                        <div className="font-semibold text-[#211B2B]">
+                                          {formatVariationAttributesSummary(v, item.category)}
+                                        </div>
+                                        <div className="text-[#716B7B] font-mono">
+                                          Avail: {avail} · Reserved: {v.reservedQuantity ?? 0} · Sold: {v.soldQuantity ?? 0} · Price: {formatNaira(v.price)}
+                                        </div>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span
+                                          className={`px-2 py-0.5 rounded font-semibold ${
+                                            statusLabel === 'In Stock'
+                                              ? 'bg-[#F0F9F4] text-[#238653]'
+                                              : statusLabel === 'Disabled'
+                                              ? 'bg-[#24212B] text-white'
+                                              : 'bg-[#FFF5F5] text-[#C53030]'
+                                          }`}
+                                        >
+                                          {statusLabel}
+                                        </span>
+                                        <div className="inline-flex items-center rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]">
+                                          <button
+                                            type="button"
+                                            aria-label={`Decrease variant stock ${v.id}`}
+                                            onClick={() =>
+                                              applySingleVarPatch(
+                                                { stockQuantity: Math.max(0, v.stockQuantity - 1) },
+                                                `Vendor decreased stock for ${v.id}`
+                                              )
+                                            }
+                                            className="px-2 py-1 hover:bg-white rounded-l-lg font-semibold"
+                                          >
+                                            -
+                                          </button>
+                                          <span className="px-2 py-1 font-mono font-semibold text-[#211B2B]">
+                                            {v.stockQuantity}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            aria-label={`Increase variant stock ${v.id}`}
+                                            onClick={() =>
+                                              applySingleVarPatch(
+                                                { stockQuantity: v.stockQuantity + 1 },
+                                                `Vendor increased stock for ${v.id}`
+                                              )
+                                            }
+                                            className="px-2 py-1 hover:bg-white rounded-r-lg font-semibold"
+                                          >
+                                            +
+                                          </button>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            applySingleVarPatch(
+                                              { disabled: !v.disabled },
+                                              `Vendor ${v.disabled ? 'enabled' : 'disabled'} variant ${v.id}`
+                                            )
+                                          }
+                                          className="px-2.5 py-1 rounded-lg border border-[#EAE6F0] bg-white hover:border-[#A981FF] font-medium text-[#211B2B]"
+                                        >
+                                          {v.disabled ? 'Enable' : 'Disable'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -5924,17 +6165,25 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             </div>
 
             {editVariations.length > 0 && (
-              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 <div className="font-medium text-[#211B2B]">
-                  Existing Grade &amp; Storage Configurations ({editVariations.length})
+                  Existing Configurations ({editVariations.length})
                 </div>
                 {editVariations.map((v, idx) => (
                   <div
                     key={v.id}
-                    className="p-2.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] grid grid-cols-12 gap-2 items-center"
+                    className={`p-2.5 rounded-xl border grid grid-cols-12 gap-2 items-center ${
+                      v.disabled ? 'bg-[#F5F0FF]/50 border-[#D0BCFC]' : 'bg-[#FAF9FC] border-[#EAE6F0]'
+                    }`}
                   >
-                    <div className="col-span-5 truncate font-medium text-[#211B2B]">
-                      {v.color} {v.storage || ''} · <span className="text-[#7E4EF2]">{v.grade}</span>
+                    <div className="col-span-5 min-w-0">
+                      <div className="truncate font-medium text-[#211B2B]">
+                        {formatVariationAttributesSummary(v, editingListing.category)}{' '}
+                        <span className="text-[#7E4EF2]">({v.grade})</span>
+                      </div>
+                      <div className="text-[10px] text-[#716B7B] font-mono">
+                        Avail {getVariationAvailableStock(v)} · Res {v.reservedQuantity ?? 0} · Sold {v.soldQuantity ?? 0}
+                      </div>
                     </div>
                     <input
                       type="number"
@@ -5947,7 +6196,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                           prev.map((item, i) => (i === idx ? { ...item, price: val } : item))
                         );
                       }}
-                      className="col-span-3 px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                      className="col-span-2 px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                     />
                     <input
                       type="number"
@@ -5962,23 +6211,39 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                       }}
                       className="col-span-2 px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                     />
+                    <label className="col-span-2 inline-flex items-center gap-1 text-[11px] text-[#211B2B] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(v.disabled)}
+                        onChange={(e) =>
+                          setEditVariations((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, disabled: e.target.checked } : item
+                            )
+                          )
+                        }
+                        className="accent-[#A981FF]"
+                      />
+                      <span>Disable</span>
+                    </label>
                     <button
                       type="button"
                       onClick={() =>
                         setEditVariations((prev) => prev.filter((_, i) => i !== idx))
                       }
-                      className="col-span-2 px-2 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-medium"
+                      className="col-span-1 px-1.5 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-medium text-center"
+                      aria-label={`Remove configuration ${v.id}`}
                     >
-                      Remove
+                      ×
                     </button>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Add Another Grade / Colour / Storage Configuration */}
+            {/* Add Category-Aware Configuration */}
             <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] space-y-2">
-              <div className="font-semibold text-[#24212B]">Add New Grade / Colour / Storage Configuration</div>
+              <div className="font-semibold text-[#24212B]">Add New Configuration</div>
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
                 <select
                   aria-label="New configuration grade"
@@ -5986,9 +6251,9 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   onChange={(e) => setNewVarGrade(e.target.value as CosmeticGrade)}
                   className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                 >
-                  <option value="Grade A">Grade A</option>
-                  <option value="Grade B">Grade B</option>
-                  <option value="Grade C">Grade C</option>
+                  <option value="Grade A">Excellent (Grade A)</option>
+                  <option value="Grade B">Very Good (Grade B)</option>
+                  <option value="Grade C">Good (Grade C)</option>
                 </select>
                 <input
                   type="text"
@@ -5998,14 +6263,68 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   placeholder="Colour"
                   className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                 />
-                <input
-                  type="text"
-                  aria-label="New configuration storage"
-                  value={newVarStorage}
-                  onChange={(e) => setNewVarStorage(e.target.value)}
-                  placeholder="Storage"
-                  className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
-                />
+                {(editingListing.category === 'laptops' || editingListing.category === 'tablets') && (
+                  <input
+                    type="text"
+                    aria-label="New configuration RAM"
+                    value={newVarRam}
+                    onChange={(e) => setNewVarRam(e.target.value)}
+                    placeholder="RAM (e.g. 16GB)"
+                    className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                )}
+                {editingListing.category !== 'smartwatches' && editingListing.category !== 'audio' && (
+                  <input
+                    type="text"
+                    aria-label="New configuration storage"
+                    value={newVarStorage}
+                    onChange={(e) => setNewVarStorage(e.target.value)}
+                    placeholder="Storage"
+                    className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                )}
+                {editingListing.category === 'smartwatches' && (
+                  <>
+                    <input
+                      type="text"
+                      aria-label="New configuration case size"
+                      value={newVarCaseSize}
+                      onChange={(e) => setNewVarCaseSize(e.target.value)}
+                      placeholder="Case Size (45mm)"
+                      className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                    <input
+                      type="text"
+                      aria-label="New configuration band size"
+                      value={newVarBandSize}
+                      onChange={(e) => setNewVarBandSize(e.target.value)}
+                      placeholder="Band (M/L)"
+                      className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                    />
+                  </>
+                )}
+                {editingListing.category === 'audio' && (
+                  <input
+                    type="text"
+                    aria-label="New configuration edition"
+                    value={newVarEdition}
+                    onChange={(e) => setNewVarEdition(e.target.value)}
+                    placeholder="Edition (USB-C)"
+                    className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                )}
+                {(editingListing.category === 'tablets' ||
+                  editingListing.category === 'smartwatches' ||
+                  editingListing.category === 'audio') && (
+                  <input
+                    type="text"
+                    aria-label="New configuration connectivity"
+                    value={newVarConnectivity}
+                    onChange={(e) => setNewVarConnectivity(e.target.value)}
+                    placeholder="Connectivity"
+                    className="px-2 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                  />
+                )}
                 <input
                   type="number"
                   min={1000}
@@ -6034,6 +6353,117 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 </button>
               </div>
               {addVarError && <div className="text-[11px] text-[#C53030]">{addVarError}</div>}
+            </div>
+
+            {/* Per-Colour Gallery Photos */}
+            <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-[#24212B]">Colour-Specific Gallery Images</div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newModalColorName}
+                    onChange={(e) => setNewModalColorName(e.target.value)}
+                    placeholder="Add colour..."
+                    className="px-2 py-1 rounded-lg border border-[#EAE6F0] bg-white text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const c = newModalColorName.trim();
+                      if (!c) return;
+                      setEditColorImages((prev) => ({ ...prev, [c]: prev[c] || [] }));
+                      setNewModalColorName('');
+                    }}
+                    className="px-2 py-1 rounded-lg bg-[#24212B] text-white text-[11px] font-medium"
+                  >
+                    + Colour
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {Array.from(
+                  new Set([
+                    editingListing.color,
+                    ...editVariations.map((v) => v.color),
+                    ...Object.keys(editColorImages),
+                  ].filter(Boolean))
+                ).map((col) => {
+                  const urls = editColorImages[col] || [];
+                  return (
+                    <div key={col} className="p-2 rounded-lg bg-white border border-[#EAE6F0] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[#211B2B]">{col} ({urls.length})</span>
+                        <label className="cursor-pointer text-[10px] font-medium text-[#7E4EF2] hover:underline">
+                          + Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="sr-only"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (!f) return;
+                              const url = URL.createObjectURL(f);
+                              setEditColorImages((prev) => ({
+                                ...prev,
+                                [col]: [...(prev[col] || []), url],
+                              }));
+                            }}
+                          />
+                        </label>
+                      </div>
+                      {urls.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {urls.map((u, idx) => (
+                            <div key={`${col}-${idx}`} className="relative">
+                              <img src={u} alt={`${col} ${idx + 1}`} className="w-9 h-9 rounded object-cover border border-[#EAE6F0]" />
+                              <button
+                                type="button"
+                                aria-label={`Remove ${col} photo ${idx + 1}`}
+                                onClick={() =>
+                                  setEditColorImages((prev) => ({
+                                    ...prev,
+                                    [col]: (prev[col] || []).filter((x) => x !== u),
+                                  }))
+                                }
+                                className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#24212B] text-white text-[9px] flex items-center justify-center"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={newModalColorImgUrl[col] || ''}
+                          onChange={(e) =>
+                            setNewModalColorImgUrl((prev) => ({ ...prev, [col]: e.target.value }))
+                          }
+                          placeholder={`Image URL for ${col}`}
+                          className="flex-1 px-2 py-1 rounded border border-[#EAE6F0] bg-[#FAF9FC] text-[10px]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const draft = (newModalColorImgUrl[col] || '').trim();
+                            if (!draft) return;
+                            setEditColorImages((prev) => ({
+                              ...prev,
+                              [col]: Array.from(new Set([...(prev[col] || []), draft])),
+                            }));
+                            setNewModalColorImgUrl((prev) => ({ ...prev, [col]: '' }));
+                          }}
+                          className="px-2 py-1 rounded border border-[#D0BCFC] bg-[#F5F0FF] text-[10px] font-medium"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {Object.keys(editSpecs).length > 0 && (
@@ -6071,6 +6501,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
               />
             </div>
+
+            {editFormError && (
+              <div className="p-2.5 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030]">
+                {editFormError}
+              </div>
+            )}
 
             {editSavedMsg && (
               <div className="p-2.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">

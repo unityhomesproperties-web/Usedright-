@@ -171,11 +171,57 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
       '/assets/aistudio/IMG_2199_e785383f.jpeg',
     ],
   },
+  {
+    id: 'tpl-aw-ultra-2',
+    brand: 'Apple',
+    model: 'Watch Ultra 2',
+    category: 'smartwatches',
+    modelYear: 2023,
+    screenSize: '49mm Titanium OLED',
+    operatingSystem: 'watchOS 11',
+    storageOptions: ['49mm · GPS + Cellular', '45mm · GPS', '41mm · GPS'],
+    colorOptions: [
+      { name: 'Natural Titanium', hex: '#9E9A93' },
+      { name: 'Black Titanium', hex: '#222226' },
+      { name: 'Silver Aluminum', hex: '#D8DCE3' },
+    ],
+    defaultImage: '/assets/images/samsung_watch6_1794644001300.jpg',
+    sampleImages: [
+      '/assets/images/samsung_watch6_1794644001300.jpg',
+    ],
+  },
+  {
+    id: 'tpl-airpods-pro-2',
+    brand: 'Apple',
+    model: 'AirPods Pro (2nd Gen)',
+    category: 'audio',
+    modelYear: 2023,
+    screenSize: 'MagSafe Charging Case',
+    operatingSystem: 'H2 Chip · Bluetooth 5.3',
+    storageOptions: ['USB-C MagSafe Case', 'Lightning MagSafe Case'],
+    colorOptions: [
+      { name: 'White', hex: '#F4F4F5' },
+      { name: 'Black', hex: '#1D1D1F' },
+    ],
+    defaultImage: '/assets/images/sony_xm5_headphones_1794643998702.jpg',
+    sampleImages: [
+      '/assets/images/sony_xm5_headphones_1794643998702.jpg',
+    ],
+  },
 ];
 
 export interface BulkDeviceUnitDraft {
   id: string;
   storage: string;
+  ram?: string;
+  processor?: string;
+  screenSize?: string;
+  caseSize?: string;
+  bandSize?: string;
+  connectivity?: string;
+  edition?: string;
+  batteryCycles?: number;
+  disabled?: boolean;
   color: string;
   grade: CosmeticGrade;
   batteryHealth: number;
@@ -207,6 +253,7 @@ export interface GroupedParentDraft {
   overview: string;
   warrantyDays: number;
   status?: 'Active' | 'Draft';
+  colorImages?: Record<string, string[]>;
   isCustomised?: boolean;
   customisationSpec?: CustomisationSpec;
   isBodyReplaced?: boolean;
@@ -214,25 +261,112 @@ export interface GroupedParentDraft {
 }
 
 export function createEmptyUnitDraft(template?: CentralModelTemplate, index: number = 0): BulkDeviceUnitDraft {
+  const cat = (template?.category || 'phones').toLowerCase();
   return {
     id: `unit-${Date.now()}-${index}`,
-    storage: template?.storageOptions[0] || '128GB',
+    storage:
+      cat === 'smartwatches' || cat === 'audio'
+        ? ''
+        : template?.storageOptions[0] || '128GB',
+    ram: cat === 'laptops' ? '16GB' : cat === 'tablets' ? '8GB' : undefined,
+    processor: cat === 'laptops' ? 'Apple M1 Pro' : undefined,
+    screenSize: template?.screenSize,
+    caseSize: cat === 'smartwatches' ? '49mm' : undefined,
+    bandSize: cat === 'smartwatches' ? 'M/L' : undefined,
+    connectivity:
+      cat === 'smartwatches'
+        ? 'GPS + Cellular'
+        : cat === 'tablets'
+        ? 'Wi-Fi Only'
+        : cat === 'audio'
+        ? 'Bluetooth 5.3 Wireless'
+        : undefined,
+    edition: cat === 'audio' ? 'USB-C MagSafe Case' : undefined,
+    batteryCycles: cat === 'laptops' ? 48 : undefined,
+    disabled: false,
     color: template?.colorOptions[0]?.name || 'Space Black',
     grade: 'Grade A',
     batteryHealth: 90,
     screenStatus: 'Original, verified',
-    biometricStatus: template?.category === 'laptops' ? 'Working' : 'Working',
-    cameraStatus: 'Working',
-    simStatus: template?.category === 'laptops' ? 'Wi-Fi / Clean' : 'Unlocked (Physical + eSIM)',
+    biometricStatus: cat === 'smartwatches' || cat === 'audio' ? 'Not applicable' : 'Working',
+    cameraStatus: cat === 'smartwatches' || cat === 'audio' ? 'Working' : 'Working',
+    simStatus:
+      cat === 'laptops' || cat === 'audio'
+        ? 'Wi-Fi / Clean'
+        : cat === 'smartwatches'
+        ? 'GPS + Cellular'
+        : cat === 'tablets'
+        ? 'Wi-Fi Only'
+        : 'Unlocked (Physical + eSIM)',
     disclosedFaults: [],
     customFaultNote: '',
-    price: template?.category === 'laptops' ? 880000 : 420000,
+    price:
+      cat === 'laptops'
+        ? 880000
+        : cat === 'smartwatches'
+        ? 420000
+        : cat === 'audio'
+        ? 195000
+        : 420000,
     stockQuantity: 1,
     imeiOrSerial: '',
     photos: {
       front: template?.defaultImage || '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
     },
   };
+}
+
+export function generateReviewedCombinationDrafts(params: {
+  category: Category;
+  colors: string[];
+  secondaryOptions: string[];
+  rams?: string[];
+  grades: CosmeticGrade[];
+  basePrice: number;
+  colorImages?: Record<string, string[]>;
+  template?: CentralModelTemplate;
+}): BulkDeviceUnitDraft[] {
+  const cat = (params.category || 'phones').toLowerCase();
+  const colors = params.colors.length > 0 ? params.colors : ['Black'];
+  const secondaries = params.secondaryOptions.length > 0 ? params.secondaryOptions : ['Standard'];
+  const rams = cat === 'laptops' && params.rams?.length ? params.rams : [undefined];
+  const grades: CosmeticGrade[] = params.grades.length > 0 ? params.grades : ['Grade A'];
+  const drafts: BulkDeviceUnitDraft[] = [];
+
+  let idx = 0;
+  for (const color of colors) {
+    const colorPhoto =
+      params.colorImages?.[color]?.[0] ||
+      params.template?.defaultImage ||
+      '/assets/aistudio/IMG_2196_33cba3a2.jpeg';
+    for (const ram of rams) {
+      for (const sec of secondaries) {
+        for (const grade of grades) {
+          const base = createEmptyUnitDraft(params.template, idx);
+          const gradeFactor = grade === 'Grade A' ? 1 : grade === 'Grade B' ? 0.92 : 0.85;
+          drafts.push({
+            ...base,
+            id: `unit-mat-${Date.now()}-${idx}`,
+            color,
+            ram: ram ?? base.ram,
+            storage:
+              cat === 'smartwatches' || cat === 'audio'
+                ? ''
+                : sec,
+            caseSize: cat === 'smartwatches' ? sec : undefined,
+            edition: cat === 'audio' ? sec : undefined,
+            grade,
+            price: Math.max(1000, Math.round((params.basePrice * gradeFactor) / 1000) * 1000),
+            // Start un-stocked (0) so vendors explicitly confirm stock & prices before publishing
+            stockQuantity: 0,
+            photos: { front: colorPhoto },
+          });
+          idx += 1;
+        }
+      }
+    }
+  }
+  return drafts;
 }
 
 export function validateBulkUnitMatrix(
@@ -279,8 +413,13 @@ export function validateBulkUnitMatrix(
   }
 
   const seenImeis = new Set<string>();
+  const activeStockedUnits = units.filter((u) => !u.disabled && u.stockQuantity > 0);
+  if (!isDraft && activeStockedUnits.length === 0) {
+    errors.push('At least one enabled configuration must have stock quantity of 1 or more before publishing.');
+  }
+
   units.forEach((u, idx) => {
-    const label = `Device #${idx + 1}`;
+    const label = `Config #${idx + 1} (${u.color} ${u.storage || u.caseSize || u.edition || ''} ${u.grade})`;
     if (!isDraft && !u.imeiOrSerial.trim()) {
       errors.push(`${label}: IMEI or Serial Number is required.`);
     } else if (u.imeiOrSerial.trim()) {
@@ -293,12 +432,22 @@ export function validateBulkUnitMatrix(
     if (!u.price || u.price <= 0) {
       errors.push(`${label}: Valid price in Naira (₦) is required.`);
     }
+    if (u.stockQuantity < 0) {
+      errors.push(`${label}: Stock quantity cannot be negative.`);
+    }
     if (u.batteryHealth < 40 || u.batteryHealth > 100) {
       errors.push(`${label}: Battery health must be between 40% and 100%.`);
     }
-    const unitImages = [u.photos.front, u.photos.back, u.photos.sides, u.photos.defect].filter(Boolean);
+    const colorPool = parent.colorImages?.[u.color] || [];
+    const unitImages = [
+      u.photos.front,
+      u.photos.back,
+      u.photos.sides,
+      u.photos.defect,
+      ...colorPool,
+    ].filter(Boolean);
     if (!isDraft && unitImages.length === 0) {
-      errors.push(`${label}: Attach at least one actual device photograph.`);
+      errors.push(`${label}: Attach at least one actual device photograph or colour gallery image.`);
     }
 
     const claimCheck = validateVendorConditionClaims({
@@ -346,11 +495,34 @@ export function buildGroupedListingFromBulkUnits(
   vendor: VendorStorefront,
   template?: CentralModelTemplate
 ): DeviceListing {
-  const sortedByPrice = [...units].sort((a, b) => a.price - b.price);
-  const leadUnit = sortedByPrice[0];
-  const allImages: string[] = [];
+  const sortedByPrice = [...units]
+    .filter((u) => !u.disabled)
+    .sort((a, b) => a.price - b.price);
+  const leadUnit = sortedByPrice[0] || units[0];
+
+  // Build strict per-colour gallery map without mixing images between colours
+  const colorImagesMap: Record<string, string[]> = {};
+  if (parent.colorImages) {
+    for (const [colorName, urls] of Object.entries(parent.colorImages)) {
+      const cleaned = (urls || []).map((s) => s.trim()).filter(Boolean);
+      if (cleaned.length > 0) {
+        colorImagesMap[colorName] = Array.from(new Set(cleaned));
+      }
+    }
+  }
   units.forEach((u) => {
-    [u.photos.front, u.photos.back, u.photos.sides, u.photos.defect].forEach((img) => {
+    const unitPhotos = [u.photos.front, u.photos.back, u.photos.sides, u.photos.defect].filter(
+      (x): x is string => Boolean(x && x.trim())
+    );
+    if (unitPhotos.length > 0) {
+      const existing = colorImagesMap[u.color] || [];
+      colorImagesMap[u.color] = Array.from(new Set([...existing, ...unitPhotos]));
+    }
+  });
+
+  const allImages: string[] = [];
+  Object.values(colorImagesMap).forEach((imgs) => {
+    imgs.forEach((img) => {
       if (img && !allImages.includes(img)) allImages.push(img);
     });
   });
@@ -368,24 +540,41 @@ export function buildGroupedListingFromBulkUnits(
     const unitPhotos = [u.photos.front, u.photos.back, u.photos.sides, u.photos.defect].filter(
       (x): x is string => Boolean(x)
     );
+    const colorPhotos = colorImagesMap[u.color] || [];
+    const resolvedUnitPhotos = Array.from(new Set([...unitPhotos, ...colorPhotos]));
     const unitFaults = [
       ...u.disclosedFaults,
       ...(u.customFaultNote.trim() ? [u.customFaultNote.trim()] : []),
     ];
+    const cleanStock = Math.max(0, Math.floor(u.stockQuantity));
+    const isDisabled = Boolean(u.disabled);
 
     return {
       id: `var-bulk-${Date.now()}-${idx}`,
       unitLabel: `Unit #${idx + 1}`,
       color: u.color,
-      storage: u.storage,
+      ...(u.storage?.trim() ? { storage: u.storage.trim() } : {}),
+      ...(u.ram?.trim() ? { ram: u.ram.trim() } : {}),
+      ...(u.processor?.trim() ? { processor: u.processor.trim() } : {}),
+      ...(u.screenSize?.trim() ? { screenSize: u.screenSize.trim() } : {}),
+      ...(u.caseSize?.trim() ? { caseSize: u.caseSize.trim() } : {}),
+      ...(u.bandSize?.trim() ? { bandSize: u.bandSize.trim() } : {}),
+      ...(u.connectivity?.trim() ? { connectivity: u.connectivity.trim() } : {}),
+      ...(u.edition?.trim() ? { edition: u.edition.trim() } : {}),
+      ...(typeof u.batteryCycles === 'number' && u.batteryCycles > 0
+        ? { batteryCycles: u.batteryCycles }
+        : {}),
       grade: u.grade,
       cosmeticGrade: u.grade,
       price: u.price,
-      stockQuantity: Math.max(1, u.stockQuantity),
-      isAvailable: u.stockQuantity > 0,
+      stockQuantity: cleanStock,
+      reservedQuantity: 0,
+      soldQuantity: 0,
+      disabled: isDisabled,
+      isAvailable: !isDisabled && cleanStock > 0,
       batteryHealth: u.batteryHealth,
       simStatus: u.simStatus,
-      images: unitPhotos.length > 0 ? unitPhotos : allImages,
+      images: resolvedUnitPhotos.length > 0 ? resolvedUnitPhotos : undefined,
       disclosedFaults: unitFaults,
       disclosedFaultsList: unitFaults.map((f, fIdx) => ({
         id: `vf-${Date.now()}-${idx}-${fIdx}`,
@@ -395,7 +584,9 @@ export function buildGroupedListingFromBulkUnits(
           toSimpleEnglish(f).explanation,
         isCritical: true,
       })),
-      conditionSummary: `${u.grade} · Battery ${u.batteryHealth}% · Screen: ${u.screenStatus} · Biometrics: ${u.biometricStatus} · Cameras: ${u.cameraStatus}`,
+      conditionSummary: `${u.grade} · Battery ${u.batteryHealth}%${
+        u.batteryCycles ? ` (${u.batteryCycles} cycles)` : ''
+      } · Screen: ${u.screenStatus} · Biometrics: ${u.biometricStatus}`,
     };
   });
 
@@ -406,11 +597,14 @@ export function buildGroupedListingFromBulkUnits(
     return {
       name,
       hex: matchTemplate?.hex || '#211B2B',
-      image: matchUnit?.photos.front || allImages[0],
+      image: colorImagesMap[name]?.[0] || matchUnit?.photos.front || allImages[0],
     };
   });
 
-  const totalStock = variations.reduce((sum, v) => sum + (v.isAvailable ? v.stockQuantity : 0), 0);
+  const totalStock = variations.reduce(
+    (sum, v) => sum + (!v.disabled && v.isAvailable ? v.stockQuantity : 0),
+    0
+  );
   const customFinishSuffix =
     parent.isCustomised && parent.customisationSpec?.requestedFinish
       ? ` — ${parent.customisationSpec.requestedFinish} (Original Model: ${
@@ -434,7 +628,12 @@ export function buildGroupedListingFromBulkUnits(
     yearMade: parent.yearMade,
     yearMadePrecision: 'known',
     operatingSystem: template?.operatingSystem,
-    storage: leadUnit.storage,
+    storage: leadUnit.storage || undefined,
+    ram: leadUnit.ram || undefined,
+    processor: leadUnit.processor || undefined,
+    caseSize: leadUnit.caseSize || undefined,
+    connectivity: leadUnit.connectivity || undefined,
+    edition: leadUnit.edition || undefined,
     color: leadUnit.color,
     price: leadUnit.price,
     priceHasStartingPrefix: units.length > 1,
@@ -446,6 +645,7 @@ export function buildGroupedListingFromBulkUnits(
       } in batch ${parent.batchReference || 'Draft'}).`,
     batteryHealth: leadUnit.batteryHealth,
     images: allImages.length > 0 ? allImages : ['/assets/aistudio/IMG_2196_33cba3a2.jpeg'],
+    ...(Object.keys(colorImagesMap).length > 0 ? { colorImages: colorImagesMap } : {}),
     colorSwatches,
     sellerId: vendor.id,
     sellerName: vendor.name,
@@ -459,7 +659,7 @@ export function buildGroupedListingFromBulkUnits(
     batchReference: parent.batchReference.trim() || 'DRAFT-BATCH',
     simStatus: leadUnit.simStatus,
     faceIdStatus: leadUnit.biometricStatus === 'Working' ? 'Working' : 'Faulty',
-    screenSize: template?.screenSize,
+    screenSize: leadUnit.screenSize || template?.screenSize,
     imeiOrSerial: units.map((u) => u.imeiOrSerial.trim()).join(', '),
     disclosedFaults: mergedFaults,
     disclosedFaultsList: mergedFaults.map((label, idx) => ({
@@ -473,8 +673,10 @@ export function buildGroupedListingFromBulkUnits(
     structuredDescription: {
       overview:
         parent.overview.trim() ||
-        `Grouped batch of ${units.length} pre-owned ${parent.brand} ${parent.model} unit(s), each individually graded and tested.`,
-      specsSummary: `${template?.screenSize || ''} · Storage from ${leadUnit.storage}`,
+        `Grouped batch of ${units.length} pre-owned ${parent.brand} ${parent.model} configuration(s), each independently graded and stocked.`,
+      specsSummary: `${leadUnit.screenSize || template?.screenSize || ''}${
+        leadUnit.storage ? ` · Storage from ${leadUnit.storage}` : ''
+      }`,
       includedItems: 'Device (tested and wiped clean) + protective transit pouch',
       previousRepairs: units.some((u) => u.screenStatus !== 'Original, verified')
         ? 'Screen replacement disclosed per unit above.'
@@ -504,14 +706,14 @@ export function buildGroupedListingFromBulkUnits(
       icloudOrGoogleLock: 'Clean & Removed',
       mdmStatus: 'No MDM / Clean',
       imeiVerificationStatus: 'Verified Clean',
-      otherRepairsNotes: `${units.length} unit(s) inspected under batch ${parent.batchReference || 'Draft'}.`,
+      otherRepairsNotes: `${units.length} configuration(s) inspected under batch ${parent.batchReference || 'Draft'}.`,
     },
     repairHistory: [],
     warrantyDays: parent.warrantyDays,
     warrantyPolicyNotes: vendor.warrantyPolicy,
     deliveryFee: 5000,
     freeDeliveryEligible: leadUnit.price >= 500000,
-    status: parent.status === 'Draft' ? 'Draft' : 'Active',
+    status: parent.status === 'Draft' ? 'Draft' : totalStock <= 0 ? 'Paused' : 'Active',
     displayOrder: 0,
     createdAt: new Date().toISOString().slice(0, 10),
     views: 1,

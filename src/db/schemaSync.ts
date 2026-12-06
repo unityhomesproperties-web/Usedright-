@@ -4,6 +4,8 @@ let schemaSynced = false;
 let schemaSyncPromise: Promise<void> | null = null;
 
 const ADMIN_CONTROL_CENTRE_DDL_STATEMENTS: string[] = [
+  `ALTER TABLE inventory_reservations ADD COLUMN IF NOT EXISTS variation_id text`,
+  `CREATE INDEX IF NOT EXISTS idx_inv_res_listing_var_status ON inventory_reservations (listing_id, variation_id, status)`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT false`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_day integer`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS birth_month integer`,
@@ -669,6 +671,7 @@ const REQUIRED_COLUMNS: Array<{ table: string; column: string }> = [
   { table: 'vendor_applications', column: 'return_policy_30_day_accepted' },
   { table: 'listings', column: 'subcategory' },
   { table: 'listings', column: 'is_customised' },
+  { table: 'inventory_reservations', column: 'variation_id' },
 ];
 
 const REQUIRED_TABLES = [
@@ -714,7 +717,7 @@ export async function ensureAdminControlCentreSchema(): Promise<void> {
           `SELECT table_name, column_name
            FROM information_schema.columns
            WHERE table_schema = 'public'
-             AND table_name IN ('users','staff_profiles','vendors','vendor_applications','listings','notifications','immutable_audit_logs','promotions_campaigns','campaign_redemptions','birthday_campaign_deliveries','sensitive_data_access_logs','identity_verification_sessions')`
+             AND table_name IN ('users','staff_profiles','vendors','vendor_applications','listings','inventory_reservations','notifications','immutable_audit_logs','promotions_campaigns','campaign_redemptions','birthday_campaign_deliveries','sensitive_data_access_logs','identity_verification_sessions')`
         )
       );
       const tblCheck = await withDbRetry(() =>

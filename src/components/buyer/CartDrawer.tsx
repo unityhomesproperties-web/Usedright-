@@ -27,6 +27,10 @@ import {
   formatNaira,
 } from '../../utils/marketplace';
 import { getPrimaryCardWarning, mapCosmeticGrade } from '../../utils/deviceCondition';
+import {
+  formatVariationAttributesSummary,
+  getVariationAvailableStock,
+} from '../../utils/productConfig';
 import { SmartImage } from '../common/SmartImage';
 import {
   ProtectedBag3DIcon,
@@ -90,7 +94,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const getCartItemMaxQty = (item: CartItem): number => {
     const isAccessory =
       item.listing.category === 'accessories' || item.listing.category === 'computer_accessories';
-    const rawStock = item.selectedVariation?.stockQuantity ?? item.listing.stockQuantity ?? 1;
+    const rawStock = item.selectedVariation
+      ? getVariationAvailableStock(item.selectedVariation)
+      : Math.max(0, (item.listing.stockQuantity ?? 1) - (item.listing.reservedQuantity ?? 0));
+    if (rawStock <= 0) return 0;
     if (!isAccessory && rawStock <= 1) return 1;
     return Math.max(1, Math.min(rawStock, isAccessory ? 10 : rawStock));
   };
@@ -227,14 +234,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       qItem.listing,
                       qItem.selectedVariation
                     );
-                    const specParts = [
-                      mappedGrade.label,
-                      qItem.selectedVariation?.storage ||
-                        qItem.selectedVariation?.ram ||
-                        qItem.listing.storage ||
-                        qItem.listing.storageCapacity,
-                      qItem.selectedVariation?.color || qItem.listing.color,
-                    ].filter(Boolean);
+                    const variationSummaryText =
+                      formatVariationAttributesSummary(
+                        qItem.selectedVariation
+                          ? { ...qItem.selectedVariation, category: qItem.listing.category }
+                          : qItem.listing,
+                        qItem.listing.category
+                      ) || mappedGrade.label;
 
                     return (
                       <div
@@ -275,7 +281,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             </div>
                           ) : (
                             <div className="text-[11px] text-[#4A4356] truncate">
-                              {specParts.join(' · ')}
+                              {variationSummaryText}
                             </div>
                           )}
 

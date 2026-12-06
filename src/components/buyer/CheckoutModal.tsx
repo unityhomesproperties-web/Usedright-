@@ -28,6 +28,7 @@ import {
   VendorStore3DIcon,
 } from '../common/UrPlug3DIcons';
 import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
+import { formatVariationAttributesSummary } from '../../utils/productConfig';
 import {
   AccessoryItem,
   CartItem,
@@ -997,9 +998,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           {item.starterPackId
                             ? `Starter Pack (${item.starterPackItems?.length || 1} items) · Qty ${item.quantity}`
                             : `${
-                                item.selectedVariation
-                                  ? `${item.selectedVariation.color} · ${item.selectedVariation.storage || item.selectedVariation.ram || ''} · ${formatCustomerConditionLabel(item.selectedVariation.grade)}`
-                                  : `${item.listing.color} · ${formatCustomerConditionLabel(item.listing.cosmeticGrade)}`
+                                formatVariationAttributesSummary(
+                                  item.selectedVariation
+                                    ? { ...item.selectedVariation, category: item.listing.category }
+                                    : item.listing,
+                                  item.listing.category
+                                ) ||
+                                `${item.listing.color} · ${formatCustomerConditionLabel(item.listing.cosmeticGrade)}`
                               } · Qty ${item.quantity}`}
                         </div>
                       </div>

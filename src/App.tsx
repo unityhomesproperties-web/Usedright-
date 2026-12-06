@@ -720,7 +720,28 @@ export default function App() {
     [state.platformConfig.categories]
   );
 
-  const primaryVendor = state.vendors[0];
+  const primaryVendor = useMemo(() => {
+    const u = authSession?.user;
+    if (u) {
+      if (u.uid === 'vendor-prime-uid' || u.email === 'vendor@usedright.demo') {
+        const prime = state.vendors.find((v) => v.id === 'vendor-1');
+        if (prime) return prime;
+      }
+      if (u.uid === 'vendor-pending-uid' || u.email === 'pending@usedright.demo') {
+        const pending = state.vendors.find(
+          (v) => v.id === 'vendor-pending' || v.id === 'vendor-nordic'
+        );
+        if (pending) return pending;
+      }
+      const owned = state.vendors.find(
+        (v) =>
+          (v as VendorStorefront & { ownerUid?: string }).ownerUid === u.uid ||
+          v.id === u.uid
+      );
+      if (owned) return owned;
+    }
+    return state.vendors.find((v) => v.id === 'vendor-1') || state.vendors[0];
+  }, [authSession, state.vendors]);
 
   const openAuthPrompt = useCallback(
     (

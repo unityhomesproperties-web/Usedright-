@@ -31,6 +31,7 @@ import {
 import { inferListingSubcategory } from './taxonomyAndCompatibility';
 import {
   getListingStartingPrice,
+  getVariationAvailableStock,
   isBodyReplacedListing,
   isCustomisedListing,
   isGadgetCategory,
@@ -256,15 +257,27 @@ export function calculateMultiVendorCheckoutQuote(params: {
     } else if (latestListing) {
       if (latestListing.status !== 'Active') {
         unavailableItemIds.push(cartItemId);
-      } else if (item.selectedVariation && effectiveVariations.length > 0) {
-        if (!matchedEffectiveVar || !matchedEffectiveVar.isAvailable || matchedEffectiveVar.stockQuantity < item.quantity) {
+      } else if (item.selectedVariation && effectiveVariations.length > 0 && !item.selectedVariation.id.startsWith('cfg-')) {
+        if (
+          !matchedEffectiveVar ||
+          matchedEffectiveVar.disabled ||
+          !matchedEffectiveVar.isAvailable ||
+          getVariationAvailableStock(matchedEffectiveVar) < item.quantity
+        ) {
           unavailableItemIds.push(cartItemId);
         }
       } else if (item.selectedVariation && item.selectedVariation.id.startsWith('cfg-')) {
-        if (!item.selectedVariation.isAvailable || item.selectedVariation.stockQuantity < item.quantity) {
+        if (
+          item.selectedVariation.disabled ||
+          !item.selectedVariation.isAvailable ||
+          getVariationAvailableStock(item.selectedVariation) < item.quantity
+        ) {
           unavailableItemIds.push(cartItemId);
         }
-      } else if ((latestListing.stockQuantity ?? latestListing.totalStock ?? 1) < item.quantity) {
+      } else if (
+        Math.max(0, (latestListing.stockQuantity ?? latestListing.totalStock ?? 1) - (latestListing.reservedQuantity ?? 0)) <
+        item.quantity
+      ) {
         unavailableItemIds.push(cartItemId);
       }
     }
@@ -1895,7 +1908,9 @@ export function getCartItemMaxQuantity(
 ): number {
   const isAccessory =
     listing.category === 'accessories' || listing.category === 'computer_accessories';
-  const rawStock = selectedVariation?.stockQuantity ?? listing.stockQuantity ?? 1;
+  const rawStock = selectedVariation
+    ? getVariationAvailableStock(selectedVariation)
+    : Math.max(0, (listing.stockQuantity ?? 1) - (listing.reservedQuantity ?? 0));
   if (!isAccessory && rawStock <= 1) return 1;
   return Math.max(1, Math.min(rawStock, isAccessory ? 10 : rawStock));
 }

@@ -42,16 +42,24 @@ import {
 import { INITIAL_REVIEWS } from '../../data/mockData';
 import { sanitizeConditionText, toSimpleEnglish } from '../../utils/simpleEnglish';
 import {
+  applyVariantAxisSelection,
   buildConfiguredVariation,
   buildFlagshipGradeOptions,
-  buildGenuineMultiVariationConfig,
   buildGenuineUnitOption,
   calculateConfiguredTotal,
   ColorOptionConfig,
   ConfiguratorGradeKey,
+  formatVariationAttributesSummary,
+  getActiveVariantAxes,
   getEffectiveListingVariations,
+  getInitialVariantSelection,
+  getVariationAxisValue,
+  getVariationAvailableStock,
   GRADE_COPY,
   isBodyReplacedListing,
+  resolveCategoryVariantSelection,
+  VariantAxisKey,
+  VariantSelectionState,
 } from '../../utils/productConfig';
 import {
   buildConditionStatement,
@@ -178,11 +186,9 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
       : 'Grade B'
   );
 
-  // Genuine multi-variation state
-  const [selectedStorage, setSelectedStorage] = useState<string>(
-    listing.storage || listing.storageCapacity || ''
-  );
-  const [selectedVariationId, setSelectedVariationId] = useState<string | undefined>(undefined);
+  // Universal Category-Aware Multi-Variation State
+  const [variantSelection, setVariantSelection] = useState<VariantSelectionState>({});
+  const [variantNotice, setVariantNotice] = useState<string | undefined>(undefined);
 
   // Gallery, accessories, and expandable UI state
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
@@ -292,16 +298,30 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
       } else {
         setSelectedModelId('iphone-15-pro-max-256');
       }
-      setSelectedStorage(
-        editingCartItem.selectedVariation?.storage ||
-          editingCartItem.listing.storage ||
-          editingCartItem.listing.storageCapacity ||
-          ''
-      );
+      if (vars.length > 0 && editingCartItem.selectedVariation) {
+        const axes = getActiveVariantAxes(listing, vars);
+        const restored: VariantSelectionState = {
+          variationId: editingCartItem.selectedVariation.id,
+        };
+        for (const ax of axes) {
+          const val = getVariationAxisValue(
+            editingCartItem.selectedVariation,
+            ax.key,
+            listing.category
+          );
+          if (val) {
+            (restored as Record<string, string | undefined>)[ax.key] = val;
+          }
+        }
+        setVariantSelection(restored);
+        setVariantNotice(undefined);
+      } else {
+        setVariantSelection(vars.length > 0 ? getInitialVariantSelection(listing, vars) : {});
+        setVariantNotice(undefined);
+      }
       setSelectedColorName(
         editingCartItem.selectedVariation?.color || editingCartItem.listing.color || 'Black'
       );
-      setSelectedVariationId(editingCartItem.selectedVariation?.id);
       const editGrade = editingCartItem.selectedVariation?.grade || editingCartItem.listing.cosmeticGrade;
       setSelectedGrade(
         editGrade === 'Grade A' || editGrade === 'Grade B' || editGrade === 'Grade C'
@@ -319,14 +339,12 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
     setSelectedModelId('iphone-15-pro-max-256');
     const preferredVar =
-      vars.find((v) => v.isAvailable && v.stockQuantity > 0) || vars[0];
-    setSelectedStorage(
-      preferredVar?.storage || listing.storage || listing.storageCapacity || ''
-    );
+      vars.find((v) => !v.disabled && getVariationAvailableStock(v) > 0) || vars[0];
+    setVariantSelection(vars.length > 0 ? getInitialVariantSelection(listing, vars) : {});
+    setVariantNotice(undefined);
     setSelectedColorName(
       flagship ? 'Natural Titanium' : preferredVar?.color || listing.color || 'Black'
     );
-    setSelectedVariationId(preferredVar?.id);
     const defaultGrade = preferredVar?.grade || listing.cosmeticGrade;
     setSelectedGrade(
       defaultGrade === 'Grade A' ||
@@ -400,15 +418,16 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     }
   }, [isFlagshipSeries, activeFlagshipColor?.name, selectedModelId, flagshipGradeOptions, selectedGrade]);
 
-  // Genuine Multi-Variation configuration (non-flagship listings with real variations)
-  const multiVarConfig = useMemo(() => {
+  // Universal Category-Aware Multi-Variation configuration
+  const categoryVariantState = useMemo(() => {
     if (!isMultiVariation) return null;
-    return buildGenuineMultiVariationConfig(listing, effectiveVariations, {
-      selectedStorage,
-      selectedColorName,
-      selectedVariationId,
-    });
-  }, [isMultiVariation, listing, effectiveVariations, selectedStorage, selectedColorName, selectedVariationId]);
+    return resolveCategoryVariantSelection(
+      listing,
+      effectiveVariations,
+      variantSelection,
+      variantNotice
+    );
+  }, [isMultiVariation, listing, effectiveVariations, variantSelection, variantNotice]);
 
   // Single-unit / Single-configuration (no variations)
   const singleUnitConfig = useMemo(() => {
@@ -416,79 +435,136 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     return buildGenuineUnitOption(listing, undefined);
   }, [isFlagshipSeries, isMultiVariation, listing]);
 
+  const activeVariationMatch: ProductVariation | undefined =
+    categoryVariantState?.matchedVariation;
+
+  const activeMatchedUnit = categoryVariantState?.matchedUnit;
+
   // Unified active configuration facts
   const activeColorName = isFlagshipSeries
     ? activeFlagshipColor?.name || listing.color
-    : multiVarConfig
-    ? multiVarConfig.activeColorName
+    : categoryVariantState
+    ? categoryVariantState.selection.color ||
+      activeVariationMatch?.color ||
+      listing.color
     : singleUnitConfig?.color || listing.color;
 
   const activeStorage = isFlagshipSeries
     ? activeFlagshipModel.storage
-    : multiVarConfig
-    ? multiVarConfig.activeStorage
+    : categoryVariantState
+    ? categoryVariantState.selection.storage ||
+      activeVariationMatch?.storage ||
+      listing.storage ||
+      listing.storageCapacity ||
+      'Standard'
     : singleUnitConfig?.storage || listing.storage || listing.storageCapacity || 'Standard';
 
   const activeGradeKey: ConfiguratorGradeKey = isFlagshipSeries
     ? activeFlagshipGradeCard?.grade || 'Grade B'
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.grade
+    : categoryVariantState
+    ? categoryVariantState.selection.grade ||
+      activeMatchedUnit?.grade ||
+      (listing.cosmeticGrade as ConfiguratorGradeKey) ||
+      'Grade B'
     : singleUnitConfig?.grade || 'Grade B';
 
   const activeStock = isFlagshipSeries
     ? activeFlagshipGradeCard?.stock ?? 0
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.stock
-    : singleUnitConfig?.stock ?? 0;
+    : categoryVariantState
+    ? activeVariationMatch
+      ? getVariationAvailableStock(activeVariationMatch)
+      : 0
+    : singleUnitConfig
+    ? Math.max(0, singleUnitConfig.stock - (listing.reservedQuantity ?? 0))
+    : 0;
+
+  const isSelectionIncomplete = Boolean(
+    isMultiVariation && categoryVariantState && !categoryVariantState.isSelectionComplete
+  );
+
+  const canPurchaseSelection = isFlagshipSeries
+    ? listing.status === 'Active' && activeStock > 0
+    : categoryVariantState
+    ? categoryVariantState.isPurchaseAllowed
+    : listing.status === 'Active' && activeStock > 0;
 
   const activeDevicePrice = isFlagshipSeries
     ? activeFlagshipGradeCard?.price ?? listing.price
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.price
+    : categoryVariantState
+    ? activeMatchedUnit?.price ?? listing.price
     : singleUnitConfig?.price ?? listing.price;
 
   const activeRetailPrice = isFlagshipSeries
     ? activeFlagshipModel.retailReferencePrice
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.originalPrice || Math.round(activeDevicePrice * 1.25)
+    : categoryVariantState
+    ? activeMatchedUnit?.originalPrice || Math.round(activeDevicePrice * 1.25)
     : singleUnitConfig?.originalPrice || Math.round(activeDevicePrice * 1.25);
 
   const activeBatteryHealth = isFlagshipSeries
     ? activeFlagshipGradeCard?.batteryHealth ?? 0
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.batteryHealth
+    : categoryVariantState
+    ? activeMatchedUnit?.batteryHealth ?? listing.batteryHealth ?? 0
     : singleUnitConfig?.batteryHealth ?? 0;
+
+  const activeBatteryCycles =
+    activeVariationMatch?.batteryCycles ??
+    (listing.conditionReport as { batteryCycleCount?: number } | undefined)?.batteryCycleCount;
 
   const activeScreenOriginality = isFlagshipSeries
     ? activeFlagshipGradeCard?.screenOriginality || 'Original, verified'
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.screenOriginality
+    : categoryVariantState
+    ? activeMatchedUnit?.screenOriginality || 'Original, verified'
     : singleUnitConfig?.screenOriginality || 'Original, verified';
 
   const activeFaceIdStatus = isFlagshipSeries
     ? activeFlagshipGradeCard?.faceIdStatus || 'Working'
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.faceIdStatus
+    : categoryVariantState
+    ? activeMatchedUnit?.faceIdStatus || 'Working'
     : singleUnitConfig?.faceIdStatus || 'Working';
 
   const activeCosmeticNotes = isFlagshipSeries
     ? activeFlagshipGradeCard?.cosmeticNotes || listing.cosmeticDescription
-    : multiVarConfig
-    ? multiVarConfig.activeUnit.cosmeticNotes
+    : categoryVariantState
+    ? activeMatchedUnit?.cosmeticNotes || listing.cosmeticDescription
     : singleUnitConfig?.cosmeticNotes || listing.cosmeticDescription;
 
-  const activeVariationMatch: ProductVariation | undefined = multiVarConfig
-    ? multiVarConfig.activeUnit.variation
-    : undefined;
+  const activeTitle = isFlagshipSeries ? activeFlagshipModel.title : listing.title;
+
+  const activeSelectionSummaryLabel = useMemo(() => {
+    if (isFlagshipSeries) {
+      return `${activeTitle} · ${activeColorName} · ${activeStorage} · ${formatCustomerConditionLabel(activeGradeKey)}`;
+    }
+    if (categoryVariantState) {
+      const attrs = formatVariationAttributesSummary(
+        activeVariationMatch
+          ? { ...activeVariationMatch, category: listing.category }
+          : { ...categoryVariantState.selection, category: listing.category },
+        listing.category
+      );
+      return attrs ? `${listing.title} · ${attrs}` : listing.title;
+    }
+    return `${listing.title} · ${activeStorage} · ${activeColorName} · ${formatCustomerConditionLabel(activeGradeKey)}`;
+  }, [
+    isFlagshipSeries,
+    activeTitle,
+    categoryVariantState,
+    activeVariationMatch,
+    listing,
+    activeColorName,
+    activeStorage,
+    activeGradeKey,
+  ]);
+
+  const galleryResolution = categoryVariantState?.gallery;
 
   const galleryImages = useMemo(() => {
     const imgs = isFlagshipSeries
       ? activeFlagshipColor?.images || listing.images
-      : multiVarConfig?.activeUnit.images?.length
-      ? multiVarConfig.activeUnit.images
+      : galleryResolution?.images?.length
+      ? galleryResolution.images
       : listing.images;
     return imgs.length > 0 ? imgs : [''];
-  }, [isFlagshipSeries, activeFlagshipColor, multiVarConfig, listing.images]);
+  }, [isFlagshipSeries, activeFlagshipColor, galleryResolution, listing.images]);
 
   const safeImageIndex = Math.min(selectedImageIndex, Math.max(0, galleryImages.length - 1));
 
@@ -520,7 +596,6 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     return isActual ? 'Actual Unit Photo' : 'Representative Model Photo';
   }, [activeGallerySrc]);
 
-  const activeTitle = isFlagshipSeries ? activeFlagshipModel.title : listing.title;
   const modelRatingDisplay = isFlagshipSeries
     ? activeFlagshipModel.rating
     : typeof listing.modelRating === 'number' && listing.modelRating > 0
@@ -537,8 +612,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   const combinedDisclosedIssues = useMemo(() => {
     const rawIssues = isFlagshipSeries
       ? activeFlagshipGradeCard?.disclosedIssues || []
-      : multiVarConfig
-      ? multiVarConfig.activeUnit.disclosedIssues
+      : categoryVariantState
+      ? activeMatchedUnit?.disclosedIssues || []
       : singleUnitConfig?.disclosedIssues || [];
 
     const list: { label: string; description: string }[] = [];
@@ -570,7 +645,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   }, [
     isFlagshipSeries,
     activeFlagshipGradeCard,
-    multiVarConfig,
+    categoryVariantState,
+    activeMatchedUnit,
     singleUnitConfig,
     listing.isWifiOnly,
   ]);
@@ -848,10 +924,26 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
         storage: activeStorage,
         color: activeColorName,
         model: isFlagshipSeries ? activeFlagshipModel.shortLabel : listing.model,
-        chipset: isFlagshipSeries ? activeFlagshipModel.chipset : listing.processor,
-        screenSize: isFlagshipSeries ? activeFlagshipModel.screenSize : listing.screenSize,
-        ram: listing.ram,
-        simStatus: listing.simStatus,
+        chipset: isFlagshipSeries
+          ? activeFlagshipModel.chipset
+          : activeVariationMatch?.processor || listing.processor,
+        screenSize: isFlagshipSeries
+          ? activeFlagshipModel.screenSize
+          : activeVariationMatch?.screenSize || listing.screenSize,
+        ram: activeVariationMatch?.ram || categoryVariantState?.selection.ram || listing.ram,
+        simStatus: activeVariationMatch?.simStatus || listing.simStatus,
+        connectivity:
+          activeVariationMatch?.connectivity ||
+          categoryVariantState?.selection.connectivity ||
+          listing.connectivity,
+        caseSize:
+          activeVariationMatch?.caseSize ||
+          categoryVariantState?.selection.caseSize ||
+          listing.caseSize,
+        edition:
+          activeVariationMatch?.edition ||
+          categoryVariantState?.selection.edition ||
+          listing.edition,
       }),
     [
       listing,
@@ -861,6 +953,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
       activeFlagshipModel.shortLabel,
       activeFlagshipModel.chipset,
       activeFlagshipModel.screenSize,
+      activeVariationMatch,
+      categoryVariantState?.selection,
     ]
   );
 
@@ -937,100 +1031,18 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     setTimeout(() => setCopiedLink(false), 1800);
   };
 
-  const handleSelectMultiStorage = (storageValue: string) => {
-    if (!multiVarConfig) return;
-    const nextConfig = buildGenuineMultiVariationConfig(listing, effectiveVariations, {
-      selectedStorage: storageValue,
-      selectedColorName,
-    });
-    setSelectedStorage(nextConfig.activeStorage);
-    setSelectedColorName(nextConfig.activeColorName);
-    setSelectedVariationId(nextConfig.activeUnit.variation?.id);
-    setSelectedImageIndex(0);
-  };
-
-  const handleSelectMultiColor = (colorName: string) => {
-    if (!multiVarConfig) return;
-    // Check if color exists in active storage; if not, jump to an available storage for that color
-    const hasInActiveStorage = effectiveVariations.some(
-      (v) =>
-        (v.storage || listing.storage || 'Standard').toLowerCase() ===
-          activeStorage.toLowerCase() &&
-        v.color.toLowerCase() === colorName.toLowerCase()
+  const handleSelectAxisOption = (axisKey: VariantAxisKey, value: string) => {
+    if (!isMultiVariation) return;
+    const next = applyVariantAxisSelection(
+      listing,
+      effectiveVariations,
+      variantSelection,
+      axisKey,
+      value
     );
-    let nextStorage = activeStorage;
-    if (!hasInActiveStorage) {
-      const alt =
-        effectiveVariations.find(
-          (v) =>
-            v.color.toLowerCase() === colorName.toLowerCase() &&
-            v.isAvailable &&
-            v.stockQuantity > 0
-        ) ||
-        effectiveVariations.find(
-          (v) => v.color.toLowerCase() === colorName.toLowerCase()
-        );
-      if (alt?.storage) nextStorage = alt.storage;
-    }
-    const nextConfig = buildGenuineMultiVariationConfig(listing, effectiveVariations, {
-      selectedStorage: nextStorage,
-      selectedColorName: colorName,
-    });
-    setSelectedStorage(nextConfig.activeStorage);
-    setSelectedColorName(nextConfig.activeColorName);
-    setSelectedVariationId(nextConfig.activeUnit.variation?.id);
-    setSelectedImageIndex(0);
-  };
-
-  const handleSelectMultiUnit = (variationId: string) => {
-    setSelectedVariationId(variationId);
-    setSelectedImageIndex(0);
-  };
-
-  const handleSelectMultiGrade = (targetGrade: ConfiguratorGradeKey) => {
-    if (!multiVarConfig) return;
-    const matchInCurrentCombo =
-      effectiveVariations.find(
-        (v) =>
-          (v.storage || listing.storage || 'Standard').toLowerCase() ===
-            activeStorage.toLowerCase() &&
-          v.color.toLowerCase() === activeColorName.toLowerCase() &&
-          (v.grade || v.cosmeticGrade) === targetGrade &&
-          v.isAvailable !== false &&
-          v.stockQuantity > 0
-      ) ||
-      effectiveVariations.find(
-        (v) =>
-          (v.storage || listing.storage || 'Standard').toLowerCase() ===
-            activeStorage.toLowerCase() &&
-          v.color.toLowerCase() === activeColorName.toLowerCase() &&
-          (v.grade || v.cosmeticGrade) === targetGrade
-      );
-
-    if (matchInCurrentCombo) {
-      setSelectedVariationId(matchInCurrentCombo.id);
-      setSelectedImageIndex(0);
-      return;
-    }
-
-    const matchAnywhere =
-      effectiveVariations.find(
-        (v) =>
-          (v.grade || v.cosmeticGrade) === targetGrade &&
-          v.isAvailable !== false &&
-          v.stockQuantity > 0
-      ) ||
-      effectiveVariations.find((v) => (v.grade || v.cosmeticGrade) === targetGrade);
-
-    if (matchAnywhere) {
-      const nextConfig = buildGenuineMultiVariationConfig(listing, effectiveVariations, {
-        selectedStorage: matchAnywhere.storage || activeStorage,
-        selectedColorName: matchAnywhere.color || activeColorName,
-        selectedVariationId: matchAnywhere.id,
-      });
-      setSelectedStorage(nextConfig.activeStorage);
-      setSelectedColorName(nextConfig.activeColorName);
-      setSelectedVariationId(matchAnywhere.id);
+    setVariantSelection(next.selection);
+    setVariantNotice(next.notice);
+    if (axisKey === 'color') {
       setSelectedImageIndex(0);
     }
   };
@@ -1059,7 +1071,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
   };
 
   const handleAddToCartAction = () => {
-    if (activeStock <= 0) return;
+    if (!canPurchaseSelection) return;
     if (isEditingThisCartItem && editingCartItem?.id && onSaveEditedCartItem) {
       onSaveEditedCartItem(
         editingCartItem.id,
@@ -1314,6 +1326,18 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                 ? 'Actual unit photos supplied by the vendor. Tap image to enlarge.'
                 : 'Representative model photo shown. Cosmetic grade, battery health, and disclosures describe the listed device.'}
             </p>
+            {!isFlagshipSeries &&
+              galleryResolution &&
+              !galleryResolution.hasDedicatedColorImages &&
+              galleryResolution.fallbackReason && (
+                <div
+                  data-testid="pdp-color-gallery-fallback-notice"
+                  className="px-3 py-2 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#24212B] flex items-start gap-2"
+                >
+                  <Info className="w-3.5 h-3.5 text-[#7E4EF2] shrink-0 mt-0.5" />
+                  <span>{galleryResolution.fallbackReason}</span>
+                </div>
+              )}
           </div>
 
           {/* RIGHT COLUMN: Focused Product Information & Configuration Hierarchy */}
@@ -1420,12 +1444,16 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   <div className="flex items-center gap-2 flex-wrap">
                     <span
                       className={`text-xs font-medium px-2.5 py-1 rounded-lg ${
-                        activeStock > 0
+                        isSelectionIncomplete
+                          ? 'text-[#5B37B7] bg-[#F5F0FF] border border-[#D0BCFC]'
+                          : activeStock > 0
                           ? 'text-[#238653] bg-[#ECFDF5] border border-[#A7F3D0]'
                           : 'text-[#C53030] bg-[#FFF5F5] border border-[#FED7D7]'
                       }`}
                     >
-                      {activeStock > 0
+                      {isSelectionIncomplete
+                        ? 'Select options below'
+                        : activeStock > 0
                         ? `${activeStock} ready for dispatch`
                         : 'Sold out in this combination'}
                     </span>
@@ -1450,8 +1478,470 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   </div>
                 </div>
               </div>
+            </div>
 
-              {/* 2. Prominent 30-Day Eligible Returns & Actual Vendor Warranty (High Visibility Near Price) */}
+            {/* 2. Configuration Selection Card (Immediately After Gallery & Header: Colour -> Options -> Condition) */}
+            <div
+              data-testid="pdp-configuration-selector"
+              className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-5"
+            >
+              {/* MODE A: FLAGSHIP iPhone 15 Pro Series (Colour -> Storage/Model -> Condition) */}
+              {isFlagshipSeries && activeFlagshipColor && activeFlagshipGradeCard && (
+                <>
+                  {/* Color Swatches First */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#24212B]">
+                        Choose Your Colour:{' '}
+                        <span className="font-normal text-[#716B7B]">{activeColorName}</span>
+                      </span>
+                      <span className="text-[#716B7B] tabular-nums">
+                        {flagshipGradeOptions.reduce((s, g) => s + g.stock, 0)} available
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {flagshipColorOptions.map((c) => {
+                        const isSelected =
+                          c.name.toLowerCase() === activeColorName.toLowerCase();
+                        return (
+                          <button
+                            key={c.name}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              setSelectedColorName(c.name);
+                              setSelectedImageIndex(0);
+                            }}
+                            className={`rounded-full px-3 py-2 flex items-center gap-2 text-xs font-medium min-h-[42px] ${
+                              isSelected
+                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
+                                : 'border border-[#EAE6F0] bg-white text-[#24212B] hover:border-[#B796FE]'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="w-4 h-4 rounded-full border border-black/15 shrink-0"
+                              style={{ backgroundColor: c.hex }}
+                            />
+                            <span>{c.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Storage / Model Switcher */}
+                  <div className="space-y-2 pt-3 border-t border-[#EAE6F0]">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[#24212B]">
+                        Choose Your Storage:{' '}
+                        <span className="font-normal text-[#716B7B]">
+                          {activeFlagshipModel.storage}
+                        </span>
+                      </span>
+                      <span className="text-[#716B7B]">{activeFlagshipModel.chipset}</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {IPHONE_15_PRO_MODELS.map((model) => {
+                        const active = model.id === activeFlagshipModel.id;
+                        return (
+                          <button
+                            key={model.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedModelId(model.id);
+                              setSelectedImageIndex(0);
+                            }}
+                            className={`p-3 rounded-xl text-left transition-all min-h-[54px] ${
+                              active
+                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF]/50'
+                                : 'border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#B796FE]'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold text-[#24212B]">
+                              {model.shortLabel}
+                            </div>
+                            <div className="text-[11px] text-[#716B7B] mt-0.5 tabular-nums">
+                              From {formatNaira(model.baseGradeCPrice)} ·{' '}
+                              {model.screenSize.split(' ')[0]}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Condition Selector */}
+                  <div className="space-y-2.5 pt-3 border-t border-[#EAE6F0]">
+                    <div>
+                      <h2 className="text-sm font-semibold text-[#24212B]">
+                        Choose Your Condition
+                      </h2>
+                      <p className="text-xs text-[#716B7B] mt-0.5">
+                        Cosmetic appearance varies by condition; technical limitations are disclosed per unit.
+                      </p>
+                    </div>
+                    <div className="space-y-2">
+                      {flagshipGradeOptions.map((option) => {
+                        const isSelected = activeFlagshipGradeCard.grade === option.grade;
+                        const isSoldOut = option.stock <= 0;
+                        return (
+                          <button
+                            key={option.grade}
+                            type="button"
+                            disabled={isSoldOut}
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              setSelectedGrade(option.grade);
+                              setSelectedImageIndex(0);
+                            }}
+                            className={`w-full p-3.5 rounded-xl text-left flex items-center justify-between gap-3 min-h-[60px] ${
+                              isSelected
+                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
+                                : isSoldOut
+                                ? 'border border-[#EAE6F0] bg-[#FAF8F4] opacity-55 cursor-not-allowed'
+                                : 'border border-[#EAE6F0] bg-white hover:border-[#B796FE]'
+                            }`}
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-semibold text-[#24212B]">
+                                  {option.badgeLabel || formatCustomerConditionLabel(option.grade)}
+                                </span>
+                                <span className="text-[11px] text-[#716B7B]">
+                                  · {option.batteryHealth}% battery
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#716B7B]">{option.description}</p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              {isSoldOut ? (
+                                <span className="inline-block px-2.5 py-1 rounded-lg bg-[#EAE6F0] text-[#716B7B] text-xs font-medium">
+                                  Sold out
+                                </span>
+                              ) : (
+                                <>
+                                  <div className="text-sm font-semibold text-[#24212B] tabular-nums">
+                                    {formatNaira(option.price)}
+                                  </div>
+                                  <div className="text-[11px] text-[#716B7B] tabular-nums">
+                                    {option.stock} left
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* MODE B: UNIVERSAL CATEGORY-AWARE MULTI-VARIATION CONFIGURATOR */}
+              {isMultiVariation && categoryVariantState && (
+                <>
+                  {categoryVariantState.selectionNotice && (
+                    <div
+                      data-testid="pdp-variant-notice"
+                      role="status"
+                      className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#24212B] flex items-start gap-2"
+                    >
+                      <Info className="w-4 h-4 text-[#7E4EF2] shrink-0 mt-0.5" />
+                      <span>{categoryVariantState.selectionNotice}</span>
+                    </div>
+                  )}
+
+                  {categoryVariantState.axes.map((ax, axIdx) => {
+                    const selectedDisplay =
+                      ax.selectedValue
+                        ? ax.key === 'grade'
+                          ? formatCustomerConditionLabel(ax.selectedValue)
+                          : ax.selectedValue
+                        : 'Select an option';
+
+                    if (ax.key === 'color') {
+                      return (
+                        <div
+                          key={ax.key}
+                          data-testid={`pdp-axis-${ax.key}`}
+                          className={`space-y-2.5 ${axIdx > 0 ? 'pt-3 border-t border-[#EAE6F0]' : ''}`}
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-[#24212B]">
+                              {ax.customerHeading}:{' '}
+                              <span className="font-normal text-[#716B7B]">{selectedDisplay}</span>
+                            </span>
+                            {ax.options.length > 1 && (
+                              <span className="text-[#716B7B]">
+                                {ax.options.filter((o) => o.totalStockAnywhere > 0).length} available
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {ax.options.map((opt) => {
+                              const isSelected =
+                                ax.selectedValue?.toLowerCase() === opt.value.toLowerCase();
+                              const soldOutEverywhere = opt.totalStockAnywhere <= 0;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  disabled={soldOutEverywhere}
+                                  aria-pressed={isSelected}
+                                  data-testid={`pdp-color-swatch-${opt.value
+                                    .toLowerCase()
+                                    .replace(/[^a-z0-9]+/g, '-')}`}
+                                  onClick={() => handleSelectAxisOption(ax.key, opt.value)}
+                                  className={`rounded-full px-3 py-2 flex items-center gap-2 text-xs font-medium min-h-[42px] transition-all ${
+                                    isSelected
+                                      ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
+                                      : soldOutEverywhere
+                                      ? 'border border-[#EAE6F0] bg-[#FAF8F4] text-[#716B7B] opacity-55 cursor-not-allowed'
+                                      : 'border border-[#EAE6F0] bg-white text-[#24212B] hover:border-[#B796FE]'
+                                  }`}
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-4 h-4 rounded-full border border-black/15 shrink-0"
+                                    style={{ backgroundColor: opt.hex || '#716B7B' }}
+                                  />
+                                  <span>{opt.displayLabel}</span>
+                                  {soldOutEverywhere && (
+                                    <span className="text-[10px] text-[#C53030]">(Sold out)</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    if (ax.key === 'grade') {
+                      return (
+                        <div
+                          key={ax.key}
+                          data-testid="pdp-axis-grade"
+                          className={`space-y-2.5 ${axIdx > 0 ? 'pt-3 border-t border-[#EAE6F0]' : ''}`}
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <div>
+                              <h2 className="text-sm font-semibold text-[#24212B]">
+                                {ax.customerHeading}
+                              </h2>
+                              <p className="text-[11px] text-[#716B7B] mt-0.5">
+                                Each configuration carries its own price, battery health, and stock.
+                              </p>
+                            </div>
+                            <span className="text-[#716B7B] font-medium">{selectedDisplay}</span>
+                          </div>
+                          <div className="space-y-2">
+                            {ax.options.map((opt) => {
+                              const isSelected =
+                                ax.selectedValue?.toLowerCase() === opt.value.toLowerCase();
+                              const isSoldOut = !opt.existsInPriorSelection || opt.stockCount <= 0;
+                              const unit = opt.unitOption;
+                              const cycles = unit?.variation?.batteryCycles;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  disabled={isSoldOut}
+                                  aria-pressed={isSelected}
+                                  data-testid={`pdp-grade-pill-${opt.value
+                                    .replace(/\s+/g, '-')
+                                    .toLowerCase()}`}
+                                  onClick={() => handleSelectAxisOption('grade', opt.value)}
+                                  className={`w-full p-3.5 rounded-xl text-left flex items-center justify-between gap-3 min-h-[58px] transition-all ${
+                                    isSelected
+                                      ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
+                                      : isSoldOut
+                                      ? 'border border-[#EAE6F0] bg-[#FAF8F4] opacity-55 cursor-not-allowed'
+                                      : 'border border-[#EAE6F0] bg-white hover:border-[#B796FE]'
+                                  }`}
+                                >
+                                  <div className="space-y-0.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="text-sm font-semibold text-[#24212B]">
+                                        {opt.displayLabel}
+                                      </span>
+                                      {unit && unit.batteryHealth > 0 && (
+                                        <span className="text-[11px] text-[#716B7B]">
+                                          · {unit.batteryHealth}% battery
+                                          {cycles ? ` · ${cycles} cycles` : ''}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs text-[#716B7B]">
+                                      {unit
+                                        ? unit.description.replace(/\s*\(?\bGrade\s+[ABCD]\b\)?/gi, '')
+                                        : GRADE_COPY[opt.value as ConfiguratorGradeKey]?.appearanceDescription ||
+                                          'Inspected pre-owned unit.'}
+                                    </p>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    {!opt.existsInPriorSelection ? (
+                                      <span className="inline-block px-2.5 py-1 rounded-lg bg-[#EAE6F0] text-[#716B7B] text-xs font-medium">
+                                        Unavailable
+                                      </span>
+                                    ) : opt.stockCount <= 0 ? (
+                                      <span className="inline-block px-2.5 py-1 rounded-lg bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] text-xs font-medium">
+                                        Sold out
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <div className="text-sm font-semibold text-[#24212B] tabular-nums">
+                                          {opt.minPrice ? formatNaira(opt.minPrice) : '—'}
+                                        </div>
+                                        <div className="text-[11px] text-[#716B7B] tabular-nums">
+                                          {opt.stockCount} left
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={ax.key}
+                        data-testid={`pdp-axis-${ax.key}`}
+                        className={`space-y-2 ${axIdx > 0 ? 'pt-3 border-t border-[#EAE6F0]' : ''}`}
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#24212B]">
+                            {ax.customerHeading}:{' '}
+                            <span className="font-normal text-[#716B7B]">{selectedDisplay}</span>
+                          </span>
+                          {ax.options.length > 1 && (
+                            <span className="text-[#716B7B]">
+                              {ax.options.length} options
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {ax.options.map((opt) => {
+                            const isSelected =
+                              ax.selectedValue?.toLowerCase() === opt.value.toLowerCase();
+                            const isUnavailableInPrior = !opt.existsInPriorSelection;
+                            const isSoldOut = opt.existsInPriorSelection && opt.stockCount <= 0;
+                            const disabled = isUnavailableInPrior || isSoldOut;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                disabled={disabled}
+                                aria-pressed={isSelected}
+                                data-testid={`pdp-option-${ax.key}-${opt.value
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, '-')}`}
+                                onClick={() => handleSelectAxisOption(ax.key, opt.value)}
+                                className={`px-3.5 py-2.5 rounded-xl text-left min-h-[44px] transition-all ${
+                                  isSelected
+                                    ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
+                                    : disabled
+                                    ? 'border border-[#EAE6F0] bg-[#FAF8F4] text-[#716B7B] opacity-55 cursor-not-allowed'
+                                    : 'border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#B796FE] text-[#24212B]'
+                                }`}
+                              >
+                                <div className="text-xs font-semibold">{opt.displayLabel}</div>
+                                <div className="text-[11px] text-[#716B7B] tabular-nums">
+                                  {isUnavailableInPrior
+                                    ? 'Unavailable'
+                                    : isSoldOut
+                                    ? 'Sold out'
+                                    : opt.minPrice
+                                    ? formatNaira(opt.minPrice)
+                                    : `${opt.stockCount} left`}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {isSelectionIncomplete && categoryVariantState.missingAxes.length > 0 && (
+                    <div
+                      data-testid="pdp-incomplete-selection-prompt"
+                      className="p-3 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-xs text-[#C53030] font-medium"
+                    >
+                      Please select {categoryVariantState.missingAxes.map((a) => a.shortLabel).join(' & ')} to confirm price and availability before checkout.
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* MODE C: SINGLE-UNIT / FIXED CONFIGURATION (No Fabricated Upgrades) */}
+              {!isFlagshipSeries && !isMultiVariation && singleUnitConfig && (
+                <div data-testid="pdp-single-config-summary" className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <h2 className="text-sm font-semibold text-[#24212B]">Device Configuration</h2>
+                    <span className="text-[#716B7B]">Single vendor specification</span>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-[#24212B]">
+                        {singleUnitConfig.storage} · {singleUnitConfig.color} · {mappedGrade.label}
+                      </div>
+                      <div className="text-[#716B7B]">
+                        {singleUnitConfig.batteryHealth > 0
+                          ? `Reported battery health: ${singleUnitConfig.batteryHealth}%`
+                          : 'Listed as a single configured unit by the vendor.'}
+                      </div>
+                    </div>
+                    <span className="font-semibold text-[#24212B] tabular-nums">
+                      {formatNaira(singleUnitConfig.price)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Pre-Purchase Selection Summary */}
+              <div
+                data-testid="pdp-selection-summary"
+                className="pt-4 border-t border-[#EAE6F0]"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-[#716B7B] block text-[11px]">Your selection</span>
+                    <span className="font-semibold text-[#24212B] block truncate">
+                      {activeSelectionSummaryLabel}
+                      {activeBatteryCycles ? ` · ${activeBatteryCycles} cycles` : ''}
+                    </span>
+                    {selectedAccessories.length > 0 && (
+                      <span className="text-[11px] text-[#5B37B7] block">
+                        + {selectedAccessories.length} optional add-on
+                        {selectedAccessories.length > 1 ? 's' : ''} (
+                        {selectedAccessories.map((a) => a.name).join(', ')})
+                      </span>
+                    )}
+                    {genuineFreeGift && (
+                      <span className="text-[11px] text-[#238653] block">
+                        Includes free gift: {genuineFreeGift.title}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-baseline justify-between sm:block sm:text-right shrink-0 pt-1 sm:pt-0">
+                    <span className="text-[11px] text-[#716B7B] sm:block">Total</span>
+                    <span className="text-base font-semibold text-[#24212B] tabular-nums">
+                      {formatNaira(liveTotalPrice)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Returns, Warranty, Disclosures & Key Facts (Placed Cleanly Below Configuration Selectors) */}
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-5">
+              {/* Prominent 30-Day Eligible Returns & Actual Vendor Warranty */}
               <section
                 data-testid="pdp-returns-warranty-card"
                 aria-label="Returns and Warranty Coverage"
@@ -1893,7 +2383,9 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                     >
                       {isPhone || isLaptop
                         ? activeBatteryHealth > 0
-                          ? `${activeBatteryHealth}%${batteryReplaced ? ' (Replaced)' : ''}`
+                          ? `${activeBatteryHealth}%${batteryReplaced ? ' (Replaced)' : ''}${
+                              activeBatteryCycles ? ` · ${activeBatteryCycles} cycles` : ''
+                            }`
                           : 'Not reported'
                         : listing.batteryEstimatedHours ||
                           listing.batteryAssessmentType ||
@@ -1947,454 +2439,6 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   )}
                 </div>
               </section>
-            </div>
-
-            {/* 5. Configuration Selection Card (Strict Truthfulness: Only Genuine Configured Options) */}
-            <div
-              data-testid="pdp-configuration-selector"
-              className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-5"
-            >
-              {/* MODE A: FLAGSHIP iPhone 15 Pro Series */}
-              {isFlagshipSeries && activeFlagshipColor && activeFlagshipGradeCard && (
-                <>
-                  {/* Storage / Model Switcher */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-[#24212B]">Select Model &amp; Storage</span>
-                      <span className="text-[#716B7B]">{activeFlagshipModel.chipset}</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {IPHONE_15_PRO_MODELS.map((model) => {
-                        const active = model.id === activeFlagshipModel.id;
-                        return (
-                          <button
-                            key={model.id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedModelId(model.id);
-                              setSelectedImageIndex(0);
-                            }}
-                            className={`p-3 rounded-xl text-left transition-all min-h-[54px] ${
-                              active
-                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF]/50'
-                                : 'border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#B796FE]'
-                            }`}
-                          >
-                            <div className="text-xs font-semibold text-[#24212B]">
-                              {model.shortLabel}
-                            </div>
-                            <div className="text-[11px] text-[#716B7B] mt-0.5 tabular-nums">
-                              From {formatNaira(model.baseGradeCPrice)} ·{' '}
-                              {model.screenSize.split(' ')[0]}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Color Swatches */}
-                  <div className="space-y-2.5 pt-3 border-t border-[#EAE6F0]">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-[#24212B]">
-                        Colour:{' '}
-                        <span className="font-normal text-[#716B7B]">{activeColorName}</span>
-                      </span>
-                      <span className="text-[#716B7B] tabular-nums">
-                        {flagshipGradeOptions.reduce((s, g) => s + g.stock, 0)} available
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {flagshipColorOptions.map((c) => {
-                        const isSelected =
-                          c.name.toLowerCase() === activeColorName.toLowerCase();
-                        return (
-                          <button
-                            key={c.name}
-                            type="button"
-                            aria-pressed={isSelected}
-                            onClick={() => {
-                              setSelectedColorName(c.name);
-                              setSelectedImageIndex(0);
-                            }}
-                            className={`rounded-full px-3 py-2 flex items-center gap-2 text-xs font-medium min-h-[42px] ${
-                              isSelected
-                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
-                                : 'border border-[#EAE6F0] bg-white text-[#24212B] hover:border-[#B796FE]'
-                            }`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                              style={{ backgroundColor: c.hex }}
-                            />
-                            <span>{c.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Condition Grade Selector */}
-                  <div className="space-y-2.5 pt-3 border-t border-[#EAE6F0]">
-                    <div>
-                      <h2 className="text-sm font-semibold text-[#24212B]">
-                        Condition Grade
-                      </h2>
-                      <p className="text-xs text-[#716B7B] mt-0.5">
-                        Cosmetic appearance varies by grade; technical limitations are disclosed per unit.
-                      </p>
-                    </div>
-                    <div className="space-y-2">
-                      {flagshipGradeOptions.map((option) => {
-                        const isSelected = activeFlagshipGradeCard.grade === option.grade;
-                        const isSoldOut = option.stock <= 0;
-                        return (
-                          <button
-                            key={option.grade}
-                            type="button"
-                            disabled={isSoldOut}
-                            aria-pressed={isSelected}
-                            onClick={() => {
-                              setSelectedGrade(option.grade);
-                              setSelectedImageIndex(0);
-                            }}
-                            className={`w-full p-3.5 rounded-xl text-left flex items-center justify-between gap-3 min-h-[60px] ${
-                              isSelected
-                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
-                                : isSoldOut
-                                ? 'border border-[#EAE6F0] bg-[#FAF8F4] opacity-55 cursor-not-allowed'
-                                : 'border border-[#EAE6F0] bg-white hover:border-[#B796FE]'
-                            }`}
-                          >
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-semibold text-[#24212B]">
-                                  {option.badgeLabel || formatCustomerConditionLabel(option.grade)}
-                                </span>
-                                <span className="text-[11px] text-[#716B7B]">
-                                  · {option.batteryHealth}% battery
-                                </span>
-                              </div>
-                              <p className="text-xs text-[#716B7B]">{option.description}</p>
-                            </div>
-                            <div className="text-right shrink-0">
-                              {isSoldOut ? (
-                                <span className="inline-block px-2.5 py-1 rounded-lg bg-[#EAE6F0] text-[#716B7B] text-xs font-medium">
-                                  Sold out
-                                </span>
-                              ) : (
-                                <>
-                                  <div className="text-sm font-semibold text-[#24212B] tabular-nums">
-                                    {formatNaira(option.price)}
-                                  </div>
-                                  <div className="text-[11px] text-[#716B7B] tabular-nums">
-                                    {option.stock} left
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* MODE B: MULTI-VARIATION (Genuine Vendor Storage / Colour / Unit Options) */}
-              {isMultiVariation && multiVarConfig && (
-                <>
-                  {/* Storage Selector */}
-                  {multiVarConfig.storages.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#24212B]">
-                          Storage:{' '}
-                          <span className="font-normal text-[#716B7B]">
-                            {multiVarConfig.activeStorage}
-                          </span>
-                        </span>
-                        {multiVarConfig.storages.length > 1 && (
-                          <span className="text-[#716B7B]">
-                            {multiVarConfig.storages.length} capacities available
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {multiVarConfig.storages.map((st) => {
-                          const active =
-                            st.value.toLowerCase() ===
-                            multiVarConfig.activeStorage.toLowerCase();
-                          return (
-                            <button
-                              key={st.value}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => handleSelectMultiStorage(st.value)}
-                              className={`px-3.5 py-2.5 rounded-xl text-left min-h-[44px] transition-all ${
-                                active
-                                  ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
-                                  : st.isAvailable
-                                  ? 'border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#B796FE] text-[#24212B]'
-                                  : 'border border-[#EAE6F0] bg-[#FAF8F4] text-[#716B7B] opacity-65'
-                              }`}
-                            >
-                              <div className="text-xs font-semibold">{st.value}</div>
-                              <div className="text-[11px] text-[#716B7B] tabular-nums">
-                                {st.isAvailable ? formatNaira(st.minPrice) : 'Sold out'}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Genuine Colour Swatches */}
-                  {multiVarConfig.colors.length > 0 && (
-                    <div className="space-y-2 pt-3 border-t border-[#EAE6F0]">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#24212B]">
-                          Colour:{' '}
-                          <span className="font-normal text-[#716B7B]">
-                            {multiVarConfig.activeColorName}
-                          </span>
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {multiVarConfig.colors.map((c) => {
-                          const isSelected =
-                            c.name.toLowerCase() ===
-                            multiVarConfig.activeColorName.toLowerCase();
-                          const soldOutEverywhere = !c.isAvailableAnywhere;
-                          return (
-                            <button
-                              key={c.name}
-                              type="button"
-                              disabled={soldOutEverywhere}
-                              aria-pressed={isSelected}
-                              onClick={() => handleSelectMultiColor(c.name)}
-                              className={`rounded-full px-3 py-2 flex items-center gap-2 text-xs font-medium min-h-[42px] ${
-                                isSelected
-                                  ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
-                                  : soldOutEverywhere
-                                  ? 'border border-[#EAE6F0] bg-[#FAF8F4] text-[#716B7B] opacity-55 cursor-not-allowed'
-                                  : 'border border-[#EAE6F0] bg-white text-[#24212B] hover:border-[#B796FE]'
-                              }`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                                style={{ backgroundColor: c.hex }}
-                              />
-                              <span>{c.name}</span>
-                              {soldOutEverywhere ? (
-                                <span className="text-[10px] text-[#C53030]">(Sold out)</span>
-                              ) : !c.isAvailableInActiveStorage ? (
-                                <span className="text-[10px] text-[#716B7B]">(Other storage)</span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Condition Grade Quick Switcher (Across Multi-Grade Configurations) */}
-                  {(() => {
-                    const gradeOrder: ConfiguratorGradeKey[] = ['Grade A', 'Grade B', 'Grade C'];
-                    const presentGrades = gradeOrder.filter((g) =>
-                      effectiveVariations.some((v) => (v.grade || v.cosmeticGrade) === g)
-                    );
-                    if (presentGrades.length <= 1) return null;
-                    return (
-                      <div className="space-y-2 pt-3 border-t border-[#EAE6F0]">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-[#24212B]">
-                            Condition:{' '}
-                            <span className="font-normal text-[#716B7B]">
-                              {formatCustomerConditionLabel(multiVarConfig.activeUnit.grade)}
-                            </span>
-                          </span>
-                          <span className="text-[11px] text-[#716B7B]">
-                            Compare grade prices
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          {presentGrades.map((gradeKey) => {
-                            const matchingForGrade = effectiveVariations.filter(
-                              (v) => (v.grade || v.cosmeticGrade) === gradeKey
-                            );
-                            const availForGrade = matchingForGrade.filter(
-                              (v) => v.isAvailable !== false && v.stockQuantity > 0
-                            );
-                            const lowestGradePrice =
-                              availForGrade.length > 0
-                                ? Math.min(...availForGrade.map((v) => v.price))
-                                : Math.min(...matchingForGrade.map((v) => v.price));
-                            const isGradeActive = multiVarConfig.activeUnit.grade === gradeKey;
-                            const isGradeSoldOut = availForGrade.length === 0;
-                            return (
-                              <button
-                                key={gradeKey}
-                                type="button"
-                                disabled={isGradeSoldOut}
-                                aria-pressed={isGradeActive}
-                                data-testid={`pdp-grade-pill-${gradeKey.replace(/\s+/g, '-').toLowerCase()}`}
-                                onClick={() => handleSelectMultiGrade(gradeKey)}
-                                className={`p-2.5 rounded-xl text-left transition-all min-h-[54px] ${
-                                  isGradeActive
-                                    ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#24212B]'
-                                    : isGradeSoldOut
-                                    ? 'border border-[#EAE6F0] bg-[#FAF8F4] text-[#716B7B] opacity-55 cursor-not-allowed'
-                                    : 'border border-[#EAE6F0] bg-white hover:border-[#B796FE] text-[#24212B]'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-1 text-xs font-semibold">
-                                  <span>{GRADE_COPY[gradeKey].badgeLabel}</span>
-                                  <span className="tabular-nums text-[11px]">
-                                    {isGradeSoldOut ? 'Sold out' : formatNaira(lowestGradePrice)}
-                                  </span>
-                                </div>
-                                <div className="text-[10px] text-[#716B7B] line-clamp-1 mt-0.5">
-                                  {GRADE_COPY[gradeKey].appearanceDescription}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Genuine Unit / Condition Options */}
-                  <div className="space-y-2 pt-3 border-t border-[#EAE6F0]">
-                    <div className="flex items-center justify-between text-xs">
-                      <h2 className="text-sm font-semibold text-[#24212B]">
-                        Available Condition &amp; Unit
-                      </h2>
-                      <span className="text-[#716B7B]">
-                        {multiVarConfig.unitOptions.length} option
-                        {multiVarConfig.unitOptions.length === 1 ? '' : 's'}
-                      </span>
-                    </div>
-                    <div className="space-y-2">
-                      {multiVarConfig.unitOptions.map((unit) => {
-                        const isSelected = multiVarConfig.activeUnit.id === unit.id;
-                        const isSoldOut = unit.stock <= 0;
-                        return (
-                          <button
-                            key={unit.id}
-                            type="button"
-                            disabled={isSoldOut}
-                            aria-pressed={isSelected}
-                            onClick={() => handleSelectMultiUnit(unit.id)}
-                            className={`w-full p-3.5 rounded-xl text-left flex items-center justify-between gap-3 min-h-[58px] ${
-                              isSelected
-                                ? 'border-2 border-[#A981FF] bg-[#F5F0FF]'
-                                : isSoldOut
-                                ? 'border border-[#EAE6F0] bg-[#FAF8F4] opacity-55 cursor-not-allowed'
-                                : 'border border-[#EAE6F0] bg-white hover:border-[#B796FE]'
-                            }`}
-                          >
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-semibold text-[#24212B]">
-                                  {unit.unitLabel ? `${unit.unitLabel} · ` : ''}
-                                  {formatCustomerConditionLabel(unit.grade)}
-                                </span>
-                                {unit.batteryHealth > 0 && (
-                                  <span className="text-[11px] text-[#716B7B]">
-                                    · {unit.batteryHealth}% battery
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-[#716B7B]">
-                                {unit.description.replace(/\s*\(?\bGrade\s+[ABCD]\b\)?/gi, '')}
-                              </p>
-                            </div>
-                            <div className="text-right shrink-0">
-                              {isSoldOut ? (
-                                <span className="inline-block px-2.5 py-1 rounded-lg bg-[#EAE6F0] text-[#716B7B] text-xs font-medium">
-                                  Sold out
-                                </span>
-                              ) : (
-                                <>
-                                  <div className="text-sm font-semibold text-[#24212B] tabular-nums">
-                                    {formatNaira(unit.price)}
-                                  </div>
-                                  <div className="text-[11px] text-[#716B7B] tabular-nums">
-                                    {unit.stock} left
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* MODE C: SINGLE-UNIT / FIXED CONFIGURATION (No Fabricated Upgrades) */}
-              {!isFlagshipSeries && !isMultiVariation && singleUnitConfig && (
-                <div data-testid="pdp-single-config-summary" className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <h2 className="text-sm font-semibold text-[#24212B]">Device Configuration</h2>
-                    <span className="text-[#716B7B]">Single vendor specification</span>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="space-y-0.5">
-                      <div className="font-semibold text-[#24212B]">
-                        {singleUnitConfig.storage} · {singleUnitConfig.color} · {mappedGrade.label}
-                      </div>
-                      <div className="text-[#716B7B]">
-                        {singleUnitConfig.batteryHealth > 0
-                          ? `Reported battery health: ${singleUnitConfig.batteryHealth}%`
-                          : 'Listed as a single configured unit by the vendor.'}
-                      </div>
-                    </div>
-                    <span className="font-semibold text-[#24212B] tabular-nums">
-                      {formatNaira(singleUnitConfig.price)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Pre-Purchase Selection Summary */}
-              <div
-                data-testid="pdp-selection-summary"
-                className="pt-4 border-t border-[#EAE6F0]"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-[#716B7B] block text-[11px]">Your selection</span>
-                    <span className="font-semibold text-[#24212B] block truncate">
-                      {activeTitle} · {activeStorage} · {activeColorName} · {mappedGrade.label}
-                    </span>
-                    {selectedAccessories.length > 0 && (
-                      <span className="text-[11px] text-[#5B37B7] block">
-                        + {selectedAccessories.length} optional add-on
-                        {selectedAccessories.length > 1 ? 's' : ''} (
-                        {selectedAccessories.map((a) => a.name).join(', ')})
-                      </span>
-                    )}
-                    {genuineFreeGift && (
-                      <span className="text-[11px] text-[#238653] block">
-                        Includes free gift: {genuineFreeGift.title}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-baseline justify-between sm:block sm:text-right shrink-0 pt-1 sm:pt-0">
-                    <span className="text-[11px] text-[#716B7B] sm:block">Total</span>
-                    <span className="text-base font-semibold text-[#24212B] tabular-nums">
-                      {formatNaira(liveTotalPrice)}
-                    </span>
-                  </div>
-                </div>
-              </div>
             </div>
 
             {/* 6. Consolidated What's Included & Optional Compatible Accessories */}
@@ -3120,13 +3164,19 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2.5 sm:gap-4">
           <div className="hidden md:flex flex-col min-w-0">
             <span className="text-xs font-semibold text-[#24212B] truncate">
-              {activeTitle} · {activeStorage} · {activeColorName} · {mappedGrade.label}
+              {activeSelectionSummaryLabel}
             </span>
             <span className="text-[11px] text-[#716B7B]">
               {selectedAccessories.length > 0
                 ? `+${selectedAccessories.length} add-on${selectedAccessories.length > 1 ? 's' : ''}`
                 : warrantyInfo.shortBadgeLabel}
-              {genuineFreeGift ? ` · Free ${genuineFreeGift.title}` : ''}
+              {genuineFreeGift
+                ? ` · ${
+                    /^free\b/i.test(genuineFreeGift.title.trim())
+                      ? genuineFreeGift.title.trim()
+                      : `Free ${genuineFreeGift.title.trim()}`
+                  }`
+                : ''}
             </span>
           </div>
 
@@ -3159,13 +3209,15 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
             <button
               type="button"
-              disabled={activeStock <= 0}
+              disabled={!canPurchaseSelection}
               onClick={handleAddToCartAction}
               data-testid="sticky-add-to-cart"
               className="flex-1 min-w-0 md:min-w-[210px] bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-medium py-3 px-3 sm:px-4 rounded-xl text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 transition-colors min-h-[46px] tabular-nums whitespace-nowrap"
             >
               <ShoppingCart className="w-4 h-4 shrink-0" />
-              {activeStock <= 0 ? (
+              {isSelectionIncomplete ? (
+                <span>Select Options</span>
+              ) : activeStock <= 0 ? (
                 <span>Sold Out</span>
               ) : isEditingThisCartItem ? (
                 <>
@@ -3194,10 +3246,11 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
             <button
               type="button"
-              disabled={activeStock <= 0}
-              onClick={() =>
-                onBuyNow(configuredListingForCart, selectedAccessories, configuredVariation)
-              }
+              disabled={!canPurchaseSelection}
+              onClick={() => {
+                if (!canPurchaseSelection) return;
+                onBuyNow(configuredListingForCart, selectedAccessories, configuredVariation);
+              }}
               data-testid="sticky-buy-now"
               className="px-3 sm:px-4 py-3 rounded-xl border-2 border-[#A981FF] bg-[#F5F0FF] hover:bg-[#D0BCFC]/40 disabled:opacity-40 text-[#24212B] font-semibold text-xs sm:text-sm inline-flex items-center justify-center shrink-0 min-h-[46px] whitespace-nowrap"
             >

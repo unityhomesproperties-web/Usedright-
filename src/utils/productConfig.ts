@@ -21,6 +21,7 @@ import {
   IPHONE_13_PRO_VARIATIONS,
   MACBOOK_PRO_M2_VARIATIONS,
 } from '../data/variationsData';
+import { formatCustomerConditionLabel } from './deviceSpecs';
 
 export type ConfiguratorGradeKey = 'Grade C' | 'Grade B' | 'Grade A';
 
@@ -462,10 +463,19 @@ export interface ListingStartingPriceSummary {
   totalVariationStock: number;
 }
 
+export function getVariationAvailableStock(variation: ProductVariation): number {
+  if (variation.disabled || variation.isAvailable === false) return 0;
+  const raw = Math.max(0, Math.floor(variation.stockQuantity ?? 0));
+  const reserved = Math.max(0, Math.floor(variation.reservedQuantity ?? 0));
+  return Math.max(0, raw - reserved);
+}
+
 export function getListingStartingPrice(listing: DeviceListing): ListingStartingPriceSummary {
   const vars = getEffectiveListingVariations(listing);
   if (vars.length === 0) {
-    const stock = listing.stockQuantity ?? listing.totalStock ?? (listing.isSold ? 0 : 1);
+    const rawStock = listing.stockQuantity ?? listing.totalStock ?? (listing.isSold ? 0 : 1);
+    const reserved = Math.max(0, Math.floor(listing.reservedQuantity ?? 0));
+    const stock = listing.status === 'Active' ? Math.max(0, rawStock - reserved) : 0;
     return {
       price: listing.price,
       hasMultipleOptions: false,
@@ -477,8 +487,9 @@ export function getListingStartingPrice(listing: DeviceListing): ListingStarting
     };
   }
 
-  const available = vars.filter((v) => v.isAvailable !== false && (v.stockQuantity ?? 0) > 0);
-  const pool = available.length > 0 ? available : vars;
+  const enabled = vars.filter((v) => !v.disabled);
+  const available = enabled.filter((v) => getVariationAvailableStock(v) > 0);
+  const pool = available.length > 0 ? available : enabled.length > 0 ? enabled : vars;
   const prices = pool.map((v) => v.price).filter((p) => Number.isFinite(p) && p > 0);
   const minPrice = prices.length > 0 ? Math.min(...prices) : listing.price;
   const distinctPrices = new Set(prices);
@@ -486,7 +497,10 @@ export function getListingStartingPrice(listing: DeviceListing): ListingStarting
   const presentGrades = gradeOrder.filter((g) =>
     pool.some((v) => (v.grade || v.cosmeticGrade) === g)
   );
-  const totalVariationStock = available.reduce((sum, v) => sum + Math.max(0, v.stockQuantity ?? 0), 0);
+  const totalVariationStock = available.reduce(
+    (sum, v) => sum + getVariationAvailableStock(v),
+    0
+  );
 
   return {
     price: minPrice,
@@ -905,3 +919,663 @@ export function buildComparisonMatrix(
   ];
   return { devices, rows };
 }
+
+export type VariantAxisKey =
+  | 'color'
+  | 'ram'
+  | 'storage'
+  | 'processor'
+  | 'screenSize'
+  | 'caseSize'
+  | 'bandSize'
+  | 'connectivity'
+  | 'edition'
+  | 'simStatus'
+  | 'grade';
+
+export interface CategoryVariantAxisConfig {
+  key: VariantAxisKey;
+  shortLabel: string;
+  customerHeading: string;
+}
+
+export interface VariantSelectionState {
+  color?: string;
+  ram?: string;
+  storage?: string;
+  processor?: string;
+  screenSize?: string;
+  caseSize?: string;
+  bandSize?: string;
+  connectivity?: string;
+  edition?: string;
+  simStatus?: string;
+  grade?: ConfiguratorGradeKey;
+  variationId?: string;
+}
+
+export interface VariantAxisOptionState {
+  value: string;
+  displayLabel: string;
+  hex?: string;
+  minPrice?: number;
+  stockCount: number;
+  totalStockAnywhere: number;
+  isAvailable: boolean;
+  existsInPriorSelection: boolean;
+  unitOption?: GenuineUnitOption;
+}
+
+export interface ResolvedVariantAxis {
+  key: VariantAxisKey;
+  shortLabel: string;
+  customerHeading: string;
+  selectedValue?: string;
+  options: VariantAxisOptionState[];
+}
+
+export interface ColorGalleryResolution {
+  images: string[];
+  hasDedicatedColorImages: boolean;
+  matchedColor: string | null;
+  fallbackReason?: string;
+}
+
+export interface ResolvedCategoryVariantState {
+  axes: ResolvedVariantAxis[];
+  selection: VariantSelectionState;
+  matchedVariation?: ProductVariation;
+  matchedUnit?: GenuineUnitOption;
+  gallery: ColorGalleryResolution;
+  isSelectionComplete: boolean;
+  isPurchaseAllowed: boolean;
+  allOutOfStock: boolean;
+  missingAxes: CategoryVariantAxisConfig[];
+  selectionNotice?: string;
+}
+
+export function getCategoryVariantProfile(category?: string): CategoryVariantAxisConfig[] {
+  const cat = (category || 'phones').toLowerCase();
+  if (cat === 'phones') {
+    return [
+      { key: 'color', shortLabel: 'Colour', customerHeading: 'Choose Your Colour' },
+      { key: 'storage', shortLabel: 'Storage', customerHeading: 'Choose Your Storage' },
+      { key: 'simStatus', shortLabel: 'SIM / Network', customerHeading: 'Choose SIM / Network' },
+      { key: 'grade', shortLabel: 'Condition', customerHeading: 'Choose Your Condition' },
+    ];
+  }
+  if (cat === 'laptops') {
+    return [
+      { key: 'color', shortLabel: 'Colour', customerHeading: 'Choose Your Colour' },
+      { key: 'ram', shortLabel: 'RAM', customerHeading: 'Choose Your RAM' },
+      { key: 'storage', shortLabel: 'Storage', customerHeading: 'Choose Your Storage' },
+      { key: 'processor', shortLabel: 'Processor', customerHeading: 'Choose Your Processor' },
+      { key: 'screenSize', shortLabel: 'Screen Size', customerHeading: 'Choose Screen Size' },
+      { key: 'grade', shortLabel: 'Condition', customerHeading: 'Choose Your Condition' },
+    ];
+  }
+  if (cat === 'tablets') {
+    return [
+      { key: 'color', shortLabel: 'Colour', customerHeading: 'Choose Your Colour' },
+      { key: 'storage', shortLabel: 'Storage', customerHeading: 'Choose Your Storage' },
+      { key: 'ram', shortLabel: 'RAM', customerHeading: 'Choose Your RAM' },
+      { key: 'connectivity', shortLabel: 'Connectivity', customerHeading: 'Choose Your Connectivity' },
+      { key: 'screenSize', shortLabel: 'Screen Size', customerHeading: 'Choose Screen Size' },
+      { key: 'grade', shortLabel: 'Condition', customerHeading: 'Choose Your Condition' },
+    ];
+  }
+  if (cat === 'smartwatches') {
+    return [
+      { key: 'color', shortLabel: 'Case Finish', customerHeading: 'Choose Your Colour' },
+      { key: 'caseSize', shortLabel: 'Case Size', customerHeading: 'Choose Your Case Size' },
+      { key: 'bandSize', shortLabel: 'Band Size', customerHeading: 'Choose Your Band Size' },
+      { key: 'connectivity', shortLabel: 'Connectivity', customerHeading: 'Choose Your Connectivity' },
+      { key: 'grade', shortLabel: 'Condition', customerHeading: 'Choose Your Condition' },
+    ];
+  }
+  if (cat === 'audio') {
+    return [
+      { key: 'color', shortLabel: 'Colour', customerHeading: 'Choose Your Colour' },
+      { key: 'edition', shortLabel: 'Edition', customerHeading: 'Choose Your Edition' },
+      { key: 'connectivity', shortLabel: 'Connectivity', customerHeading: 'Choose Your Connectivity' },
+      { key: 'grade', shortLabel: 'Condition', customerHeading: 'Choose Your Condition' },
+    ];
+  }
+  return [
+    { key: 'color', shortLabel: 'Colour', customerHeading: 'Choose Your Colour' },
+    { key: 'storage', shortLabel: 'Storage', customerHeading: 'Choose Your Capacity / Storage' },
+    { key: 'edition', shortLabel: 'Edition', customerHeading: 'Choose Your Edition / Model' },
+    { key: 'connectivity', shortLabel: 'Connectivity', customerHeading: 'Choose Your Connectivity' },
+    { key: 'grade', shortLabel: 'Condition', customerHeading: 'Choose Your Condition' },
+  ];
+}
+
+function normalizeSimToConnectivity(simStatus?: string, category?: string): string | undefined {
+  if (!simStatus) return undefined;
+  const s = simStatus.trim();
+  const lower = s.toLowerCase();
+  const cat = (category || '').toLowerCase();
+  if (cat === 'tablets') {
+    if (lower.includes('wi-fi only') || lower.includes('no sim')) return 'Wi-Fi Only';
+    if (lower.includes('cellular') || lower.includes('5g') || lower.includes('sim')) {
+      return 'Wi-Fi + Cellular';
+    }
+  }
+  if (cat === 'smartwatches') {
+    if (lower.includes('cellular') || lower.includes('lte') || lower.includes('esim')) {
+      return 'GPS + Cellular';
+    }
+    if (lower.includes('gps')) return 'GPS Only';
+  }
+  return s;
+}
+
+export function getVariationAxisValue(
+  variation: ProductVariation,
+  axis: VariantAxisKey,
+  category?: string
+): string | undefined {
+  switch (axis) {
+    case 'color': {
+      const c = (variation.color || variation.colour || '').trim();
+      return c || undefined;
+    }
+    case 'ram':
+      return variation.ram?.trim() || undefined;
+    case 'storage':
+      return variation.storage?.trim() || undefined;
+    case 'processor':
+      return variation.processor?.trim() || undefined;
+    case 'screenSize':
+      return variation.screenSize?.trim() || undefined;
+    case 'caseSize':
+      return variation.caseSize?.trim() || undefined;
+    case 'bandSize':
+      return variation.bandSize?.trim() || undefined;
+    case 'connectivity':
+      return (
+        variation.connectivity?.trim() ||
+        normalizeSimToConnectivity(variation.simStatus, category) ||
+        undefined
+      );
+    case 'edition':
+      return variation.edition?.trim() || undefined;
+    case 'simStatus':
+      return variation.simStatus?.trim() || undefined;
+    case 'grade':
+      return normalizeConfiguratorGrade(variation.grade || variation.cosmeticGrade);
+    default:
+      return undefined;
+  }
+}
+
+function parseNumericAxisMetric(val: string): number {
+  const m = val.match(/(\d+(?:\.\d+)?)\s*(tb|gb|mm|inch|"|in)?/i);
+  if (!m) return Number.MAX_SAFE_INTEGER;
+  const num = parseFloat(m[1]);
+  const unit = (m[2] || '').toLowerCase();
+  if (unit === 'tb') return num * 1024;
+  return num;
+}
+
+function sortAxisValues(axis: VariantAxisKey, values: string[]): string[] {
+  if (axis === 'grade') {
+    const rank: Record<string, number> = { 'Grade A': 0, 'Grade B': 1, 'Grade C': 2 };
+    return [...values].sort((a, b) => (rank[a] ?? 9) - (rank[b] ?? 9));
+  }
+  if (axis === 'storage' || axis === 'ram' || axis === 'caseSize') {
+    return [...values].sort((a, b) => {
+      const diff = parseNumericAxisMetric(a) - parseNumericAxisMetric(b);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+  }
+  return values;
+}
+
+function variationMatchesAxis(
+  variation: ProductVariation,
+  axis: VariantAxisKey,
+  value: string,
+  category?: string
+): boolean {
+  const vVal = getVariationAxisValue(variation, axis, category);
+  if (!vVal) return false;
+  return vVal.toLowerCase() === value.trim().toLowerCase();
+}
+
+export function resolveColorGalleryImages(
+  listing: DeviceListing,
+  variations: ProductVariation[],
+  activeColor?: string
+): ColorGalleryResolution {
+  const fallbackImages = (listing.images || []).filter(Boolean);
+  if (!activeColor || !activeColor.trim()) {
+    return {
+      images: fallbackImages,
+      hasDedicatedColorImages: fallbackImages.length > 0,
+      matchedColor: listing.color || null,
+    };
+  }
+
+  const targetLower = activeColor.trim().toLowerCase();
+
+  // 1. Explicit listing.colorImages map from vendor upload/edit
+  if (listing.colorImages) {
+    const mapEntry = Object.entries(listing.colorImages).find(
+      ([k, imgs]) => k.trim().toLowerCase() === targetLower && Array.isArray(imgs) && imgs.some(Boolean)
+    );
+    if (mapEntry) {
+      const imgs = mapEntry[1].filter(Boolean);
+      return {
+        images: imgs,
+        hasDedicatedColorImages: true,
+        matchedColor: mapEntry[0],
+      };
+    }
+  }
+
+  // 2. Variation-level images matching the selected colour
+  const matchingVarImages: string[] = [];
+  for (const v of variations) {
+    if ((v.color || v.colour || '').trim().toLowerCase() === targetLower && v.images?.length) {
+      for (const img of v.images) {
+        if (img && !matchingVarImages.includes(img)) {
+          matchingVarImages.push(img);
+        }
+      }
+    }
+  }
+  if (matchingVarImages.length > 0) {
+    return {
+      images: matchingVarImages,
+      hasDedicatedColorImages: true,
+      matchedColor: activeColor.trim(),
+    };
+  }
+
+  // 3. Swatch image if vendor mapped it on listing.colorSwatches
+  const matchingSwatch = listing.colorSwatches?.find(
+    (sw) => sw.name.trim().toLowerCase() === targetLower && Boolean(sw.image)
+  );
+  if (matchingSwatch?.image) {
+    return {
+      images: [matchingSwatch.image],
+      hasDedicatedColorImages: true,
+      matchedColor: matchingSwatch.name,
+    };
+  }
+
+  // 4. Listing primary colour matches selected colour -> listing.images belong to this colour
+  if (listing.color && listing.color.trim().toLowerCase() === targetLower && fallbackImages.length > 0) {
+    return {
+      images: fallbackImages,
+      hasDedicatedColorImages: true,
+      matchedColor: listing.color,
+    };
+  }
+
+  // Honest fallback: never falsely claim shared images are colour-specific
+  return {
+    images: fallbackImages,
+    hasDedicatedColorImages: false,
+    matchedColor: null,
+    fallbackReason: `Vendor did not upload colour-specific photos for ${activeColor.trim()}; showing general listing photos.`,
+  };
+}
+
+export function getActiveVariantAxes(
+  listing: DeviceListing,
+  variations: ProductVariation[]
+): CategoryVariantAxisConfig[] {
+  const enabledVars = variations.filter((v) => !v.disabled);
+  const pool = enabledVars.length > 0 ? enabledVars : variations;
+  const profile = getCategoryVariantProfile(listing.category);
+  const cat = (listing.category || '').toLowerCase();
+
+  return profile.filter((axis) => {
+    const distinctValues = new Set<string>();
+    for (const v of pool) {
+      const val = getVariationAxisValue(v, axis.key, listing.category);
+      if (val) distinctValues.add(val.toLowerCase());
+    }
+    if (distinctValues.size === 0) return false;
+    if (axis.key === 'color' || axis.key === 'grade') return true;
+    if (
+      axis.key === 'processor' ||
+      axis.key === 'screenSize' ||
+      axis.key === 'simStatus' ||
+      axis.key === 'bandSize'
+    ) {
+      return distinctValues.size >= 2;
+    }
+    if (axis.key === 'connectivity' && cat !== 'tablets' && cat !== 'smartwatches') {
+      return distinctValues.size >= 2;
+    }
+    return true;
+  });
+}
+
+export function getInitialVariantSelection(
+  listing: DeviceListing,
+  variations: ProductVariation[]
+): VariantSelectionState {
+  const enabled = variations.filter((v) => !v.disabled);
+  const inStock = enabled
+    .filter((v) => getVariationAvailableStock(v) > 0)
+    .sort((a, b) => a.price - b.price);
+  const pick = inStock[0] || enabled[0] || variations[0];
+  if (!pick) return {};
+
+  const activeAxes = getActiveVariantAxes(listing, variations);
+  const next: VariantSelectionState = {
+    variationId: pick.id,
+  };
+  for (const ax of activeAxes) {
+    const val = getVariationAxisValue(pick, ax.key, listing.category);
+    if (val) {
+      (next as Record<string, string | undefined>)[ax.key] = val;
+    }
+  }
+  return next;
+}
+
+export function applyVariantAxisSelection(
+  listing: DeviceListing,
+  variations: ProductVariation[],
+  currentSelection: VariantSelectionState,
+  clickedAxis: VariantAxisKey,
+  clickedValue: string
+): { selection: VariantSelectionState; invalidatedAxes: VariantAxisKey[]; notice?: string } {
+  const enabledVars = variations.filter((v) => !v.disabled);
+  const activeAxes = getActiveVariantAxes(listing, variations);
+  const next: VariantSelectionState = {
+    ...currentSelection,
+    [clickedAxis]: clickedValue,
+    variationId: undefined,
+  };
+
+  const inStockWithClicked = enabledVars.filter(
+    (v) =>
+      getVariationAvailableStock(v) > 0 &&
+      variationMatchesAxis(v, clickedAxis, clickedValue, listing.category)
+  );
+  let workingPool =
+    inStockWithClicked.length > 0
+      ? inStockWithClicked
+      : enabledVars.filter((v) =>
+          variationMatchesAxis(v, clickedAxis, clickedValue, listing.category)
+        );
+
+  const invalidatedAxes: VariantAxisKey[] = [];
+  const previousInvalidLabels: string[] = [];
+
+  for (const ax of activeAxes) {
+    if (ax.key === clickedAxis) continue;
+    const currentVal = (next as Record<string, string | undefined>)[ax.key];
+    if (!currentVal) continue;
+
+    const narrowedInStock = workingPool.filter(
+      (v) =>
+        getVariationAvailableStock(v) > 0 &&
+        variationMatchesAxis(v, ax.key, currentVal, listing.category)
+    );
+    const narrowedAny =
+      narrowedInStock.length > 0
+        ? narrowedInStock
+        : inStockWithClicked.length === 0
+        ? workingPool.filter((v) => variationMatchesAxis(v, ax.key, currentVal, listing.category))
+        : [];
+
+    if (narrowedAny.length > 0) {
+      workingPool = narrowedAny;
+    } else {
+      (next as Record<string, string | undefined>)[ax.key] = undefined;
+      invalidatedAxes.push(ax.key);
+      previousInvalidLabels.push(
+        ax.key === 'grade' ? formatCustomerConditionLabel(currentVal) : currentVal
+      );
+    }
+  }
+
+  // Bind variationId strictly only when every active axis is selected and resolves
+  const allComplete = activeAxes.every((ax) =>
+    Boolean((next as Record<string, string | undefined>)[ax.key])
+  );
+  if (allComplete) {
+    const exactMatches = enabledVars.filter((v) =>
+      activeAxes.every((ax) => {
+        const selVal = (next as Record<string, string | undefined>)[ax.key];
+        return selVal ? variationMatchesAxis(v, ax.key, selVal, listing.category) : true;
+      })
+    );
+    const bestMatch =
+      exactMatches.find((v) => getVariationAvailableStock(v) > 0) || exactMatches[0];
+    next.variationId = bestMatch?.id;
+  }
+
+  let notice: string | undefined;
+  if (invalidatedAxes.length > 0) {
+    const clickedLabel =
+      clickedAxis === 'grade' ? formatCustomerConditionLabel(clickedValue) : clickedValue;
+    const axisNames = invalidatedAxes
+      .map((k) => activeAxes.find((a) => a.key === k)?.shortLabel || k)
+      .join(' & ');
+    notice = `${previousInvalidLabels.join(' · ')} is unavailable for ${clickedLabel}. Please select an available ${axisNames}.`;
+  }
+
+  return { selection: next, invalidatedAxes, notice };
+}
+
+export function resolveCategoryVariantSelection(
+  listing: DeviceListing,
+  variations: ProductVariation[],
+  selection: VariantSelectionState,
+  selectionNotice?: string
+): ResolvedCategoryVariantState {
+  const enabledVars = variations.filter((v) => !v.disabled);
+  const activeAxes = getActiveVariantAxes(listing, variations);
+  const allOutOfStock =
+    enabledVars.length === 0 || enabledVars.every((v) => getVariationAvailableStock(v) <= 0);
+
+  let priorPool = enabledVars;
+  const resolvedAxes: ResolvedVariantAxis[] = [];
+
+  for (let i = 0; i < activeAxes.length; i++) {
+    const ax = activeAxes[i];
+    const rawValues: string[] = [];
+    for (const v of enabledVars) {
+      const val = getVariationAxisValue(v, ax.key, listing.category);
+      if (val && !rawValues.some((r) => r.toLowerCase() === val.toLowerCase())) {
+        rawValues.push(val);
+      }
+    }
+    const orderedValues = sortAxisValues(ax.key, rawValues);
+    const selectedVal = (selection as Record<string, string | undefined>)[ax.key];
+
+    const options: VariantAxisOptionState[] = orderedValues.map((val) => {
+      const allForOption = enabledVars.filter((v) =>
+        variationMatchesAxis(v, ax.key, val, listing.category)
+      );
+      const totalStockAnywhere = allForOption.reduce(
+        (sum, v) => sum + getVariationAvailableStock(v),
+        0
+      );
+
+      // For axis 0 (or if prior axes aren't selected yet), evaluate against priorPool
+      const matchingPrior = priorPool.filter((v) =>
+        variationMatchesAxis(v, ax.key, val, listing.category)
+      );
+      const inStockPrior = matchingPrior.filter((v) => getVariationAvailableStock(v) > 0);
+      const stockCount = inStockPrior.reduce((sum, v) => sum + getVariationAvailableStock(v), 0);
+
+      const pricePool =
+        inStockPrior.length > 0
+          ? inStockPrior
+          : matchingPrior.length > 0
+          ? matchingPrior
+          : allForOption;
+      const prices = pricePool.map((v) => v.price).filter((p) => Number.isFinite(p) && p > 0);
+      const minPrice = prices.length > 0 ? Math.min(...prices) : undefined;
+
+      let unitOption: GenuineUnitOption | undefined;
+      if (ax.key === 'grade') {
+        const repVar =
+          inStockPrior.sort((a, b) => a.price - b.price)[0] ||
+          matchingPrior[0] ||
+          allForOption[0];
+        if (repVar) {
+          unitOption = buildGenuineUnitOption(listing, repVar);
+          // Reflect aggregated stock under priorPool on the unitOption for accuracy
+          unitOption = {
+            ...unitOption,
+            stock: stockCount,
+            isAvailable: stockCount > 0,
+          };
+        }
+      }
+
+      return {
+        value: val,
+        displayLabel: ax.key === 'grade' ? formatCustomerConditionLabel(val) : val,
+        hex: ax.key === 'color' ? resolveColorHex(val) : undefined,
+        minPrice,
+        stockCount,
+        totalStockAnywhere,
+        isAvailable: ax.key === 'color' ? totalStockAnywhere > 0 : stockCount > 0,
+        existsInPriorSelection: matchingPrior.length > 0,
+        unitOption,
+      };
+    });
+
+    resolvedAxes.push({
+      key: ax.key,
+      shortLabel: ax.shortLabel,
+      customerHeading: ax.customerHeading,
+      selectedValue: selectedVal,
+      options,
+    });
+
+    if (selectedVal) {
+      priorPool = priorPool.filter((v) =>
+        variationMatchesAxis(v, ax.key, selectedVal, listing.category)
+      );
+    }
+  }
+
+  const missingAxes = activeAxes.filter(
+    (ax) => !(selection as Record<string, string | undefined>)[ax.key]
+  );
+
+  let matchedVariation: ProductVariation | undefined;
+  if (missingAxes.length === 0 && enabledVars.length > 0) {
+    const exactPool = enabledVars.filter((v) =>
+      activeAxes.every((ax) => {
+        const selVal = (selection as Record<string, string | undefined>)[ax.key];
+        return selVal ? variationMatchesAxis(v, ax.key, selVal, listing.category) : true;
+      })
+    );
+    const byId = selection.variationId
+      ? exactPool.find((v) => v.id === selection.variationId)
+      : undefined;
+    matchedVariation =
+      byId || exactPool.find((v) => getVariationAvailableStock(v) > 0) || exactPool[0];
+  }
+
+  const matchedUnit = matchedVariation
+    ? buildGenuineUnitOption(listing, matchedVariation)
+    : undefined;
+
+  const isSelectionComplete =
+    enabledVars.length > 0 ? missingAxes.length === 0 && Boolean(matchedVariation) : true;
+
+  const matchedAvailableStock = matchedVariation
+    ? getVariationAvailableStock(matchedVariation)
+    : listing.status === 'Active'
+    ? Math.max(0, (listing.stockQuantity ?? 1) - (listing.reservedQuantity ?? 0))
+    : 0;
+
+  const isPurchaseAllowed =
+    listing.status === 'Active' && isSelectionComplete && matchedAvailableStock > 0;
+
+  const gallery = resolveColorGalleryImages(listing, enabledVars, selection.color);
+
+  return {
+    axes: resolvedAxes,
+    selection,
+    matchedVariation,
+    matchedUnit,
+    gallery,
+    isSelectionComplete,
+    isPurchaseAllowed,
+    allOutOfStock,
+    missingAxes,
+    selectionNotice,
+  };
+}
+
+export interface VariantSummarySource {
+  category?: string;
+  color?: string;
+  colour?: string;
+  ram?: string;
+  storage?: string;
+  storageCapacity?: string;
+  caseSize?: string;
+  bandSize?: string;
+  edition?: string;
+  connectivity?: string;
+  simStatus?: string;
+  grade?: string;
+  cosmeticGrade?: string;
+}
+
+export function formatVariationAttributesSummary(
+  source: VariantSummarySource,
+  category?: string
+): string {
+  const cat = (category || source.category || '').toLowerCase();
+  const color = (source.color || source.colour || '').trim();
+  const ram = source.ram?.trim();
+  const storage = (source.storage || source.storageCapacity || '').trim();
+  const caseSize = source.caseSize?.trim();
+  const bandSize = source.bandSize?.trim();
+  const edition = source.edition?.trim();
+  const connectivity =
+    source.connectivity?.trim() ||
+    normalizeSimToConnectivity(source.simStatus, cat);
+  const gradeRaw = source.grade || source.cosmeticGrade;
+  const conditionLabel = gradeRaw ? formatCustomerConditionLabel(gradeRaw) : undefined;
+
+  const parts: string[] = [];
+  const pushUnique = (val?: string) => {
+    if (!val) return;
+    const trimmed = val.trim();
+    if (!trimmed) return;
+    if (!parts.some((p) => p.toLowerCase() === trimmed.toLowerCase())) {
+      parts.push(trimmed);
+    }
+  };
+
+  pushUnique(color);
+  if (cat === 'laptops' || cat === 'tablets') {
+    if (ram) pushUnique(ram.toLowerCase().includes('ram') ? ram : `${ram} RAM`);
+    pushUnique(storage);
+    pushUnique(connectivity);
+  } else if (cat === 'smartwatches') {
+    pushUnique(caseSize);
+    pushUnique(bandSize);
+    pushUnique(connectivity);
+  } else if (cat === 'audio') {
+    pushUnique(edition);
+    pushUnique(connectivity);
+  } else {
+    pushUnique(storage);
+    pushUnique(ram ? (ram.toLowerCase().includes('ram') ? ram : `${ram} RAM`) : undefined);
+    pushUnique(edition);
+    pushUnique(connectivity);
+  }
+  pushUnique(conditionLabel);
+
+  return parts.join(' · ');
+}
+

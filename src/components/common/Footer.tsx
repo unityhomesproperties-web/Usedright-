@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Logo } from './Logo';
 import { TrustTileIcon } from './TrustGraphics';
+import { ExplainerMediaModal } from './ExplainerMediaModal';
 
 interface FooterProps {
   onNavigate: (view: string) => void;
@@ -21,6 +22,8 @@ export const Footer: React.FC<FooterProps> = ({
   hideTopTrustBanner = false,
   showInnerSupportBar = false,
 }) => {
+  const [explainerKitOpen, setExplainerKitOpen] = useState(false);
+
   return (
     <footer className="bg-white text-[#211B2B] border-t border-[#EAE6F0] pt-8 pb-[calc(7.25rem+env(safe-area-inset-bottom))] md:pb-10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -212,6 +215,16 @@ export const Footer: React.FC<FooterProps> = ({
                   </button>
                 </li>
               )}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setExplainerKitOpen(true)}
+                  data-testid="footer-explainer-kit-btn"
+                  className="hover:text-[#A981FF] font-medium text-[#5B37B7] transition-colors"
+                >
+                  Explainer Video Kit (.zip)
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -251,11 +264,25 @@ export const Footer: React.FC<FooterProps> = ({
 
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#716B7B]">
           <p>© 2026 UrPlug Marketplace. All rights reserved.</p>
-          <p className="text-[11px] text-center sm:text-right">
-            Up to 0.5% Service Fee • Up to 1.0% Vendor Platform Service Fee • Minimum 24-hour post-delivery assessment window
-          </p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setExplainerKitOpen(true)}
+              className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-[#FAF9FC] hover:bg-[#EFE7FF] text-[#30102F] text-[11px] font-medium transition-colors"
+            >
+              Download Explainer Videos (.zip)
+            </button>
+            <p className="text-[11px] text-center sm:text-right">
+              Up to 0.5% Service Fee • Up to 1.0% Vendor Platform Service Fee • Minimum 24-hour post-delivery assessment window
+            </p>
+          </div>
         </div>
       </div>
+
+      <ExplainerMediaModal
+        isOpen={explainerKitOpen}
+        onClose={() => setExplainerKitOpen(false)}
+      />
     </footer>
   );
 };

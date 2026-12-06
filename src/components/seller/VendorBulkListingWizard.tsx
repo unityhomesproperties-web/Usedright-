@@ -25,11 +25,13 @@ import {
   CENTRAL_PARENT_MODELS,
   CentralModelTemplate,
   createEmptyUnitDraft,
+  generateReviewedCombinationDrafts,
   GroupedParentDraft,
   validateBulkUnitMatrix,
 } from '../../utils/vendorBulk';
 import { PLAIN_ENGLISH_ISSUE_PRESETS } from '../../utils/simpleEnglish';
-import { buildAutoPopulatedCategorySpecs } from '../../utils/deviceSpecs';
+import { buildAutoPopulatedCategorySpecs, formatCustomerConditionLabel } from '../../utils/deviceSpecs';
+import { getCategoryVariantProfile } from '../../utils/productConfig';
 import { SmartImage } from '../common/SmartImage';
 
 interface VendorBulkListingWizardProps {
@@ -67,6 +69,21 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
   const [units, setUnits] = useState<BulkDeviceUnitDraft[]>([
     createEmptyUnitDraft(CENTRAL_PARENT_MODELS[0], 0),
   ]);
+  const [colorImages, setColorImages] = useState<Record<string, string[]>>({});
+  const [colorPhotoUrlDraft, setColorPhotoUrlDraft] = useState<Record<string, string>>({});
+  const [customColorNameDraft, setCustomColorNameDraft] = useState('');
+  const [showMatrixGenerator, setShowMatrixGenerator] = useState(false);
+  const [matrixColors, setMatrixColors] = useState<string[]>(
+    CENTRAL_PARENT_MODELS[0].colorOptions.slice(0, 2).map((c) => c.name)
+  );
+  const [matrixSecondaries, setMatrixSecondaries] = useState<string[]>(
+    CENTRAL_PARENT_MODELS[0].storageOptions.slice(0, 2)
+  );
+  const [matrixRams, setMatrixRams] = useState<string[]>(['16GB', '32GB']);
+  const [matrixGrades, setMatrixGrades] = useState<CosmeticGrade[]>(['Grade A', 'Grade B']);
+  const [matrixBasePrice, setMatrixBasePrice] = useState<number>(480000);
+  const [matrixNeedsReview, setMatrixNeedsReview] = useState(false);
+  const [matrixReviewedConfirmed, setMatrixReviewedConfirmed] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
 
   const [isCustomised, setIsCustomised] = useState(false);
@@ -108,6 +125,21 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
       yearMade: tpl.modelYear + 1,
     }));
     setUnits([createEmptyUnitDraft(tpl, 0)]);
+    setColorImages({});
+    setColorPhotoUrlDraft({});
+    setMatrixColors(tpl.colorOptions.slice(0, 2).map((c) => c.name));
+    setMatrixSecondaries(
+      tpl.category === 'smartwatches'
+        ? ['49mm', '45mm']
+        : tpl.category === 'audio'
+        ? ['USB-C MagSafe Case', 'Lightning MagSafe Case']
+        : tpl.storageOptions.slice(0, 2)
+    );
+    setMatrixBasePrice(
+      tpl.category === 'laptops' ? 880000 : tpl.category === 'audio' ? 195000 : 420000
+    );
+    setMatrixNeedsReview(false);
+    setMatrixReviewedConfirmed(false);
     setErrors([]);
   };
 
@@ -115,6 +147,17 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
     setUnits((prev) => [
       ...prev,
       createEmptyUnitDraft(useCustomModel ? undefined : selectedTemplate, prev.length),
+    ]);
+  };
+
+  const handleDuplicateUnit = (unit: BulkDeviceUnitDraft) => {
+    setUnits((prev) => [
+      ...prev,
+      {
+        ...unit,
+        id: `unit-dup-${Date.now()}-${prev.length}`,
+        imeiOrSerial: '',
+      },
     ]);
   };
 
@@ -161,12 +204,61 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
     );
   };
 
+  const addColorGalleryUrl = (colorName: string, url: string) => {
+    const clean = url.trim();
+    if (!clean) return;
+    setColorImages((prev) => {
+      const existing = prev[colorName] || [];
+      if (existing.includes(clean)) return prev;
+      return { ...prev, [colorName]: [...existing, clean] };
+    });
+  };
+
+  const removeColorGalleryUrl = (colorName: string, url: string) => {
+    setColorImages((prev) => {
+      const nextList = (prev[colorName] || []).filter((item) => item !== url);
+      const copy = { ...prev };
+      if (nextList.length > 0) {
+        copy[colorName] = nextList;
+      } else {
+        delete copy[colorName];
+      }
+      return copy;
+    });
+  };
+
+  const handleGenerateMatrixForReview = () => {
+    const generated = generateReviewedCombinationDrafts({
+      category: parentDraft.category,
+      colors: matrixColors,
+      secondaryOptions: matrixSecondaries,
+      rams: parentDraft.category === 'laptops' ? matrixRams : undefined,
+      grades: matrixGrades,
+      basePrice: Math.max(1000, matrixBasePrice),
+      colorImages,
+      template: useCustomModel ? undefined : selectedTemplate,
+    });
+    setUnits(generated);
+    setMatrixNeedsReview(true);
+    setMatrixReviewedConfirmed(false);
+    setShowMatrixGenerator(false);
+    setErrors([]);
+  };
+
   const submitWithStatus = (targetStatus: 'Active' | 'Draft') => {
+    if (targetStatus === 'Active' && matrixNeedsReview && !matrixReviewedConfirmed) {
+      setErrors([
+        'Review and confirm all matrix-generated combinations, stock quantities, and Naira prices before publishing.',
+      ]);
+      return;
+    }
+
     const resolvedOrigModel = (origModel || parentDraft.model).trim();
     const resolvedOrigMfr = (origManufacturer || parentDraft.brand).trim();
     const enrichedDraft: GroupedParentDraft = {
       ...parentDraft,
       status: targetStatus,
+      colorImages: Object.keys(colorImages).length > 0 ? colorImages : undefined,
       isCustomised,
       customisationSpec: isCustomised
         ? {
@@ -282,7 +374,7 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
         </div>
 
         {!useCustomModel ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
             {CENTRAL_PARENT_MODELS.map((tpl) => {
               const active = selectedTemplate.id === tpl.id;
               return (
@@ -576,86 +668,442 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
         </div>
       </div>
 
+      {/* PER-COLOUR GALLERY IMAGES (NO MIXING BETWEEN COLOURS) */}
+      <div className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="font-semibold text-[#211B2B]">
+              Colour-Specific Gallery Images (Strict Per-Colour Mapping)
+            </div>
+            <p className="text-[#716B7B] text-[11px]">
+              Upload or link dedicated photos per colour. When customers pick a colour on the product page, the main photo and gallery switch cleanly to that colour&apos;s images.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={customColorNameDraft}
+              onChange={(e) => setCustomColorNameDraft(e.target.value)}
+              placeholder="Add colour swatch..."
+              className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-[11px]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const c = customColorNameDraft.trim();
+                if (!c) return;
+                setColorImages((prev) => ({ ...prev, [c]: prev[c] || [] }));
+                setCustomColorNameDraft('');
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-[#24212B] text-white text-[11px] font-semibold"
+            >
+              + Add Colour
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {Array.from(
+            new Set([
+              ...units.map((u) => u.color),
+              ...Object.keys(colorImages),
+              ...(!useCustomModel ? selectedTemplate.colorOptions.map((c) => c.name) : []),
+            ].filter(Boolean))
+          ).map((colorName) => {
+            const imgs = colorImages[colorName] || [];
+            return (
+              <div
+                key={colorName}
+                className="p-3 rounded-xl bg-white border border-[#EAE6F0] space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#211B2B]">{colorName}</span>
+                  <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B] text-[11px] font-medium hover:border-[#A981FF]">
+                    <Upload className="w-3 h-3 text-[#A981FF]" />
+                    <span>Upload Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) addColorGalleryUrl(colorName, URL.createObjectURL(f));
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {imgs.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {imgs.map((imgUrl, i) => (
+                      <div key={`${colorName}-${i}`} className="relative group">
+                        <img
+                          src={imgUrl}
+                          alt={`${colorName} view ${i + 1}`}
+                          className="w-12 h-12 rounded-lg object-cover border border-[#EAE6F0]"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Remove ${colorName} image ${i + 1}`}
+                          onClick={() => removeColorGalleryUrl(colorName, imgUrl)}
+                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#24212B] text-white text-[10px] flex items-center justify-center"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[#716B7B]">
+                    No dedicated gallery image yet — fallback notice shows to buyers if omitted.
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={colorPhotoUrlDraft[colorName] || ''}
+                    onChange={(e) =>
+                      setColorPhotoUrlDraft((prev) => ({
+                        ...prev,
+                        [colorName]: e.target.value,
+                      }))
+                    }
+                    placeholder={`Paste image URL for ${colorName}...`}
+                    className="flex-1 px-2 py-1 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const draft = colorPhotoUrlDraft[colorName] || '';
+                      addColorGalleryUrl(colorName, draft);
+                      setColorPhotoUrlDraft((prev) => ({ ...prev, [colorName]: '' }));
+                    }}
+                    className="px-2 py-1 rounded-lg border border-[#D0BCFC] bg-[#F5F0FF] text-[#211B2B] text-[11px] font-medium"
+                  >
+                    Add URL
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* STEP 2: INDIVIDUAL DEVICE MATRIX */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="font-semibold text-[#211B2B] text-sm">
-              Step 2: Individual Device Matrix ({units.length} physical unit
+              Step 2: Individual Configuration &amp; Device Matrix ({units.length} config
               {units.length === 1 ? '' : 's'} under {parentDraft.brand} {parentDraft.model})
             </div>
             <p className="text-[#716B7B]">
-              Grade A (Excellent: minimal/no marks) · Grade B (Very Good: light micro-wear) · Grade C (Good: visible signs of use). Disclose component status &amp; faults separately per unit.
+              Active category axes:{' '}
+              {getCategoryVariantProfile(parentDraft.category)
+                .map((a) => a.shortLabel)
+                .join(' → ')}
+              . Disclose component status &amp; stock separately per configuration.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleAddAnotherDevice}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F5F0FF] border border-[#A981FF] text-[#211B2B] font-semibold hover:bg-[#EAE1FF]"
-          >
-            <Plus className="w-4 h-4 text-[#A981FF]" />
-            Add Physical Unit
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="bulk-toggle-matrix-generator"
+              onClick={() => setShowMatrixGenerator((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D0BCFC] bg-white text-[#24212B] font-semibold hover:border-[#A981FF]"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#A981FF]" />
+              {showMatrixGenerator ? 'Close Matrix Generator' : 'Generate Combinations for Review'}
+            </button>
+            <button
+              type="button"
+              onClick={handleAddAnotherDevice}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F5F0FF] border border-[#A981FF] text-[#211B2B] font-semibold hover:bg-[#EAE1FF]"
+            >
+              <Plus className="w-4 h-4 text-[#A981FF]" />
+              Add Configuration
+            </button>
+          </div>
         </div>
+
+        {showMatrixGenerator && (
+          <div className="p-4 rounded-2xl bg-[#F5F0FF] border border-[#A981FF] space-y-3">
+            <div className="font-semibold text-[#24212B]">
+              Controlled Combination Generator (Generated rows start at 0 stock until you review them)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Colours</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(useCustomModel
+                    ? ['Space Black', 'Silver', 'Deep Purple', 'Blue']
+                    : selectedTemplate.colorOptions.map((c) => c.name)
+                  ).map((c) => {
+                    const active = matrixColors.includes(c);
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() =>
+                          setMatrixColors((prev) =>
+                            prev.includes(c)
+                              ? prev.length > 1
+                                ? prev.filter((x) => x !== c)
+                                : prev
+                              : [...prev, c]
+                          )
+                        }
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-medium ${
+                          active
+                            ? 'bg-[#24212B] text-white border-[#24212B]'
+                            : 'bg-white text-[#24212B] border-[#EAE6F0]'
+                        }`}
+                      >
+                        {c}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  {parentDraft.category === 'smartwatches'
+                    ? 'Case Sizes'
+                    : parentDraft.category === 'audio'
+                    ? 'Editions'
+                    : 'Storage Tiers'}
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(parentDraft.category === 'smartwatches'
+                    ? ['41mm', '45mm', '49mm']
+                    : parentDraft.category === 'audio'
+                    ? ['USB-C MagSafe Case', 'Lightning MagSafe Case']
+                    : useCustomModel
+                    ? ['128GB', '256GB', '512GB']
+                    : selectedTemplate.storageOptions
+                  ).map((sec) => {
+                    const active = matrixSecondaries.includes(sec);
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() =>
+                          setMatrixSecondaries((prev) =>
+                            prev.includes(sec)
+                              ? prev.length > 1
+                                ? prev.filter((x) => x !== sec)
+                                : prev
+                              : [...prev, sec]
+                          )
+                        }
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-medium ${
+                          active
+                            ? 'bg-[#A981FF] text-white border-[#A981FF]'
+                            : 'bg-white text-[#24212B] border-[#EAE6F0]'
+                        }`}
+                      >
+                        {sec}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {parentDraft.category === 'laptops' && (
+                <div>
+                  <label className="block font-medium text-[#211B2B] mb-1">RAM Tiers</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['8GB', '16GB', '32GB', '64GB'].map((r) => {
+                      const active = matrixRams.includes(r);
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() =>
+                            setMatrixRams((prev) =>
+                              prev.includes(r)
+                                ? prev.length > 1
+                                  ? prev.filter((x) => x !== r)
+                                  : prev
+                                : [...prev, r]
+                            )
+                          }
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-medium ${
+                            active
+                              ? 'bg-[#24212B] text-white border-[#24212B]'
+                              : 'bg-white text-[#24212B] border-[#EAE6F0]'
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Conditions &amp; Base Price (₦)</label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {(['Grade A', 'Grade B', 'Grade C'] as CosmeticGrade[]).map((g) => {
+                    const active = matrixGrades.includes(g);
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() =>
+                          setMatrixGrades((prev) =>
+                            prev.includes(g)
+                              ? prev.length > 1
+                                ? prev.filter((x) => x !== g)
+                                : prev
+                              : [...prev, g]
+                          )
+                        }
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-medium ${
+                          active
+                            ? 'bg-[#24212B] text-white border-[#24212B]'
+                            : 'bg-white text-[#24212B] border-[#EAE6F0]'
+                        }`}
+                      >
+                        {formatCustomerConditionLabel(g)} ({g})
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="number"
+                  min={1000}
+                  value={matrixBasePrice}
+                  onChange={(e) => setMatrixBasePrice(Number(e.target.value) || 0)}
+                  aria-label="Matrix base price in Naira"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#D0BCFC] bg-white font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                data-testid="bulk-generate-matrix-btn"
+                onClick={handleGenerateMatrixForReview}
+                className="px-4 py-2 rounded-xl bg-[#24212B] text-white font-semibold hover:bg-[#3A3545]"
+              >
+                Populate Un-Stocked Rows for Review
+              </button>
+            </div>
+          </div>
+        )}
+
+        {matrixNeedsReview && (
+          <div className="p-3 rounded-xl bg-[#FFFBEB] border border-[#F59E0B] flex flex-wrap items-center justify-between gap-2 text-[#24212B]">
+            <span>
+              Matrix rows start at <strong>0 stock</strong>. Set real stock quantities, delete any combination you do not sell, and confirm review below.
+            </span>
+            <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="bulk-matrix-review-confirm"
+                checked={matrixReviewedConfirmed}
+                onChange={(e) => setMatrixReviewedConfirmed(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              <span>I have reviewed all generated combinations, prices, and stock quantities</span>
+            </label>
+          </div>
+        )}
 
         <div className="space-y-4">
           {units.map((unit, idx) => {
+            const cat = (parentDraft.category || 'phones').toLowerCase();
             const storageList = useCustomModel
-              ? ['64GB', '128GB', '256GB', '512GB', '1TB']
+              ? ['64GB', '128GB', '256GB', '512GB', '1TB', '2TB SSD']
               : selectedTemplate.storageOptions;
-            const colorList = useCustomModel
-              ? ['Space Black', 'Silver', 'Deep Purple', 'Sierra Blue', 'Gold']
-              : selectedTemplate.colorOptions.map((c) => c.name);
+            const colorList = Array.from(
+              new Set([
+                ...(useCustomModel
+                  ? ['Space Black', 'Silver', 'Deep Purple', 'Sierra Blue', 'Gold', 'White']
+                  : selectedTemplate.colorOptions.map((c) => c.name)),
+                ...Object.keys(colorImages),
+                unit.color,
+              ].filter(Boolean))
+            );
+            const unitSummaryParts = [
+              unit.color,
+              cat === 'laptops' || cat === 'tablets' ? unit.ram : undefined,
+              cat !== 'smartwatches' && cat !== 'audio' ? unit.storage : undefined,
+              cat === 'smartwatches' ? unit.caseSize : undefined,
+              cat === 'smartwatches' ? unit.bandSize : undefined,
+              cat === 'audio' ? unit.edition : undefined,
+              cat === 'laptops' ? unit.processor : undefined,
+              unit.grade,
+            ].filter(Boolean);
 
             return (
               <div
                 key={unit.id}
-                className="p-4 rounded-2xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-4"
+                className={`p-4 rounded-2xl border space-y-4 ${
+                  unit.disabled
+                    ? 'bg-[#F8F6FB] border-[#D0BCFC] opacity-75'
+                    : 'bg-[#FAF9FC] border-[#EAE6F0]'
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#EAE6F0]">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="w-6 h-6 rounded-full bg-[#A981FF] text-white text-[11px] font-semibold flex items-center justify-center">
                       {idx + 1}
                     </span>
                     <span className="font-semibold text-[#211B2B] flex items-center gap-1.5">
                       <Smartphone className="w-3.5 h-3.5 text-[#A981FF]" />
-                      {parentDraft.brand} {parentDraft.model} — Unit #{idx + 1}
+                      {parentDraft.brand} {parentDraft.model} — Config #{idx + 1}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-white border border-[#EAE6F0] text-[11px] text-[#4A4356]">
-                      {unit.storage} · {unit.color} · {unit.grade}
+                      {unitSummaryParts.join(' · ')}
                     </span>
+                    {unit.disabled && (
+                      <span className="px-2 py-0.5 rounded bg-[#24212B] text-white text-[10px] font-semibold">
+                        DISABLED
+                      </span>
+                    )}
                   </div>
-                  {units.length > 1 && (
+                  <div className="flex items-center gap-2.5">
+                    <label className="inline-flex items-center gap-1 text-[11px] text-[#4A4356] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(unit.disabled)}
+                        onChange={(e) => updateUnit(unit.id, { disabled: e.target.checked })}
+                        className="accent-[#A981FF]"
+                      />
+                      <span>Disable Config</span>
+                    </label>
                     <button
                       type="button"
-                      onClick={() => handleRemoveUnit(unit.id)}
-                      className="inline-flex items-center gap-1 text-[#D9534F] hover:underline font-medium"
+                      onClick={() => handleDuplicateUnit(unit)}
+                      className="text-[#7E4EF2] hover:underline font-medium"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Remove Unit
+                      Duplicate
                     </button>
-                  )}
+                    {units.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveUnit(unit.id)}
+                        className="inline-flex items-center gap-1 text-[#D9534F] hover:underline font-medium"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Spec & Price Grid */}
+                {/* Category-Aware Spec & Price Grid */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">Storage</label>
-                    <select
-                      value={unit.storage}
-                      onChange={(e) => updateUnit(unit.id, { storage: e.target.value })}
-                      className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
-                    >
-                      {storageList.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-medium text-[#211B2B] mb-1">Colour</label>
+                    <label className="block font-medium text-[#211B2B] mb-1">
+                      {cat === 'smartwatches' ? 'Case Finish' : 'Colour'}
+                    </label>
                     <select
                       value={unit.color}
                       onChange={(e) => updateUnit(unit.id, { color: e.target.value })}
@@ -668,6 +1116,149 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
                       ))}
                     </select>
                   </div>
+
+                  {(cat === 'laptops' || cat === 'tablets') && (
+                    <div>
+                      <label className="block font-medium text-[#211B2B] mb-1">RAM</label>
+                      <select
+                        value={unit.ram || '16GB'}
+                        onChange={(e) => updateUnit(unit.id, { ram: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      >
+                        {['4GB', '8GB', '16GB', '24GB', '32GB', '64GB'].map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {cat !== 'smartwatches' && cat !== 'audio' && (
+                    <div>
+                      <label className="block font-medium text-[#211B2B] mb-1">Storage</label>
+                      <select
+                        value={unit.storage}
+                        onChange={(e) => updateUnit(unit.id, { storage: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      >
+                        {storageList.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {cat === 'laptops' && (
+                    <div>
+                      <label className="block font-medium text-[#211B2B] mb-1">Processor</label>
+                      <input
+                        type="text"
+                        value={unit.processor || ''}
+                        onChange={(e) => updateUnit(unit.id, { processor: e.target.value })}
+                        placeholder="e.g. Apple M1 Pro / Core i7"
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      />
+                    </div>
+                  )}
+
+                  {(cat === 'laptops' || cat === 'tablets') && (
+                    <div>
+                      <label className="block font-medium text-[#211B2B] mb-1">Screen Size</label>
+                      <input
+                        type="text"
+                        value={unit.screenSize || ''}
+                        onChange={(e) => updateUnit(unit.id, { screenSize: e.target.value })}
+                        placeholder={cat === 'laptops' ? '14.2-inch Liquid Retina' : '11-inch'}
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      />
+                    </div>
+                  )}
+
+                  {cat === 'smartwatches' && (
+                    <>
+                      <div>
+                        <label className="block font-medium text-[#211B2B] mb-1">Case Size</label>
+                        <select
+                          value={unit.caseSize || '45mm'}
+                          onChange={(e) => updateUnit(unit.id, { caseSize: e.target.value })}
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        >
+                          {['40mm', '41mm', '44mm', '45mm', '46mm', '49mm'].map((sz) => (
+                            <option key={sz} value={sz}>
+                              {sz}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-medium text-[#211B2B] mb-1">Band Size</label>
+                        <select
+                          value={unit.bandSize || 'M/L'}
+                          onChange={(e) => updateUnit(unit.id, { bandSize: e.target.value })}
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        >
+                          {['S/M', 'M/L', 'One Size', 'Alpine Loop'].map((bs) => (
+                            <option key={bs} value={bs}>
+                              {bs}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-medium text-[#211B2B] mb-1">Connectivity</label>
+                        <select
+                          value={unit.connectivity || 'GPS + Cellular'}
+                          onChange={(e) => updateUnit(unit.id, { connectivity: e.target.value })}
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        >
+                          <option value="GPS + Cellular">GPS + Cellular</option>
+                          <option value="GPS Only">GPS Only</option>
+                        </select>
+                      </div>
+                    </>
+                  )}
+
+                  {cat === 'tablets' && (
+                    <div>
+                      <label className="block font-medium text-[#211B2B] mb-1">Connectivity</label>
+                      <select
+                        value={unit.connectivity || 'Wi-Fi Only'}
+                        onChange={(e) => updateUnit(unit.id, { connectivity: e.target.value })}
+                        className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                      >
+                        <option value="Wi-Fi Only">Wi-Fi Only</option>
+                        <option value="Wi-Fi + Cellular">Wi-Fi + Cellular</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {cat === 'audio' && (
+                    <>
+                      <div>
+                        <label className="block font-medium text-[#211B2B] mb-1">Edition</label>
+                        <input
+                          type="text"
+                          value={unit.edition || ''}
+                          onChange={(e) => updateUnit(unit.id, { edition: e.target.value })}
+                          placeholder="e.g. USB-C MagSafe Case"
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-medium text-[#211B2B] mb-1">Connectivity</label>
+                        <input
+                          type="text"
+                          value={unit.connectivity || ''}
+                          onChange={(e) => updateUnit(unit.id, { connectivity: e.target.value })}
+                          placeholder="Bluetooth 5.3 Wireless"
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div>
                     <label className="block font-medium text-[#211B2B] mb-1">Cosmetic Grade</label>
@@ -702,10 +1293,10 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
                     <label className="block font-medium text-[#211B2B] mb-1">Stock Qty</label>
                     <input
                       type="number"
-                      min={1}
+                      min={0}
                       value={unit.stockQuantity}
                       onChange={(e) =>
-                        updateUnit(unit.id, { stockQuantity: Math.max(1, Number(e.target.value) || 1) })
+                        updateUnit(unit.id, { stockQuantity: Math.max(0, Number(e.target.value) || 0) })
                       }
                       className="w-full px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
                     />
@@ -745,6 +1336,25 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
                         className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
                       />
                     </div>
+                    {cat === 'laptops' && (
+                      <div>
+                        <label className="block text-[11px] text-[#716B7B] mb-1">
+                          Battery Cycles
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={3000}
+                          value={unit.batteryCycles ?? 0}
+                          onChange={(e) =>
+                            updateUnit(unit.id, {
+                              batteryCycles: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-[11px] text-[#716B7B] mb-1">Screen</label>
                       <select

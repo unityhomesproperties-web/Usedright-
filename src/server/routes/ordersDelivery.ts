@@ -302,6 +302,12 @@ export function hydrateCartItemsFromCatalog(
           `Invalid or unknown variation "${requestedVarId}" for listing "${found.title}".`
         );
       }
+      if (authoritativeVariation.disabled) {
+        throw new HttpDomainError(
+          409,
+          `Configuration "${authoritativeVariation.color}${authoritativeVariation.storage ? ` · ${authoritativeVariation.storage}` : ''}" has been disabled by the vendor.`
+        );
+      }
     }
 
     let authoritativeAccessories: AccessoryItem[] | undefined;

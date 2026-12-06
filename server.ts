@@ -135,6 +135,97 @@ export function createApp() {
   app.use('/api', returnsRouter);
   app.use('/api', customiseRouter);
 
+  // Explainer Video Kit & Production Documents download endpoints
+  const EXPLAINER_VIDEOS_DIR = path.resolve(__dirname, '.aistudio', 'artifacts', 'computer_use');
+  const EXPLAINER_DOCS_DIR = path.resolve(
+    __dirname,
+    '.aistudio',
+    'artifacts',
+    'brain',
+    '8538326f-cc54-4405-a67f-40b8ab4eaa87',
+  );
+  const ALLOWED_DOCS = new Set([
+    'feature_truth_audit.md',
+    'voiceover_script.md',
+    'production_notes.md',
+  ]);
+
+  const streamAttachment = (
+    res: express.Response,
+    filePath: string,
+    downloadName: string,
+    contentType: string,
+  ) => {
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Requested file not found.' });
+      return;
+    }
+    const stat = fs.statSync(filePath);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(filePath).pipe(res);
+  };
+
+  app.get('/api/explainer-media/manifest', (_req, res) => {
+    const zipPath = path.join(EXPLAINER_VIDEOS_DIR, 'urplug_explainer_package.zip');
+    const videos = fs.existsSync(EXPLAINER_VIDEOS_DIR)
+      ? fs
+          .readdirSync(EXPLAINER_VIDEOS_DIR)
+          .filter((name) => name.endsWith('.mp4'))
+          .sort()
+          .map((name) => ({
+            name,
+            sizeBytes: fs.statSync(path.join(EXPLAINER_VIDEOS_DIR, name)).size,
+            url: `/api/explainer-media/video/${encodeURIComponent(name)}`,
+          }))
+      : [];
+    const docs = Array.from(ALLOWED_DOCS)
+      .filter((name) => fs.existsSync(path.join(EXPLAINER_DOCS_DIR, name)))
+      .map((name) => ({
+        name,
+        sizeBytes: fs.statSync(path.join(EXPLAINER_DOCS_DIR, name)).size,
+        url: `/api/explainer-media/doc/${encodeURIComponent(name)}`,
+      }));
+    res.json({
+      zip: fs.existsSync(zipPath)
+        ? {
+            name: 'urplug_explainer_package.zip',
+            sizeBytes: fs.statSync(zipPath).size,
+            url: '/api/explainer-media/zip',
+          }
+        : null,
+      videos,
+      docs,
+    });
+  });
+
+  app.get('/api/explainer-media/zip', (_req, res) => {
+    const zipPath = path.join(EXPLAINER_VIDEOS_DIR, 'urplug_explainer_package.zip');
+    streamAttachment(res, zipPath, 'urplug_explainer_package.zip', 'application/zip');
+  });
+
+  app.get('/api/explainer-media/video/:filename', (req, res) => {
+    const safeName = path.basename(req.params.filename || '');
+    if (!/^[a-z0-9_]+\.mp4$/i.test(safeName)) {
+      res.status(400).json({ error: 'Invalid video filename.' });
+      return;
+    }
+    const targetPath = path.join(EXPLAINER_VIDEOS_DIR, safeName);
+    streamAttachment(res, targetPath, safeName, 'video/mp4');
+  });
+
+  app.get('/api/explainer-media/doc/:filename', (req, res) => {
+    const safeName = path.basename(req.params.filename || '');
+    if (!ALLOWED_DOCS.has(safeName)) {
+      res.status(400).json({ error: 'Invalid document filename.' });
+      return;
+    }
+    const targetPath = path.join(EXPLAINER_DOCS_DIR, safeName);
+    streamAttachment(res, targetPath, safeName, 'text/markdown; charset=utf-8');
+  });
+
   // API JSON 404 fallback
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

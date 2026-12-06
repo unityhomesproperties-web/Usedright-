@@ -81,6 +81,7 @@ export async function ensureDatabaseSeeded(): Promise<void> {
         await withDbRetry(() => syncUrPlugBrandCopyIfNeeded());
         if (!isProductionEnvironment() && isDemoModeAllowed()) {
           await withDbRetry(() => syncAdminControlCentreDemoExtras());
+          await withDbRetry(() => syncCategoryVariationsCatalogIfNeeded());
         }
         return;
       }
@@ -1046,6 +1047,86 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
   }
 
   await syncAdminControlCentreDemoExtras();
+  await db
+    .insert(platformSettings)
+    .values({
+      key: 'seed_category_variations_v2',
+      value: { syncedAt: new Date().toISOString() },
+    })
+    .onConflictDoNothing();
+}
+
+async function syncCategoryVariationsCatalogIfNeeded(): Promise<void> {
+  const marker = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.key, 'seed_category_variations_v2'))
+    .limit(1);
+  if (marker.length > 0) return;
+
+  const initial = createInitialMarketplaceState();
+  const targetIds = [
+    'dev-phone-ip13-demo',
+    'dev-laptop-1',
+    'dev-tab-1',
+    'dev-gadget-1',
+    'dev-audio-airpods-pro2',
+  ];
+
+  for (const id of targetIds) {
+    const seedListing = initial.listings.find((l) => l.id === id);
+    if (!seedListing) continue;
+    const rows = await db
+      .select({ id: listings.id, payload: listings.payload })
+      .from(listings)
+      .where(eq(listings.id, id))
+      .limit(1);
+    const current = rows[0];
+    if (!current) continue;
+
+    const currentPayload = (current.payload || {}) as Record<string, unknown>;
+    const updatedPayload = {
+      ...currentPayload,
+      colorImages: seedListing.colorImages ?? currentPayload.colorImages,
+      caseSize: seedListing.caseSize ?? currentPayload.caseSize,
+      connectivity: seedListing.connectivity ?? currentPayload.connectivity,
+      edition: seedListing.edition ?? currentPayload.edition,
+      variations: seedListing.variations ?? currentPayload.variations,
+      images: seedListing.images?.length ? seedListing.images : currentPayload.images,
+    };
+
+    const enabledVars = (seedListing.variations || []).filter((v) => !v.disabled);
+    const inStockVars = enabledVars.filter((v) => v.isAvailable && v.stockQuantity > 0);
+    const totalEnabledStock = enabledVars.reduce(
+      (sum, v) => sum + (v.isAvailable ? Math.max(0, v.stockQuantity) : 0),
+      0
+    );
+    const startingPrice =
+      inStockVars.length > 0
+        ? Math.min(...inStockVars.map((v) => v.price))
+        : seedListing.price;
+
+    await db
+      .update(listings)
+      .set({
+        priceNaira: startingPrice,
+        stockQuantity: totalEnabledStock > 0 ? totalEnabledStock : seedListing.stockQuantity ?? 1,
+        payload: updatedPayload as any,
+        updatedAt: new Date(),
+      })
+      .where(eq(listings.id, id));
+  }
+
+  await db
+    .insert(platformSettings)
+    .values({
+      key: 'seed_category_variations_v2',
+      value: { syncedAt: new Date().toISOString() },
+    })
+    .onConflictDoUpdate({
+      target: platformSettings.key,
+      set: { value: { syncedAt: new Date().toISOString() }, updatedAt: new Date() },
+    });
 }
 
 async function syncUrPlugBrandCopyIfNeeded(): Promise<void> {

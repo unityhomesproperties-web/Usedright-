@@ -54,23 +54,37 @@ export interface ProductVariation {
   ram?: string;
   processor?: string;
   screenSize?: string;
+  caseSize?: string;
+  bandSize?: string;
+  bandColor?: string;
+  connectivity?: string;
+  edition?: string;
+  graphics?: string;
+  keyboardLayout?: string;
   grade: CosmeticGrade;
   cosmeticGrade?: CosmeticGrade;
   price: number;
   originalPrice?: number;
   stockQuantity: number;
+  reservedQuantity?: number;
+  soldQuantity?: number;
   isAvailable: boolean;
+  disabled?: boolean;
   conditionSummary?: string;
   images?: string[];
   batteryHealth?: number;
+  batteryCycles?: number;
   batteryReplaced?: 'Original' | 'Replaced' | 'Unknown';
   screenReplaced?: boolean;
   faceIdStatus?: 'Working' | 'Not working' | 'Not tested' | 'Not applicable';
   functionalTestStatus?: FunctionalTestStatus;
   disclosedFaults?: string[];
   disclosedFaultsList?: DisclosedFault[];
+  conditionDisclosures?: string[];
   simStatus?: string;
   unitLabel?: string;
+  specs?: Record<string, string>;
+  updatedAt?: string;
 }
 
 export interface PriceChangeRecord {
@@ -342,6 +356,21 @@ export interface DeviceListing {
   createdAt: string;
   views: number;
   variations?: ProductVariation[];
+  colorImages?: Record<string, string[]>;
+  reservedQuantity?: number;
+  caseSize?: string;
+  connectivity?: string;
+  edition?: string;
+  vendorSpecsOverride?: Record<string, string>;
+  recentInventoryAuditLogs?: Array<{
+    id: string;
+    action: string;
+    actorRole: string;
+    reason?: string;
+    beforeState?: Record<string, unknown>;
+    afterState?: Record<string, unknown>;
+    createdAt: string;
+  }>;
   priceChangeHistory?: PriceChangeRecord[];
   compatibleAccessoryIds?: string[];
   isSold?: boolean;
@@ -1386,6 +1415,8 @@ export interface AuditLogEntry {
     | 'moderation_action_taken'
     | 'vendor_verification_reviewed'
     | 'listing_updated'
+    | 'inventory_variation_sold'
+    | 'inventory_adjusted'
     | 'admin_config_changed'
     | 'fee_config_changed'
     | 'policy_published'

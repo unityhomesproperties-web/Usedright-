@@ -407,6 +407,7 @@ export const inventoryReservations = pgTable(
     listingId: text('listing_id')
       .notNull()
       .references(() => listings.id, { onDelete: 'cascade' }),
+    variationId: text('variation_id'),
     sessionReference: text('session_reference').notNull(),
     buyerUid: text('buyer_uid').notNull(),
     quantity: integer('quantity').notNull().default(1),
@@ -416,6 +417,7 @@ export const inventoryReservations = pgTable(
   },
   (t) => [
     index('idx_inv_res_listing_status').on(t.listingId, t.status),
+    index('idx_inv_res_listing_var_status').on(t.listingId, t.variationId, t.status),
     index('idx_inv_res_expires_at').on(t.expiresAt),
   ]
 );

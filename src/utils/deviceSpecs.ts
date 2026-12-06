@@ -1097,8 +1097,23 @@ export function mergeDeviceSpecifications(
     screenSize?: string;
     ram?: string;
     simStatus?: string;
+    connectivity?: string;
+    caseSize?: string;
+    edition?: string;
   }
 ): StructuredDeviceSpecs {
+  const dynamicOverrides: Record<string, string> = {
+    ...(listing.categorySpecs || {}),
+  };
+  if (activeVariant?.connectivity) {
+    dynamicOverrides['Connectivity / 5G'] = activeVariant.connectivity;
+  }
+  if (activeVariant?.caseSize) {
+    dynamicOverrides['Case Size'] = activeVariant.caseSize;
+  }
+  if (activeVariant?.edition) {
+    dynamicOverrides['Edition'] = activeVariant.edition;
+  }
   return lookupDeviceSpecifications({
     category: listing.category,
     brand: listing.brand,
@@ -1112,10 +1127,12 @@ export function mergeDeviceSpecifications(
     yearMade: listing.yearMade,
     operatingSystem: listing.operatingSystem,
     processor: activeVariant?.chipset || listing.processor,
-    screenSize: activeVariant?.screenSize || listing.screenSize,
+    screenSize: activeVariant?.screenSize || activeVariant?.caseSize || listing.screenSize,
     simStatus: activeVariant?.simStatus || listing.simStatus,
-    isWifiOnly: listing.isWifiOnly,
-    categorySpecs: listing.categorySpecs,
+    isWifiOnly:
+      activeVariant?.connectivity?.toLowerCase().includes('wi-fi only') ||
+      listing.isWifiOnly,
+    categorySpecs: dynamicOverrides,
   });
 }
 

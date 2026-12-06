@@ -204,17 +204,33 @@ const PatchVariationSchema = z.object({
   color: z.string().min(1).max(60),
   storage: z.string().max(60).optional(),
   ram: z.string().max(60).optional(),
+  processor: z.string().max(120).optional(),
+  screenSize: z.string().max(80).optional(),
+  caseSize: z.string().max(60).optional(),
+  bandSize: z.string().max(60).optional(),
+  bandColor: z.string().max(60).optional(),
+  connectivity: z.string().max(80).optional(),
+  edition: z.string().max(80).optional(),
+  graphics: z.string().max(120).optional(),
+  keyboardLayout: z.string().max(80).optional(),
   grade: z.enum(['Grade A', 'Grade B', 'Grade C', 'Grade D']),
   price: z.number().finite().positive().min(100).max(100_000_000),
   originalPrice: z.number().finite().positive().max(200_000_000).optional(),
   stockQuantity: z.number().int().min(0).max(1000),
+  reservedQuantity: z.number().int().min(0).max(1000).optional(),
+  soldQuantity: z.number().int().min(0).max(100_000).optional(),
+  disabled: z.boolean().optional(),
   isAvailable: z.boolean().optional(),
   conditionSummary: z.string().max(600).optional(),
   images: z.array(z.string().min(1)).max(20).optional(),
   batteryHealth: z.number().min(0).max(100).optional(),
+  batteryCycles: z.number().int().min(0).max(5000).optional(),
   disclosedFaults: z.array(z.string().max(300)).max(30).optional(),
+  conditionDisclosures: z.array(z.string().max(300)).max(30).optional(),
   simStatus: z.string().max(120).optional(),
   unitLabel: z.string().max(120).optional(),
+  specs: z.record(z.string(), z.string().max(300)).optional(),
+  updatedAt: z.string().max(60).optional(),
 });
 
 const ListingUpdateSchema = z.object({
@@ -226,7 +242,9 @@ const ListingUpdateSchema = z.object({
   status: z.enum(['Active', 'Paused', 'Pending Review', 'Draft', 'Sold', 'Archived']).optional(),
   cosmeticGrade: z.enum(['Grade A', 'Grade B', 'Grade C', 'Grade D']).optional(),
   disclosedFaults: z.array(z.string().max(300)).max(30).optional(),
-  variations: z.array(PatchVariationSchema).max(50).optional(),
+  images: z.array(z.string().min(1)).max(20).optional(),
+  colorImages: z.record(z.string(), z.array(z.string().min(1)).max(15)).optional(),
+  variations: z.array(PatchVariationSchema).max(120).optional(),
   promoBadge: z.string().max(60).nullable().optional(),
   isCustomised: z.boolean().optional(),
   customisationSpec: z.record(z.string(), z.any()).optional(),
@@ -246,9 +264,13 @@ const ListingUpdateSchema = z.object({
     .optional(),
   compatibilityProfile: z.record(z.string(), z.any()).optional(),
   categorySpecs: z.record(z.string(), z.string().max(300)).optional(),
+  vendorSpecsOverride: z.record(z.string(), z.string().max(300)).optional(),
   screenSize: z.string().max(80).optional(),
   operatingSystem: z.string().max(80).optional(),
   processor: z.string().max(120).optional(),
+  caseSize: z.string().max(60).optional(),
+  connectivity: z.string().max(80).optional(),
+  edition: z.string().max(80).optional(),
   modelYear: z.number().int().min(2005).max(2035).optional(),
   reason: z.string().max(400).optional(),
 });
@@ -280,17 +302,28 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
     }
 
     const previousStock = existing.stockQuantity ?? existing.totalStock ?? 1;
+    const prevVarById = new Map((existing.variations || []).map((v) => [v.id, v]));
+    const nowIso = new Date().toISOString();
     const nextVariations = parsed.data.variations
-      ? parsed.data.variations.map((v) => ({
-          ...v,
-          price: Math.round(v.price),
-          originalPrice: v.originalPrice ? Math.round(v.originalPrice) : undefined,
-          isAvailable: v.isAvailable ?? v.stockQuantity > 0,
-        }))
+      ? parsed.data.variations.map((v) => {
+          const prevVar = prevVarById.get(v.id);
+          const disabled = Boolean(v.disabled);
+          const stockQuantity = Math.max(0, v.stockQuantity);
+          return {
+            ...v,
+            disabled,
+            stockQuantity,
+            soldQuantity: v.soldQuantity ?? prevVar?.soldQuantity ?? 0,
+            price: Math.round(v.price),
+            originalPrice: v.originalPrice ? Math.round(v.originalPrice) : undefined,
+            isAvailable: !disabled && (v.isAvailable ?? stockQuantity > 0),
+            updatedAt: nowIso,
+          };
+        })
       : existing.variations;
     const nextStock = nextVariations && parsed.data.variations
       ? nextVariations.reduce(
-          (sum, v) => sum + (v.isAvailable === false ? 0 : Math.max(0, v.stockQuantity)),
+          (sum, v) => sum + (v.disabled || v.isAvailable === false ? 0 : Math.max(0, v.stockQuantity)),
           0
         )
       : parsed.data.stockQuantity ?? parsed.data.totalStock ?? previousStock;
@@ -372,7 +405,7 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
         : existing.subcategory || inferListingSubcategory({ ...existing, title: effectiveTitle });
 
     const inStockVarPrices = (nextVariations || [])
-      .filter((v) => v.isAvailable !== false && v.stockQuantity > 0 && v.price > 0)
+      .filter((v) => !v.disabled && v.isAvailable !== false && v.stockQuantity > 0 && v.price > 0)
       .map((v) => v.price);
     const computedPriceFromVariations =
       parsed.data.variations && nextVariations?.length
@@ -386,12 +419,14 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
       ...(parsed.data.title ? { title: parsed.data.title } : {}),
       subcategory: nextSubcategory,
       ...(parsed.data.cosmeticGrade ? { cosmeticGrade: parsed.data.cosmeticGrade } : {}),
-      ...(parsed.data.price !== undefined
-        ? { price: Math.round(parsed.data.price) }
-        : computedPriceFromVariations !== undefined
+      ...(computedPriceFromVariations !== undefined
         ? { price: Math.round(computedPriceFromVariations) }
+        : parsed.data.price !== undefined
+        ? { price: Math.round(parsed.data.price) }
         : {}),
       ...(parsed.data.disclosedFaults ? { disclosedFaults: parsed.data.disclosedFaults } : {}),
+      ...(parsed.data.images ? { images: parsed.data.images } : {}),
+      ...(parsed.data.colorImages ? { colorImages: parsed.data.colorImages } : {}),
       ...(parsed.data.variations ? { variations: nextVariations } : {}),
       ...(parsed.data.promoBadge !== undefined
         ? { promoBadge: (parsed.data.promoBadge || undefined) as any }
@@ -409,6 +444,10 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
       ...(parsed.data.screenSize ? { screenSize: parsed.data.screenSize } : {}),
       ...(parsed.data.operatingSystem ? { operatingSystem: parsed.data.operatingSystem } : {}),
       ...(parsed.data.processor ? { processor: parsed.data.processor } : {}),
+      ...(parsed.data.caseSize ? { caseSize: parsed.data.caseSize } : {}),
+      ...(parsed.data.connectivity ? { connectivity: parsed.data.connectivity } : {}),
+      ...(parsed.data.edition ? { edition: parsed.data.edition } : {}),
+      ...(parsed.data.vendorSpecsOverride ? { vendorSpecsOverride: parsed.data.vendorSpecsOverride } : {}),
       ...(parsed.data.modelYear !== undefined ? { modelYear: parsed.data.modelYear } : {}),
       categorySpecs: buildAutoPopulatedCategorySpecs({
         category: existing.category,
@@ -437,7 +476,7 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
     };
 
     await upsertListingRecord(nextListing);
-    if (parsed.data.price !== undefined && Math.round(parsed.data.price) !== existing.price) {
+    if (nextListing.price !== existing.price) {
       await recordListingPriceChange({
         listingId: existing.id,
         previousPriceNaira: existing.price,
@@ -446,11 +485,35 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
         reason: parsed.data.reason || 'Vendor/staff listing price adjustment',
       });
     }
+    const variationDiffs = parsed.data.variations
+      ? (nextVariations || [])
+          .map((v) => {
+            const prev = prevVarById.get(v.id);
+            if (!prev) {
+              return { variationId: v.id, change: 'added', stock: v.stockQuantity, price: v.price, disabled: Boolean(v.disabled) };
+            }
+            if (
+              prev.stockQuantity !== v.stockQuantity ||
+              prev.price !== v.price ||
+              Boolean(prev.disabled) !== Boolean(v.disabled) ||
+              prev.grade !== v.grade
+            ) {
+              return {
+                variationId: v.id,
+                change: 'updated',
+                before: { stock: prev.stockQuantity, price: prev.price, disabled: Boolean(prev.disabled), grade: prev.grade },
+                after: { stock: v.stockQuantity, price: v.price, disabled: Boolean(v.disabled), grade: v.grade },
+              };
+            }
+            return null;
+          })
+          .filter(Boolean)
+      : [];
     await appendImmutableAuditLog({
       actorId: req.auth!.user.uid,
       actorRole: req.auth!.user.role,
       department: 'vendor_marketplace',
-      action: 'listing_updated',
+      action: variationDiffs.length > 0 ? 'inventory_adjusted' : 'listing_updated',
       targetType: 'listing',
       targetId: existing.id,
       beforeState: {
@@ -462,6 +525,7 @@ vendorsCatalogueRouter.patch('/vendor/listings/:id', requireAuth(), async (req, 
         price: nextListing.price,
         stockQuantity: nextListing.stockQuantity,
         status: nextListing.status,
+        ...(variationDiffs.length > 0 ? { variationDiffs } : {}),
       },
       reason: parsed.data.reason || 'Listing inventory or pricing updated.',
     });

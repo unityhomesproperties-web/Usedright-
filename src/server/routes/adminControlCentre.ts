@@ -1713,7 +1713,42 @@ adminControlCentreRouter.get(
       const q = String(req.query.q || '').trim().toLowerCase();
       const status = String(req.query.status || '').trim();
       const vendorId = String(req.query.vendorId || '').trim();
-      const state = await loadFullMarketplaceState();
+      const [state, auditRows] = await Promise.all([
+        loadFullMarketplaceState(),
+        db
+          .select()
+          .from(immutableAuditLogs)
+          .where(eq(immutableAuditLogs.targetType, 'listing'))
+          .orderBy(desc(immutableAuditLogs.createdAt))
+          .limit(200),
+      ]);
+
+      const auditByListing = new Map<string, Array<{
+        id: number;
+        action: string;
+        actorId: string;
+        actorRole: string;
+        reason: string;
+        beforeState: Record<string, unknown> | null;
+        afterState: Record<string, unknown> | null;
+        createdAt: string;
+      }>>();
+      for (const row of auditRows) {
+        const list = auditByListing.get(row.targetId) || [];
+        if (list.length < 10) {
+          list.push({
+            id: row.id,
+            action: row.action,
+            actorId: row.actorId,
+            actorRole: row.actorRole,
+            reason: row.reason,
+            beforeState: row.beforeState,
+            afterState: row.afterState,
+            createdAt: row.createdAt.toISOString(),
+          });
+          auditByListing.set(row.targetId, list);
+        }
+      }
 
       const filtered = state.listings.filter((l) => {
         if (status && l.status !== status) return false;
@@ -1728,7 +1763,10 @@ adminControlCentreRouter.get(
       res.json({
         ok: true,
         ...paginateSlice(
-          filtered.map((l) => sanitizeListingForPublic(l, false)),
+          filtered.map((l) => ({
+            ...sanitizeListingForPublic(l, false),
+            recentInventoryAuditLogs: auditByListing.get(l.id) || [],
+          })),
           page,
           pageSize
         ),

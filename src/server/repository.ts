@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, gte, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, gt, lt, ne, or, sql } from 'drizzle-orm';
 import { db, withDbRetry } from '../db/index.ts';
 import {
   birthdayRewardCampaigns,
@@ -89,6 +89,7 @@ import type {
   PlatformConfig,
   PlatformFeeConfig,
   PolicyDocument,
+  ProductVariation,
   RecipientComplaintRecord,
   SellerVerificationState,
   StarterPackDto,
@@ -244,9 +245,11 @@ export async function getMakerCheckerThresholds(): Promise<MakerCheckerThreshold
 export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
   await ensureDatabaseSeeded();
 
+  const nowForReservations = new Date();
   const [
     vendorRows,
     listingRows,
+    activeReservationRows,
     parentOrderRows,
     orderRows,
     holdRows,
@@ -261,6 +264,15 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     Promise.all([
       db.select().from(vendors),
       db.select().from(listings),
+      db
+        .select()
+        .from(inventoryReservations)
+        .where(
+          and(
+            eq(inventoryReservations.status, 'active'),
+            gt(inventoryReservations.expiresAt, nowForReservations)
+          )
+        ),
       db.select().from(parentOrders).orderBy(desc(parentOrders.createdAt)),
       db.select().from(orders).orderBy(desc(orders.createdAt)),
       db.select().from(paymentHolds).orderBy(desc(paymentHolds.updatedAt)),
@@ -320,8 +332,29 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     warrantyClaimProcess: v.warrantyClaimProcess ?? null,
   }));
 
+  const reservedByVariation = new Map<string, number>();
+  const reservedTotalByListing = new Map<string, number>();
+  for (const resRow of activeReservationRows) {
+    const qty = Math.max(0, Number(resRow.quantity || 0));
+    reservedTotalByListing.set(
+      resRow.listingId,
+      (reservedTotalByListing.get(resRow.listingId) || 0) + qty
+    );
+    if (resRow.variationId) {
+      const varKey = `${resRow.listingId}::${resRow.variationId}`;
+      reservedByVariation.set(varKey, (reservedByVariation.get(varKey) || 0) + qty);
+    }
+  }
+
   const hydratedListings: DeviceListing[] = listingRows.map((l) => {
     const p = l.payload as unknown as DeviceListing;
+    const hydratedVariations: ProductVariation[] | undefined = Array.isArray(p.variations)
+      ? p.variations.map((v) => ({
+          ...v,
+          reservedQuantity: reservedByVariation.get(`${l.id}::${v.id}`) || 0,
+        }))
+      : p.variations;
+    const reservedQty = reservedTotalByListing.get(l.id) || 0;
     return {
       ...p,
       id: l.id,
@@ -333,6 +366,8 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
       price: l.priceNaira,
       stockQuantity: l.stockQuantity,
       totalStock: l.stockQuantity,
+      reservedQuantity: reservedQty,
+      ...(hydratedVariations ? { variations: hydratedVariations } : {}),
       cosmeticGrade: l.cosmeticGrade as DeviceListing['cosmeticGrade'],
       sellerVerified: l.verifiedVendor,
       originEvidenceReviewed: l.originVerified,
@@ -1319,12 +1354,163 @@ export async function executeAtomicCheckoutTx(params: {
       }
 
       const listingId = item.listing.id;
+      const nowTx = new Date();
+
+      // Acquire row-level FOR UPDATE lock inside the transaction before validating variation & reservation inventory
+      const lockedResult = await tx.execute(
+        sql`SELECT id, price_naira, stock_quantity, payload FROM listings WHERE id = ${listingId} FOR UPDATE`
+      );
+      const lockedRow = (lockedResult.rows || [])[0] as
+        | { id: string; price_naira: number; stock_quantity: number; payload: DeviceListing }
+        | undefined;
+
+      if (!lockedRow) {
+        throw new HttpDomainError(
+          404,
+          `Listing "${item.listing.title}" no longer exists in the catalogue.`
+        );
+      }
+
+      const existingPayload = lockedRow.payload as unknown as DeviceListing;
+      const otherActiveResRows = await tx
+        .select()
+        .from(inventoryReservations)
+        .where(
+          and(
+            eq(inventoryReservations.listingId, listingId),
+            eq(inventoryReservations.status, 'active'),
+            gt(inventoryReservations.expiresAt, nowTx),
+            ne(inventoryReservations.sessionReference, params.paymentProviderRef)
+          )
+        );
+      const totalOtherReserved = otherActiveResRows.reduce(
+        (sum, r) => sum + Math.max(0, Number(r.quantity || 0)),
+        0
+      );
+
+      let nextVariations = existingPayload.variations;
+      let nextPriceNaira = Number(lockedRow.price_naira ?? existingPayload.price ?? 0);
+      let nextStockQuantity = Math.max(0, Number(lockedRow.stock_quantity ?? 0) - qty);
+      let soldVarAudit:
+        | {
+            variationId: string;
+            beforeStock: number;
+            afterStock: number;
+            beforeSold: number;
+            afterSold: number;
+            beforeListingPrice: number;
+            afterListingPrice: number;
+          }
+        | undefined;
+
+      if (item.selectedVariation) {
+        const hasVariationsArray =
+          Array.isArray(existingPayload.variations) && existingPayload.variations.length > 0;
+        const varIdx = hasVariationsArray
+          ? existingPayload.variations!.findIndex((v) => v.id === item.selectedVariation?.id)
+          : -1;
+
+        if (hasVariationsArray && varIdx < 0 && !item.selectedVariation.id.startsWith('cfg-')) {
+          throw new HttpDomainError(
+            400,
+            `Configuration "${item.selectedVariation.id}" no longer exists for "${item.listing.title}". No silent substitution allowed.`
+          );
+        }
+
+        if (varIdx >= 0 && existingPayload.variations) {
+          const targetVar = existingPayload.variations[varIdx];
+          const otherVarReserved = otherActiveResRows
+            .filter((r) => r.variationId === targetVar.id)
+            .reduce((sum, r) => sum + Math.max(0, Number(r.quantity || 0)), 0);
+          const varAvailable = Math.max(0, Number(targetVar.stockQuantity || 0) - otherVarReserved);
+
+          if (targetVar.disabled || targetVar.isAvailable === false || varAvailable < qty) {
+            throw new HttpDomainError(
+              409,
+              `Inventory lock failed: configuration "${targetVar.color}${targetVar.storage ? ` · ${targetVar.storage}` : ''} · ${targetVar.grade}" is out of stock or disabled.`
+            );
+          }
+
+          if (Math.round(Number(item.selectedVariation.price)) !== Math.round(targetVar.price)) {
+            throw new HttpDomainError(
+              409,
+              `Configuration pricing for "${existingPayload.title}" updated before confirmation. Review updated checkout summary.`
+            );
+          }
+
+          const beforeStock = Number(targetVar.stockQuantity || 0);
+          const nextVarStock = Math.max(0, beforeStock - qty);
+          const beforeSold = Number(targetVar.soldQuantity || 0);
+          const afterSold = beforeSold + qty;
+
+          nextVariations = existingPayload.variations.map((v, i) =>
+            i === varIdx
+              ? {
+                  ...v,
+                  stockQuantity: nextVarStock,
+                  soldQuantity: afterSold,
+                  isAvailable: !v.disabled && nextVarStock > 0,
+                  updatedAt: nowTx.toISOString(),
+                }
+              : v
+          );
+
+          const enabledVarStockSum = nextVariations.reduce(
+            (sum, v) => sum + (v.disabled ? 0 : Math.max(0, Number(v.stockQuantity || 0))),
+            0
+          );
+          if (enabledVarStockSum >= 0 && Math.max(0, Number(lockedRow.stock_quantity || 0) - qty) >= 0) {
+            nextStockQuantity = enabledVarStockSum;
+          }
+
+          const enabledInStockPrices = nextVariations
+            .filter((v) => !v.disabled && v.isAvailable !== false && v.stockQuantity > 0 && v.price > 0)
+            .map((v) => Math.round(v.price));
+          if (enabledInStockPrices.length > 0) {
+            nextPriceNaira = Math.min(...enabledInStockPrices);
+          }
+
+          soldVarAudit = {
+            variationId: targetVar.id,
+            beforeStock,
+            afterStock: nextVarStock,
+            beforeSold,
+            afterSold,
+            beforeListingPrice: Number(lockedRow.price_naira ?? existingPayload.price ?? 0),
+            afterListingPrice: nextPriceNaira,
+          };
+        }
+      }
+
+      const listingAvailableBefore = Math.max(
+        0,
+        Number(lockedRow.stock_quantity ?? 0) - totalOtherReserved
+      );
+      if (listingAvailableBefore < qty && !soldVarAudit) {
+        throw new HttpDomainError(
+          409,
+          `Inventory lock failed: "${item.listing.title}" is temporarily reserved or does not have enough stock.`
+        );
+      }
+
+      const nextPayload: DeviceListing = {
+        ...existingPayload,
+        ...(nextVariations ? { variations: nextVariations } : {}),
+        price: nextPriceNaira,
+        stockQuantity: nextStockQuantity,
+        totalStock: nextStockQuantity,
+        status: nextStockQuantity <= 0 ? 'Sold' : ((existingPayload as any).status || 'Active'),
+        isSold: nextStockQuantity <= 0,
+      };
 
       const updatedRows = await tx
         .update(listings)
         .set({
-          stockQuantity: sql`${listings.stockQuantity} - ${qty}`,
-          updatedAt: new Date(),
+          priceNaira: nextPriceNaira,
+          stockQuantity: nextStockQuantity,
+          isSingleUnit: nextStockQuantity <= 1,
+          payload: nextPayload as unknown as Record<string, unknown>,
+          updatedAt: nowTx,
         })
         .where(and(eq(listings.id, listingId), gte(listings.stockQuantity, qty)))
         .returning();
@@ -1336,40 +1522,34 @@ export async function executeAtomicCheckoutTx(params: {
         );
       }
 
-      const row = updatedRows[0];
-      const existingPayload = row.payload as unknown as DeviceListing;
-      let nextVariations = existingPayload.variations;
-      if (item.selectedVariation && Array.isArray(existingPayload.variations)) {
-        const varIdx = existingPayload.variations.findIndex((v) => v.id === item.selectedVariation?.id);
-        if (varIdx >= 0) {
-          const targetVar = existingPayload.variations[varIdx];
-          if (targetVar.isAvailable === false || targetVar.stockQuantity < qty) {
-            throw new HttpDomainError(
-              409,
-              `Inventory lock failed: variation "${targetVar.color} / ${targetVar.grade}" is out of stock.`
-            );
-          }
-          const nextVarStock = Math.max(0, targetVar.stockQuantity - qty);
-          nextVariations = existingPayload.variations.map((v, i) =>
-            i === varIdx
-              ? { ...v, stockQuantity: nextVarStock, isAvailable: nextVarStock > 0 }
-              : v
-          );
-        }
+      if (soldVarAudit) {
+        await tx.insert(immutableAuditLogs).values({
+          actorId: params.buyerId,
+          actorRole: 'buyer',
+          department: 'orders_operations',
+          action: 'inventory_variation_sold',
+          targetType: 'listing',
+          targetId: listingId,
+          beforeState: {
+            variationId: soldVarAudit.variationId,
+            stockQuantity: soldVarAudit.beforeStock,
+            soldQuantity: soldVarAudit.beforeSold,
+            startingPrice: soldVarAudit.beforeListingPrice,
+          },
+          afterState: {
+            variationId: soldVarAudit.variationId,
+            stockQuantity: soldVarAudit.afterStock,
+            soldQuantity: soldVarAudit.afterSold,
+            startingPrice: soldVarAudit.afterListingPrice,
+            parentStockQuantity: nextStockQuantity,
+          },
+          reason: `Atomic checkout decremented configuration ${soldVarAudit.variationId} by ${qty} unit(s).`,
+          executionStatus: 'executed',
+          actorType: 'buyer',
+          outcome: 'success',
+          environment: appEnv,
+        });
       }
-
-      const nextPayload: DeviceListing = {
-        ...existingPayload,
-        ...(nextVariations ? { variations: nextVariations } : {}),
-        stockQuantity: row.stockQuantity,
-        totalStock: row.stockQuantity,
-        status: row.stockQuantity <= 0 ? 'Sold' : ((row.payload as any).status || 'Active'),
-        isSold: row.stockQuantity <= 0,
-      };
-      await tx
-        .update(listings)
-        .set({ payload: nextPayload as unknown as Record<string, unknown> })
-        .where(eq(listings.id, listingId));
 
       // Lock inventory for any catalog-backed accessories attached to this line item
       for (const acc of item.selectedAccessories || []) {
@@ -2081,22 +2261,88 @@ export async function executeAtomicCheckoutTx(params: {
 
 export async function createInventoryReservation(params: {
   listingId: string;
+  variationId?: string | null;
   sessionReference: string;
   buyerUid: string;
   quantity: number;
   ttlMinutes?: number;
 }) {
   const id = `res-${crypto.randomUUID()}`;
-  const expiresAt = new Date(Date.now() + (params.ttlMinutes ?? 15) * 60_000);
-  await db.insert(inventoryReservations).values({
-    id,
-    listingId: params.listingId,
-    sessionReference: params.sessionReference,
-    buyerUid: params.buyerUid,
-    quantity: params.quantity,
-    status: 'active',
-    expiresAt,
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + (params.ttlMinutes ?? 15) * 60_000);
+  const qty = Math.max(1, Math.round(params.quantity || 1));
+
+  await withDbTransaction(async (tx) => {
+    const lockedRes = await tx.execute(
+      sql`SELECT id, stock_quantity, payload FROM listings WHERE id = ${params.listingId} FOR UPDATE`
+    );
+    const lockedRow = (lockedRes.rows || [])[0] as
+      | { id: string; stock_quantity: number; payload: DeviceListing }
+      | undefined;
+
+    if (!lockedRow) {
+      throw new HttpDomainError(404, `Listing "${params.listingId}" was not found for reservation.`);
+    }
+
+    const activeResRows = await tx
+      .select()
+      .from(inventoryReservations)
+      .where(
+        and(
+          eq(inventoryReservations.listingId, params.listingId),
+          eq(inventoryReservations.status, 'active'),
+          gt(inventoryReservations.expiresAt, now),
+          ne(inventoryReservations.sessionReference, params.sessionReference)
+        )
+      );
+
+    const payload = lockedRow.payload as unknown as DeviceListing;
+    if (params.variationId && Array.isArray(payload.variations) && payload.variations.length > 0) {
+      const targetVar = payload.variations.find((v) => v.id === params.variationId);
+      if (!targetVar && !params.variationId.startsWith('cfg-')) {
+        throw new HttpDomainError(
+          400,
+          `Configuration "${params.variationId}" is not available on listing "${payload.title}".`
+        );
+      }
+      if (targetVar) {
+        const varOtherReserved = activeResRows
+          .filter((r) => r.variationId === targetVar.id)
+          .reduce((sum, r) => sum + Math.max(0, Number(r.quantity || 0)), 0);
+        const varAvailable = Math.max(0, Number(targetVar.stockQuantity || 0) - varOtherReserved);
+        if (targetVar.disabled || targetVar.isAvailable === false || varAvailable < qty) {
+          throw new HttpDomainError(
+            409,
+            `Configuration "${targetVar.color}${targetVar.storage ? ` · ${targetVar.storage}` : ''}" does not have sufficient unreserved stock.`
+          );
+        }
+      }
+    } else {
+      const totalOtherReserved = activeResRows.reduce(
+        (sum, r) => sum + Math.max(0, Number(r.quantity || 0)),
+        0
+      );
+      const listingAvailable = Math.max(0, Number(lockedRow.stock_quantity || 0) - totalOtherReserved);
+      if (listingAvailable < qty) {
+        throw new HttpDomainError(
+          409,
+          `Listing "${payload.title}" does not have sufficient unreserved stock.`
+        );
+      }
+    }
+
+    await tx.insert(inventoryReservations).values({
+      id,
+      listingId: params.listingId,
+      variationId: params.variationId || null,
+      sessionReference: params.sessionReference,
+      buyerUid: params.buyerUid,
+      quantity: qty,
+      status: 'active',
+      expiresAt,
+    });
   });
+
   return { id, expiresAt: expiresAt.toISOString() };
 }
 

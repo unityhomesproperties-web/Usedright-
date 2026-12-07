@@ -222,7 +222,7 @@ export const Footer: React.FC<FooterProps> = ({
                   data-testid="footer-explainer-kit-btn"
                   className="hover:text-[#A981FF] font-medium text-[#5B37B7] transition-colors"
                 >
-                  Explainer Video Kit (.zip)
+                  Video Production Kit (.mp4 / .zip)
                 </button>
               </li>
             </ul>
@@ -270,7 +270,7 @@ export const Footer: React.FC<FooterProps> = ({
               onClick={() => setExplainerKitOpen(true)}
               className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-[#FAF9FC] hover:bg-[#EFE7FF] text-[#30102F] text-[11px] font-medium transition-colors"
             >
-              Download Explainer Videos (.zip)
+              Watch &amp; Download Videos (.mp4 / .zip)
             </button>
             <p className="text-[11px] text-center sm:text-right">
               Up to 0.5% Service Fee • Up to 1.0% Vendor Platform Service Fee • Minimum 24-hour post-delivery assessment window

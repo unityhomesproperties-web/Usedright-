@@ -136,7 +136,15 @@ export function createApp() {
   app.use('/api', customiseRouter);
 
   // Explainer Video Kit & Production Documents download endpoints
-  const EXPLAINER_VIDEOS_DIR = path.resolve(__dirname, '.aistudio', 'artifacts', 'computer_use');
+  const EXPLAINER_PERSIST_DIR = path.resolve(
+    __dirname,
+    '.aistudio',
+    'artifacts',
+    'brain',
+    '8538326f-cc54-4405-a67f-40b8ab4eaa87',
+    'explainer_media',
+  );
+  const EXPLAINER_FALLBACK_DIR = path.resolve(__dirname, '.aistudio', 'artifacts', 'computer_use');
   const EXPLAINER_DOCS_DIR = path.resolve(
     __dirname,
     '.aistudio',
@@ -144,11 +152,40 @@ export function createApp() {
     'brain',
     '8538326f-cc54-4405-a67f-40b8ab4eaa87',
   );
+  const EXPLAINER_TRACKED_DOCS_DIR = path.resolve(__dirname, 'docs', 'explainer-video');
   const ALLOWED_DOCS = new Set([
     'feature_truth_audit.md',
     'voiceover_script.md',
     'production_notes.md',
   ]);
+  const ALLOWED_ZIPS = new Set([
+    'urplug_walkthrough_ng_pack.zip',
+    'urplug_walkthrough_us_pack.zip',
+    'urplug_3d_ad_9x16_pack.zip',
+    'urplug_3d_ad_16x9_pack.zip',
+    'urplug_explainer_package.zip',
+    'urplug_explainer_main_cuts.zip',
+    'urplug_explainer_feature_clips.zip',
+  ]);
+
+  const resolveExplainerMediaDir = (): string => {
+    if (
+      fs.existsSync(EXPLAINER_PERSIST_DIR) &&
+      (fs.existsSync(path.join(EXPLAINER_PERSIST_DIR, 'urplug_walkthrough_ng_pack.zip')) ||
+        fs.existsSync(path.join(EXPLAINER_PERSIST_DIR, 'urplug_explainer_package.zip')))
+    ) {
+      return EXPLAINER_PERSIST_DIR;
+    }
+    return EXPLAINER_FALLBACK_DIR;
+  };
+
+  const resolveExplainerDocPath = (safeName: string): string | null => {
+    const p1 = path.join(EXPLAINER_DOCS_DIR, safeName);
+    if (fs.existsSync(p1)) return p1;
+    const p2 = path.join(EXPLAINER_TRACKED_DOCS_DIR, safeName);
+    if (fs.existsSync(p2)) return p2;
+    return null;
+  };
 
   const streamAttachment = (
     res: express.Response,
@@ -164,46 +201,113 @@ export function createApp() {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Length', String(stat.size));
     res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
     fs.createReadStream(filePath).pipe(res);
   };
 
+  const streamVideoMedia = (
+    req: express.Request,
+    res: express.Response,
+    filePath: string,
+    filename: string,
+  ) => {
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Requested file not found.' });
+      return;
+    }
+    const stat = fs.statSync(filePath);
+    const total = stat.size;
+    const forceDownload = req.query.download === '1';
+    const disposition = forceDownload ? `attachment; filename="${filename}"` : `inline; filename="${filename}"`;
+    res.setHeader('Content-Type', 'video/mp4');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Disposition', disposition);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length, Content-Range');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+
+    const range = req.headers.range;
+    if (range && !forceDownload) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match) {
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+        if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= total) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        fs.createReadStream(filePath, { start, end }).pipe(res);
+        return;
+      }
+    }
+
+    res.setHeader('Content-Length', String(total));
+    fs.createReadStream(filePath).pipe(res);
+  };
+
   app.get('/api/explainer-media/manifest', (_req, res) => {
-    const zipPath = path.join(EXPLAINER_VIDEOS_DIR, 'urplug_explainer_package.zip');
-    const videos = fs.existsSync(EXPLAINER_VIDEOS_DIR)
+    const mediaDir = resolveExplainerMediaDir();
+    const packs = Array.from(ALLOWED_ZIPS)
+      .filter((name) => fs.existsSync(path.join(mediaDir, name)))
+      .map((name) => ({
+        name,
+        sizeBytes: fs.statSync(path.join(mediaDir, name)).size,
+        url: `/api/explainer-media/zip/${encodeURIComponent(name)}`,
+      }));
+    const primaryZip = packs[0] || null;
+    const videos = fs.existsSync(mediaDir)
       ? fs
-          .readdirSync(EXPLAINER_VIDEOS_DIR)
+          .readdirSync(mediaDir)
           .filter((name) => name.endsWith('.mp4'))
           .sort()
           .map((name) => ({
             name,
-            sizeBytes: fs.statSync(path.join(EXPLAINER_VIDEOS_DIR, name)).size,
+            sizeBytes: fs.statSync(path.join(mediaDir, name)).size,
             url: `/api/explainer-media/video/${encodeURIComponent(name)}`,
           }))
       : [];
     const docs = Array.from(ALLOWED_DOCS)
-      .filter((name) => fs.existsSync(path.join(EXPLAINER_DOCS_DIR, name)))
-      .map((name) => ({
-        name,
-        sizeBytes: fs.statSync(path.join(EXPLAINER_DOCS_DIR, name)).size,
-        url: `/api/explainer-media/doc/${encodeURIComponent(name)}`,
-      }));
+      .map((name) => {
+        const docPath = resolveExplainerDocPath(name);
+        return docPath
+          ? {
+              name,
+              sizeBytes: fs.statSync(docPath).size,
+              url: `/api/explainer-media/doc/${encodeURIComponent(name)}`,
+            }
+          : null;
+      })
+      .filter((item): item is { name: string; sizeBytes: number; url: string } => item !== null);
     res.json({
-      zip: fs.existsSync(zipPath)
-        ? {
-            name: 'urplug_explainer_package.zip',
-            sizeBytes: fs.statSync(zipPath).size,
-            url: '/api/explainer-media/zip',
-          }
-        : null,
+      zip: primaryZip,
+      packs,
       videos,
       docs,
     });
   });
 
   app.get('/api/explainer-media/zip', (_req, res) => {
-    const zipPath = path.join(EXPLAINER_VIDEOS_DIR, 'urplug_explainer_package.zip');
-    streamAttachment(res, zipPath, 'urplug_explainer_package.zip', 'application/zip');
+    const mediaDir = resolveExplainerMediaDir();
+    const candidate = ['urplug_walkthrough_ng_pack.zip', 'urplug_explainer_package.zip'].find((f) =>
+      fs.existsSync(path.join(mediaDir, f)),
+    );
+    const zipName = candidate || 'urplug_walkthrough_ng_pack.zip';
+    streamAttachment(res, path.join(mediaDir, zipName), zipName, 'application/zip');
+  });
+
+  app.get('/api/explainer-media/zip/:pack', (req, res) => {
+    const safeName = path.basename(req.params.pack || '');
+    if (!ALLOWED_ZIPS.has(safeName)) {
+      res.status(400).json({ error: 'Invalid archive filename.' });
+      return;
+    }
+    const zipPath = path.join(resolveExplainerMediaDir(), safeName);
+    streamAttachment(res, zipPath, safeName, 'application/zip');
   });
 
   app.get('/api/explainer-media/video/:filename', (req, res) => {
@@ -212,8 +316,8 @@ export function createApp() {
       res.status(400).json({ error: 'Invalid video filename.' });
       return;
     }
-    const targetPath = path.join(EXPLAINER_VIDEOS_DIR, safeName);
-    streamAttachment(res, targetPath, safeName, 'video/mp4');
+    const targetPath = path.join(resolveExplainerMediaDir(), safeName);
+    streamVideoMedia(req, res, targetPath, safeName);
   });
 
   app.get('/api/explainer-media/doc/:filename', (req, res) => {
@@ -222,7 +326,11 @@ export function createApp() {
       res.status(400).json({ error: 'Invalid document filename.' });
       return;
     }
-    const targetPath = path.join(EXPLAINER_DOCS_DIR, safeName);
+    const targetPath = resolveExplainerDocPath(safeName);
+    if (!targetPath) {
+      res.status(404).json({ error: 'Requested file not found.' });
+      return;
+    }
     streamAttachment(res, targetPath, safeName, 'text/markdown; charset=utf-8');
   });
 

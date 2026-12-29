@@ -38,13 +38,33 @@ declare global {
   }
 }
 
+function parseCookieValue(cookieHeader: string | undefined, cookieName: string): string | null {
+  if (!cookieHeader) return null;
+  const pairs = cookieHeader.split(';');
+  for (const part of pairs) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === cookieName) {
+      const raw = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(raw) || null;
+      } catch {
+        return raw || null;
+      }
+    }
+  }
+  return null;
+}
+
 export function extractBearerToken(req: Request): string | null {
   const header = req.header('authorization') || req.header('Authorization') || '';
   if (header.startsWith('Bearer ')) {
     const token = header.slice(7).trim();
-    return token || null;
+    if (token) return token;
   }
-  return null;
+  const cookieToken = parseCookieValue(req.headers.cookie, 'urplug_sid');
+  return cookieToken && cookieToken.startsWith('ur_') ? cookieToken : null;
 }
 
 export async function resolveRequestAuth(req: Request): Promise<AuthenticatedContext | null> {
@@ -63,10 +83,17 @@ export async function resolveRequestAuth(req: Request): Promise<AuthenticatedCon
     };
   }
 
-  // 2. Otherwise verify Firebase ID token on server (require verified email)
+  // 2. Otherwise verify Firebase ID token on server (require verified email + revocation check)
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
+    const decoded = await adminAuth.verifyIdToken(token, true);
     if (!decoded?.uid || !decoded.email || decoded.email_verified !== true) {
+      return null;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof decoded.exp === 'number' && decoded.exp <= nowSec) {
+      return null;
+    }
+    if (typeof decoded.iat === 'number' && decoded.iat > nowSec + 300) {
       return null;
     }
     const existing = await getUserByUid(decoded.uid);
@@ -249,6 +276,12 @@ export function requireSuperAdminOrOwner() {
         return;
       }
       req.auth = ctx;
+      if (ctx.user.isSuspended || ctx.user.restrictionStatus === 'suspended') {
+        res.status(403).json({
+          error: 'Forbidden: This account has been suspended.',
+        });
+        return;
+      }
       const staff = ctx.staffProfile || (await getStaffProfileByUid(ctx.user.uid));
       if (!isSuperAdminOrOwner(staff)) {
         res.status(403).json({

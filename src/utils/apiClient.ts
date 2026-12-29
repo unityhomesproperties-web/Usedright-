@@ -1,27 +1,38 @@
 import type {
+  AiDescriptionResult,
   AppNotification,
+  BrandConfigDto,
   CartItem,
+  CatalogueModelDto,
+  CatalogueModelRequestDto,
   CategoryConfig,
   ChatAttachmentRecord,
   ChatEvidenceTag,
   ChatMessage,
   CompatibleAccessoryCandidateDto,
+  CustomerReview,
   CustomiseRequestDto,
   CustomiseServiceDto,
   DeliveryConfig,
   DeliveryMethod,
   DeviceListing,
+  DeviceUnitRecord,
   DisputeReason,
   DisputeRecord,
   DisputeResolutionType,
   DisputeStatus,
+  EditorialArticleDto,
+  EditorialAuthorDto,
+  EditorialCategoryDto,
   GiftOrderDetails,
   MarketplaceState,
   ModerationFlag,
+  NinThresholdConfig,
   Order,
   ParentOrderRecord,
   PayerInfoRecord,
   PaymentHold,
+  PayoutBatchDto,
   PlatformConfig,
   PlatformFeeConfig,
   PolicyDocument,
@@ -30,7 +41,10 @@ import type {
   ReturnCaseDto,
   SellerVerificationState,
   StarterPackDto,
+  StructuredDescription,
   ThirdPartyPayerDeclaration,
+  VendorPayoutSummaryDto,
+  VendorReserveDto,
   VendorStorefront,
   WarrantyClaim,
   WarrantyClaimCategory,
@@ -38,6 +52,7 @@ import type {
   WarrantyPolicyConfig,
   WishlistItemRecord,
 } from '../types/marketplace';
+export type { CatalogueModelDto, CatalogueModelRequestDto } from '../types/marketplace';
 import type {
   MultiVendorCheckoutQuote,
   RecipientSafeOrderView,
@@ -80,6 +95,9 @@ export interface AuthUserSessionPayload {
   primaryContactChannel?: 'phone' | 'email';
   ninStatus?: string;
   ninLast4?: string | null;
+  verifiedLegalName?: string | null;
+  ninMismatchReported?: boolean;
+  ninMismatchNotes?: string | null;
   livenessStatus?: string;
   faceMatchStatus?: string;
   profileAvatarFileId?: string | null;
@@ -159,6 +177,7 @@ export interface ApiResponse<T> {
   status: number;
   data?: T;
   error?: string;
+  code?: string;
   backendUnavailable?: boolean;
 }
 
@@ -189,10 +208,11 @@ async function requestJson<T>(
   try {
     const res = await fetch(url, {
       method,
+      credentials: 'include',
       headers: buildAuthHeaders(body !== undefined ? { 'Content-Type': 'application/json' } : undefined),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    const { parsed, isJson } = await parseJsonSafe<T & { error?: string }>(res);
+    const { parsed, isJson } = await parseJsonSafe<T & { error?: string; code?: string }>(res);
     if (!isJson && (res.status === 404 || res.status === 405 || res.ok)) {
       return {
         ok: false,
@@ -207,6 +227,7 @@ async function requestJson<T>(
         status: res.status,
         data: parsed,
         error: parsed?.error || `HTTP ${res.status}`,
+        code: parsed?.code,
         backendUnavailable: res.status === 404 && !isJson,
       };
     }
@@ -255,6 +276,7 @@ export function registerAccountApi(payload: {
   termsAccepted?: boolean;
   businessType?: 'registered_business';
   socialLinks?: unknown[];
+  socialAccounts?: Array<{ platform: string; value: string; handle?: string; url?: string }>;
   alternativeManualVerification?: boolean;
   alternativeManualReason?: string;
   birthDay?: number | null;
@@ -266,6 +288,12 @@ export function registerAccountApi(payload: {
   warrantyCoverage?: string;
   warrantyExclusions?: string;
   warrantyCommitmentConfirmed?: boolean;
+  operatingModel?: 'available_for_delivery' | 'preorder_only' | 'hybrid';
+  country?: string;
+  sourcingRegions?: string[];
+  nigerianPartnerName?: string;
+  internalInstagramPrimary?: string;
+  internalInstagramSecondary?: string;
 }) {
   return postJson<AuthSessionResponse & { vendorApplicationId?: string | null }>('/api/auth/register', payload);
 }
@@ -274,20 +302,41 @@ export function demoPersonaLoginApi(email: string) {
   return postJson<AuthSessionResponse>('/api/auth/demo-login', { email });
 }
 
-export function fetchCurrentUserApi() {
+export function fetchCurrentUserApi(optional = false) {
   return getJson<{
     ok: boolean;
-    user: AuthUserSessionPayload;
+    authenticated?: boolean;
+    token?: string;
+    user: AuthUserSessionPayload | null;
     staffProfile: StaffProfileDto | null;
     accessibleDepartments: DepartmentScope[];
     allowedAdminSections?: AdminSectionId[];
     rolePreset?: AdminRolePresetId;
     isReadOnlyAuditor?: boolean;
-  }>('/api/auth/me');
+  }>(`/api/auth/me${optional ? '?optional=1' : ''}`);
 }
 
 export function logoutApi() {
   return postJson<{ ok: boolean }>('/api/auth/logout', {});
+}
+
+export function forgotPasswordApi(email: string) {
+  return postJson<{
+    ok: boolean;
+    message: string;
+    deliveryConfigured?: boolean;
+    deliveryMode?: string;
+    demoPreviewResetToken?: string;
+    expiresAt?: string;
+  }>('/api/auth/forgot-password', { email });
+}
+
+export function resetPasswordApi(payload: { token: string; newPassword: string }) {
+  return postJson<{ ok: boolean; message: string }>('/api/auth/reset-password', payload);
+}
+
+export function requestWsTicketApi() {
+  return postJson<{ ok: boolean; ticket: string; expiresAt: string }>('/api/auth/ws-ticket', {});
 }
 
 export function fetchScopedMarketplaceStateApi() {
@@ -302,6 +351,7 @@ export type CampaignType =
   | 'black_friday'
   | 'starter_pack'
   | 'free_delivery'
+  | 'discounted_delivery'
   | 'combo_deal'
   | 'free_gift_accessory'
   | 'buy_more_save_more'
@@ -372,6 +422,7 @@ export interface AppliedCampaignLineDto {
 
 export interface CampaignCheckoutEvaluation {
   baseQuote: MultiVendorCheckoutQuote;
+  recalculatedQuote?: MultiVendorCheckoutQuote;
   campaignDiscountTotal: number;
   freeDeliverySavingsTotal: number;
   promoCreditsAppliedNaira: number;
@@ -424,12 +475,21 @@ export interface ReferralOverviewDto {
 export function fetchAuthoritativeQuote(params: {
   cartItems: CartItem[];
   deliveryMethod: DeliveryMethod;
+  destinationState?: string | null;
+  destinationCity?: string | null;
   referralDiscount?: number;
   promoCode?: string | null;
   applyPromoCredits?: boolean;
 }) {
   return postJson<{
-    quote: MultiVendorCheckoutQuote;
+    quote: MultiVendorCheckoutQuote & {
+      deliveryPricingMode?: string;
+      destinationState?: string | null;
+      unavailableDestinations?: Array<{ vendorId: string; vendorName: string; reason: string }>;
+    };
+    deliveryPricingMode?: string;
+    destinationState?: string | null;
+    unavailableDestinations?: Array<{ vendorId: string; vendorName: string; reason: string }>;
     campaignEvaluation?: CampaignCheckoutEvaluation;
     currency: 'NGN';
     authoritative: boolean;
@@ -446,6 +506,8 @@ export function initializeCheckoutPayment(params: {
   orderOwnerId?: string;
   payerInfo?: PayerInfoRecord;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
+  expectedPayerType?: 'self' | 'someone_else';
+  declaredPayerName?: string;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
   deliveryAddress: {
@@ -463,10 +525,14 @@ export function initializeCheckoutPayment(params: {
   demoOutcome: 'success' | 'pending' | 'failed';
   forceDemoMode?: boolean;
   acceptedPriceChanges?: boolean;
+  destinationState?: string | null;
+  destinationCity?: string | null;
 }) {
   return postJson<{
     mode: string;
     reference: string;
+    checkoutId?: string;
+    checkoutUrl?: string;
     amount: number;
     currency: 'NGN';
     status: 'initialized' | 'pending' | 'failed';
@@ -831,6 +897,15 @@ export function adminUpdateFeesApi(payload: {
   role?: 'admin';
   customerFeeRate: number;
   vendorFeeRate: number;
+  customerFeeMinNaira?: number;
+  customerFeeCapNaira?: number;
+  vendorFeeMinNaira?: number;
+  vendorFeeCapNaira?: number;
+  deliveryCapNaira?: number;
+  customerProcessingSharePct?: number;
+  vendorProcessingSharePct?: number;
+  urplugProcessingSharePct?: number;
+  processingSplitApproved?: boolean;
   vendorSpecificRates?: Record<string, number>;
   promotionalLabel?: string;
   effectiveDate?: string;
@@ -1079,6 +1154,9 @@ export interface VerificationStatusResponse {
     ninStatus: string;
     ninMasked: string;
     ninVerifiedName?: string | null;
+    verifiedLegalName?: string | null;
+    ninMismatchReported?: boolean;
+    ninMismatchNotes?: string | null;
     ninConsentRecordedAt?: string | null;
     ninVerifiedAt: string | null;
     livenessStatus: string;
@@ -1326,6 +1404,7 @@ export interface AdminCustomerSummary {
   ninStatus?: string;
   ninLast4?: string | null;
   ninVerifiedName?: string | null;
+  ninVerifiedAt?: string | null;
   livenessStatus: string;
   faceMatchStatus: string;
   profileAvatarFileId: string | null;
@@ -1355,6 +1434,8 @@ export interface AdminOverviewNeedsAttentionItem {
 export interface AdminOverviewResponse {
   ok: boolean;
   period?: 'today' | '7d' | '30d' | 'all';
+  timezone?: string;
+  computedAt?: string;
   rolePreset: AdminRolePresetId;
   isReadOnlyAuditor: boolean;
   allowedSections: AdminSectionId[];
@@ -1382,18 +1463,22 @@ export interface AdminOverviewResponse {
     openWarrantyClaims: number;
     pendingApprovalsCount: number;
     openInvestigationsCount: number;
+    manualCameraRequestsCount?: number;
     activeCampaignsCount?: number;
   };
   systemHealth?: {
     dbOk: boolean;
-    paystackConfigured: boolean;
-    paystackMode: string;
+    bachsConfigured: boolean;
+    bachsWebhookSecretConfigured?: boolean;
+    bachsMode: string;
     websocketConnections: number;
     queuedJobsCount: number;
     processingJobsCount: number;
     failedJobsCount: number;
     deadLetterJobsCount: number;
     failedWebhooksCount: number;
+    invalidSignatureWebhookCount?: number;
+    actionableFailedWebhooksCount?: number;
   };
   needsAttention?: AdminOverviewNeedsAttentionItem[];
   openModerationFlags: ModerationFlag[];
@@ -1608,6 +1693,7 @@ export function createPlatformCampaignApi(payload: {
     | 'flash_sale'
     | 'product_discount'
     | 'free_delivery'
+    | 'discounted_delivery'
     | 'combo_deal'
     | 'buy_more_save_more'
     | 'cashback'
@@ -1709,9 +1795,11 @@ export function reconcilePaymentReferenceApi(reference: string) {
     reference: string;
     localStatus: string;
     localAmountNaira?: number;
-    paystackStatus?: string;
-    paystackAmountKobo?: number | null;
-    paystackCurrency?: string;
+    bachsStatus?: string;
+    bachsAmountNaira?: number | null;
+    bachsCurrency?: string;
+    bachsCheckoutId?: string | null;
+    bachsPaymentId?: string | null;
     reconciled?: boolean;
     message?: string;
   }>(`/api/admin/finance/reconcile/${encodeURIComponent(reference)}`, {});
@@ -2143,9 +2231,26 @@ export interface VendorApplicationDto {
     platform: string;
     url: string;
     handle?: string;
-    verifiedStatus?: 'pending' | 'verified' | 'flagged';
+    submittedValue?: string;
+    submittedAt?: string;
+    verificationStatus?: 'pending' | 'verified' | 'unable_to_verify';
+    verifiedStatus?: 'pending' | 'verified' | 'unable_to_verify' | 'flagged';
+    verified?: boolean;
+    verifiedByUid?: string | null;
+    verifiedAt?: string | null;
+    reviewNote?: string | null;
   }>;
   socialLinksCount?: number;
+  socialCompliance?: {
+    hasTwoDistinctPlatforms: boolean;
+    verifiedDistinctCount: number;
+    pendingCount: number;
+    unableToVerifyCount: number;
+    distinctPlatforms: string[];
+    canApprove: boolean;
+    blockerReason: string | null;
+    legacyCategory: 'compliant_two_distinct' | 'legacy_single_account' | 'legacy_duplicate_platform' | 'legacy_no_accounts';
+  };
   documentsCount?: number;
   latestCacResult?: string;
   latestSocialResult?: string;
@@ -2157,6 +2262,13 @@ export interface VendorApplicationDto {
   reviewedByName?: string | null;
   reviewedAt: string | null;
   lastVendorUpdateNote?: string | null;
+  operatingModel?: 'available_for_delivery' | 'preorder_only' | 'hybrid';
+  country?: string;
+  sourcingRegions?: string[];
+  nigerianPartnerName?: string | null;
+  internalInstagramPrimary?: string;
+  internalInstagramSecondary?: string;
+  internalInstagramHandlesCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -2172,6 +2284,7 @@ export function respondVendorMoreInfoApi(
     cacNumber?: string;
     cacType?: 'BN' | 'RC' | 'IT' | 'LP' | 'LLP' | 'OTHER';
     websiteUrl?: string;
+    socialAccounts?: Array<{ platform: string; value: string }>;
     socialLinks?: Array<{ platform: string; url: string; handle?: string }>;
   }
 ) {
@@ -2397,10 +2510,21 @@ export function fetchAdminVerificationOverviewApi() {
   return getJson<AdminVerificationOverviewResponse>('/api/admin/verification-centre/overview');
 }
 
-export function fetchAdminVendorApplicationsApi(params: { q?: string; status?: string } = {}) {
-  return getJson<{ ok: boolean; applications: VendorApplicationDto[] }>(
-    `/api/admin/vendor-applications${buildQuery(params)}`
-  );
+export function fetchAdminVendorApplicationsApi(
+  params: { q?: string; status?: string; operatingModel?: string; country?: string } = {}
+) {
+  return getJson<{
+    ok: boolean;
+    applications: VendorApplicationDto[];
+    legacySocialAudit?: {
+      total: number;
+      compliantTwoDistinct: number;
+      legacySingleAccount: number;
+      legacyDuplicatePlatform: number;
+      legacyNoAccounts: number;
+      approvedLegacyNonCompliant: number;
+    };
+  }>(`/api/admin/vendor-applications${buildQuery(params)}`);
 }
 
 export function fetchAdminVendorApplicationDetailApi(id: string) {
@@ -2432,13 +2556,25 @@ export function submitManualCacReviewApi(
 export function submitManualSocialReviewApi(
   applicationId: string,
   payload: {
-    result: 'verified' | 'discrepancy' | 'needs_info' | 'pending';
-    checklist: Record<string, boolean>;
+    result?: 'verified' | 'discrepancy' | 'needs_info' | 'pending';
+    checklist?: Record<string, boolean>;
     discrepancies?: string;
-    notes: string;
+    notes?: string;
+    accountReviews?: Array<{
+      id?: string;
+      platform: string;
+      url?: string;
+      status: 'pending' | 'verified' | 'unable_to_verify';
+      note?: string;
+    }>;
   }
 ) {
-  return postJson<{ ok: boolean; record: Record<string, any> }>(
+  return postJson<{
+    ok: boolean;
+    record: Record<string, any>;
+    socialLinks?: VendorApplicationDto['socialLinks'];
+    socialCompliance?: VendorApplicationDto['socialCompliance'];
+  }>(
     `/api/admin/vendor-applications/${encodeURIComponent(applicationId)}/manual-social`,
     payload
   );
@@ -2449,10 +2585,76 @@ export function decideVendorApplicationApi(
   payload: {
     decision: 'under_review' | 'more_info_required' | 'approved' | 'not_approved' | 'suspended' | 'reopen';
     notes: string;
+    enablePreorder?: boolean;
+    preorderMaxExposureNaira?: number;
   }
 ) {
   return postJson<{ ok: boolean; application: VendorApplicationDto }>(
     `/api/admin/vendor-applications/${encodeURIComponent(applicationId)}/decision`,
+    payload
+  );
+}
+
+export interface VendorOperatingProfileDto {
+  id: string;
+  name: string;
+  operatingModel: 'available_for_delivery' | 'preorder_only' | 'hybrid';
+  country: string;
+  jurisdictionType: 'nigerian_local' | 'international';
+  cacRequired: boolean;
+  sourcingRegions: string[];
+  nigerianPartnerName: string | null;
+  preorderEnabled: boolean;
+  preorderApprovedAt: string | null;
+  preorderMaxExposureNaira: number;
+  requestedOperatingModel: 'available_for_delivery' | 'preorder_only' | 'hybrid' | null;
+  operatingModelRequestStatus: 'pending' | 'approved' | 'rejected' | null;
+  operatingModelRequestNotes: string | null;
+  canPublishPreorder: boolean;
+  blockedReason?: string;
+}
+
+export function fetchVendorOperatingProfileApi() {
+  return getJson<{ ok: boolean; profile: VendorOperatingProfileDto }>('/api/vendor/operating-profile');
+}
+
+export function requestVendorOperatingModelApi(payload: {
+  requestedOperatingModel: 'available_for_delivery' | 'preorder_only' | 'hybrid';
+  sourcingRegions?: string[];
+  country?: string;
+  nigerianPartnerName?: string;
+  notes: string;
+}) {
+  return postJson<{ ok: boolean; profile?: VendorOperatingProfileDto; message?: string }>(
+    '/api/vendor/operating-model-request',
+    payload
+  );
+}
+
+export function updateAdminVendorOperatingModelApi(
+  vendorId: string,
+  payload: {
+    operatingModel: 'available_for_delivery' | 'preorder_only' | 'hybrid';
+    country?: string;
+    sourcingRegions?: string[];
+    nigerianPartnerName?: string | null;
+    preorderEnabled: boolean;
+    preorderMaxExposureNaira?: number;
+    notes?: string;
+  }
+) {
+  return patchJson<{ ok: boolean; vendor: Record<string, any> }>(
+    `/api/admin/vendors/${encodeURIComponent(vendorId)}/operating-model`,
+    payload
+  );
+}
+
+export function rejectAdminOperatingModelRequestApi(
+  vendorId: string,
+  payload: { reason: string }
+) {
+  return postJson<{ ok: boolean; vendor?: Record<string, any> }>(
+    `/api/admin/vendors/${encodeURIComponent(vendorId)}/operating-model-request/reject`,
     payload
   );
 }
@@ -2860,4 +3062,1031 @@ export function lookupDeviceSpecsApi(params: {
     })}`
   );
 }
+
+export function fetchPublicBrandConfigApi() {
+  return getJson<{ ok: boolean; brandConfig: BrandConfigDto }>('/api/config/public');
+}
+
+export function updateAdminBrandSettingsApi(payload: {
+  registeredAddress?: string;
+  supportEmail?: string;
+  contactPhone?: string;
+  tagline?: string;
+  socialLinks?: {
+    instagram?: string;
+    x?: string;
+    tiktok?: string;
+    facebook?: string;
+    linkedin?: string;
+  };
+  reason?: string;
+}) {
+  return patchJson<{ ok: boolean; brandConfig: BrandConfigDto }>('/api/admin/brand-settings', payload);
+}
+
+// ========== BACHS BANKS, PAYOUT BATCHES & VENDOR RESERVES ==========
+
+export function fetchNigerianBanksApi() {
+  return getJson<{
+    ok: boolean;
+    source: string;
+    banks: Array<{ code: string; name: string }>;
+  }>('/api/payments/banks');
+}
+
+export function fetchVendorPayoutSummaryApi(vendorId?: string) {
+  return getJson<{
+    ok: boolean;
+    vendorId: string;
+    summary: VendorPayoutSummaryDto;
+  }>(`/api/vendor/finance/payouts${buildQuery({ vendorId })}`);
+}
+
+export function fetchAdminPayoutBatchesApi(limit = 30) {
+  return getJson<{ ok: boolean; batches: PayoutBatchDto[] }>(
+    `/api/admin/finance/payout-batches${buildQuery({ limit })}`
+  );
+}
+
+export function runAdminPayoutBatchApi(payload: {
+  batchDate?: string;
+  dryRun?: boolean;
+  includeDemo?: boolean;
+  vendorId?: string;
+  notes?: string;
+} = {}) {
+  return postJson<{
+    ok: boolean;
+    result: Record<string, any>;
+  }>('/api/admin/finance/payout-batches/run', payload);
+}
+
+export function fetchAdminReservesApi(vendorId?: string) {
+  return getJson<{ ok: boolean; reserves: VendorReserveDto[] }>(
+    `/api/admin/finance/reserves${buildQuery({ vendorId })}`
+  );
+}
+
+export function createAdminReserveApi(payload: {
+  vendorId: string;
+  reserveType: 'rolling' | 'fixed_hold' | 'negative_liability';
+  amountNaira: number;
+  reason: string;
+  releaseAt?: string | null;
+}) {
+  return postJson<{ ok: boolean; reserve: VendorReserveDto }>(
+    '/api/admin/finance/reserves',
+    payload
+  );
+}
+
+export function releaseAdminReserveApi(id: string, reason: string) {
+  return postJson<{ ok: boolean; reserve: VendorReserveDto }>(
+    `/api/admin/finance/reserves/${encodeURIComponent(id)}/release`,
+    { reason }
+  );
+}
+
+export function verifyBachsConfigApi() {
+  return postJson<{
+    ok: boolean;
+    verification: {
+      checked: boolean;
+      verified: boolean;
+      statusCode?: number;
+      keyMode: string;
+      formatValid: boolean;
+      environmentPolicyValid: boolean;
+      usableForCurrentEnvironment: boolean;
+      webhookSecretConfigured: boolean;
+      bankCount?: number;
+      message: string;
+    };
+  }>('/api/admin/system/verify-bachs', {});
+}
+
+// ========== CUSTOMER PROFILE, CONDITIONAL NIN, UPLOADS, GUIDED UNITS & AI ==========
+
+export function updateCustomerProfileApi(payload: {
+  name?: string;
+  shoppingLocation?: string;
+  state?: string;
+  email?: string;
+  phone?: string;
+}) {
+  return patchJson<{
+    ok: boolean;
+    user: AuthUserSessionPayload;
+    verificationReset: { email: boolean; phone: boolean };
+  }>('/api/profile', payload);
+}
+
+export function confirmNinIdentityApi() {
+  return postJson<{
+    ok: boolean;
+    user: AuthUserSessionPayload;
+    message?: string;
+  }>('/api/verification/nin/confirm', {});
+}
+
+export function reportNinMismatchApi(notes?: string) {
+  return postJson<{
+    ok: boolean;
+    ninStatus: string;
+    caseNumber?: string;
+    user: AuthUserSessionPayload;
+    message?: string;
+  }>('/api/verification/nin/report-mismatch', { notes });
+}
+
+export function uploadPublicImageApi(payload: {
+  imageBase64: string;
+  mimeType: string;
+  fileName: string;
+  category?: 'catalog_photo' | 'storefront_media' | 'unit_photo';
+}) {
+  return postJson<{
+    ok: boolean;
+    fileId: string;
+    url: string;
+    mimeType: string;
+    byteSize: number;
+  }>('/api/uploads/image', payload);
+}
+
+export function fetchAdminNinThresholdApi() {
+  return getJson<{ ok: boolean; ninThresholdConfig: NinThresholdConfig }>('/api/admin/nin-threshold');
+}
+
+export function updateAdminNinThresholdApi(payload: {
+  thresholdNaira: number;
+  enabled?: boolean;
+  reason?: string;
+}) {
+  return postJson<{ ok: boolean; ninThresholdConfig: NinThresholdConfig }>(
+    '/api/admin/nin-threshold',
+    payload
+  );
+}
+
+export interface VendorOverviewMetricsResponse {
+  ok: boolean;
+  vendorId: string;
+  openOrdersCount: number;
+  totalOrdersCount: number;
+  completedOrdersCount: number;
+  pendingVendorPayoutNaira: number;
+  fundsHeldInspectionNaira: number;
+  releasedToVendorNaira: number;
+  paidOutNaira: number;
+}
+
+export function fetchVendorOverviewMetricsApi(vendorId?: string) {
+  return getJson<VendorOverviewMetricsResponse>(
+    `/api/vendor/overview-metrics${buildQuery({ vendorId })}`
+  );
+}
+
+export function fetchCatalogueModelsApi(params: {
+  q?: string;
+  category?: string;
+  brand?: string;
+} = {}) {
+  return getJson<{ ok: boolean; models: CatalogueModelDto[] }>(
+    `/api/catalogue/models${buildQuery(params)}`
+  );
+}
+
+export function fetchVendorCatalogueRequestsApi() {
+  return getJson<{ ok: boolean; requests: CatalogueModelRequestDto[] }>(
+    '/api/vendor/catalogue-requests'
+  );
+}
+
+export function createVendorCatalogueRequestApi(payload: {
+  category: string;
+  subcategory?: string | null;
+  brand: string;
+  model: string;
+  modelYear?: number | null;
+  notes?: string;
+  metadataJson?: Record<string, unknown>;
+}) {
+  return postJson<{
+    ok: boolean;
+    request: CatalogueModelRequestDto;
+    model?: CatalogueModelDto;
+    provisional?: boolean;
+    existingModelId?: string;
+  }>('/api/vendor/catalogue-requests', payload);
+}
+
+export function fetchAdminCatalogueRequestsApi() {
+  return getJson<{ ok: boolean; requests: CatalogueModelRequestDto[] }>(
+    '/api/admin/catalogue-requests'
+  );
+}
+
+export function fetchAdminCatalogueModelsApi(params: {
+  status?: string;
+  category?: string;
+  q?: string;
+} = {}) {
+  return getJson<{
+    ok: boolean;
+    models: CatalogueModelDto[];
+    requests?: CatalogueModelRequestDto[];
+  }>(`/api/admin/catalogue-models${buildQuery(params)}`);
+}
+
+export function updateAdminCatalogueModelApi(
+  id: string,
+  payload: Partial<{
+    brand: string;
+    model: string;
+    category: string;
+    subcategory: string | null;
+    modelNumber: string | null;
+    modelYear: number | null;
+    status: 'approved' | 'provisional' | 'rejected' | 'merged';
+    rejectionReason: string | null;
+    storageOptions: string[];
+    colorOptions: string[];
+    ramOptions: string[];
+    connectivityOptions: string[];
+    caseSizeOptions: string[];
+    editionOptions: string[];
+    isActive: boolean;
+  }>
+) {
+  return patchJson<{ ok: boolean; model: CatalogueModelDto }>(
+    `/api/admin/catalogue-models/${encodeURIComponent(id)}`,
+    payload
+  );
+}
+
+export function mergeAdminCatalogueModelApi(
+  sourceModelId: string,
+  payload: { targetModelId: string; reason?: string }
+) {
+  return postJson<{
+    ok: boolean;
+    sourceModelId: string;
+    targetModelId: string;
+    updatedListingsCount: number;
+    updatedUnitsCount: number;
+  }>(`/api/admin/catalogue-models/${encodeURIComponent(sourceModelId)}/merge`, payload);
+}
+
+export function decideAdminCatalogueRequestApi(
+  id: string,
+  payload: {
+    decision: 'approved' | 'rejected';
+    reviewNotes?: string;
+    subcategory?: string;
+    storageOptions?: string[];
+    colorOptions?: string[];
+    ramOptions?: string[];
+  }
+) {
+  return postJson<{
+    ok: boolean;
+    request: CatalogueModelRequestDto;
+    approvedModelId?: string | null;
+    model?: CatalogueModelDto | null;
+  }>(`/api/admin/catalogue-requests/${encodeURIComponent(id)}/decide`, payload);
+}
+
+export interface GuidedListingUnitPayload {
+  configurationKey: string;
+  imeiOrSerial?: string;
+  quantityAvailable?: number;
+  storage?: string;
+  ram?: string;
+  color?: string;
+  cosmeticGrade: 'Grade A' | 'Grade B' | 'Grade C' | 'Grade D';
+  unitPriceNaira: number;
+  batteryHealth?: number | null;
+  batteryCycleCount?: number | null;
+  batteryCycleCountStatus?: 'available' | 'not_available' | 'not_disclosed';
+  batteryCycleCountSource?: string | null;
+  hardwareModelNumber?: string | null;
+  applePartNumber?: string | null;
+  regionalVersionLabel?: string | null;
+  cameraShutterCount?: number | null;
+  unitChecklistJson?: Record<string, unknown>;
+  subcategorySpecsJson?: Record<string, unknown>;
+  vendorPhotoAuthenticityConfirmed?: boolean;
+  functionalStatus?: string;
+  simLockStatus?: string;
+  biometricStatus?: string;
+  screenOriginality?: string;
+  repairedMotherboard?: boolean;
+  replacedPartsList?: string[];
+  hasDefects?: boolean;
+  defectNotes?: string;
+  disclosedFaults?: string[];
+  unitNotes?: string;
+  photoEntries: Array<{
+    photoType: 'front' | 'back' | 'frame' | 'screen_on' | 'defect' | 'other';
+    url: string;
+    fileAttachmentId?: string | null;
+  }>;
+}
+
+export function createGuidedVendorListingApi(payload: {
+  catalogueModelId: string;
+  category: string;
+  subcategory?: string;
+  brand: string;
+  model: string;
+  title: string;
+  deviceClassification: 'standard_preowned' | 'customised_converted';
+  customisationSpec?: {
+    baseOriginalModel?: string;
+    displayModelName?: string;
+    customisationType?: string;
+    shellSwapNotes?: string;
+  };
+  description: string;
+  descriptionSource?: 'manual' | 'template' | 'gemini';
+  aiDescriptionLogId?: string | null;
+  warrantyMonths?: number;
+  accessoriesIncluded?: string[];
+  vendorPhotoAuthenticityConfirmed?: boolean;
+  targetStatus?: 'Active' | 'Draft';
+  sellerId?: string;
+  conditionType?: 'new' | 'open_box' | 'pre_owned' | 'refurbished' | 'repaired' | 'for_parts';
+  availabilityType?: 'ready_stock' | 'preorder';
+  categoryAttributes?: Record<string, unknown>;
+  preorderMeta?: Record<string, unknown> | null;
+  units: GuidedListingUnitPayload[];
+}) {
+  return postJson<{
+    ok: boolean;
+    listing: DeviceListing;
+    unitsCreated: number;
+    details?: string[];
+  }>('/api/vendor/listings/guided', payload);
+}
+
+export function updateVendorUnitApi(
+  unitId: string,
+  payload: Partial<{
+    unitPriceNaira: number;
+    cosmeticGrade: 'Grade A' | 'Grade B' | 'Grade C' | 'Grade D';
+    batteryHealth: number | null;
+    functionalStatus: string;
+    simLockStatus: string;
+    screenOriginality: string;
+    repairedMotherboard: boolean;
+    replacedPartsList: string[];
+    hasDefects: boolean;
+    defectNotes: string;
+    unitNotes: string;
+    unitStatus: 'available' | 'archived';
+  }>
+) {
+  return patchJson<{ ok: boolean; unit: DeviceUnitRecord }>(
+    `/api/vendor/units/${encodeURIComponent(unitId)}`,
+    payload
+  );
+}
+
+export interface PublicDeviceUnitDto {
+  id: string;
+  listingId: string;
+  configurationKey: string;
+  unitCode: string;
+  imeiMasked: string;
+  imeiLast4?: string | null;
+  storage?: string | null;
+  ram?: string | null;
+  color?: string | null;
+  cosmeticGrade: string;
+  unitPriceNaira: number;
+  batteryHealth?: number | null;
+  batteryCycleCount?: number | null;
+  batteryCycleCountStatus?: 'available' | 'not_available' | 'not_disclosed' | string;
+  batteryCycleCountSource?: string | null;
+  hardwareModelNumber?: string | null;
+  applePartNumber?: string | null;
+  regionalVersionLabel?: string | null;
+  cameraShutterCount?: number | null;
+  unitChecklistJson?: Record<string, unknown>;
+  subcategorySpecsJson?: Record<string, unknown>;
+  functionalStatus: string;
+  simLockStatus: string;
+  biometricStatus: string;
+  screenOriginality: string;
+  repairedMotherboard: boolean;
+  replacedPartsList: string[];
+  hasDefects: boolean;
+  defectNotes: string;
+  disclosedFaults: string[];
+  unitPhotos: string[];
+  photoEntries: Array<{ id: string; photoType: string; url: string }>;
+  unitNotes: string;
+  unitStatus: string;
+  conditionSummary: string;
+}
+
+export function fetchPublicListingUnitsApi(listingId: string) {
+  return getJson<{ ok: boolean; listingId: string; units: PublicDeviceUnitDto[] }>(
+    `/api/listings/${encodeURIComponent(listingId)}/units`
+  );
+}
+
+export interface PublicVendorStorefrontResponse {
+  ok: boolean;
+  storefront: {
+    id: string;
+    vendorNumber: string;
+    name: string;
+    city: string;
+    state: string;
+    logoUrl?: string;
+    bannerUrl?: string;
+    tagline: string;
+    bio: string;
+    verificationStatus: string;
+    verificationBadge: boolean;
+    cacVerified: boolean;
+    originVerified: boolean;
+    returnPolicy30DayAccepted: boolean;
+    additionalWarrantyMonths: number;
+    warrantyCoverage?: string;
+    completedSalesCount: number;
+    totalReviewsCount: number;
+    rating: number;
+    joinedAt?: string;
+    listingsCount: number;
+  };
+  listings: DeviceListing[];
+  reviews: Array<{
+    id: string;
+    orderId: string;
+    rating: number;
+    comment: string;
+    isVerifiedPurchase: boolean;
+    createdAt: string;
+  }>;
+}
+
+export function fetchPublicVendorStorefrontApi(vendorId: string) {
+  return getJson<PublicVendorStorefrontResponse>(
+    `/api/public/vendors/${encodeURIComponent(vendorId)}`
+  );
+}
+
+export function updateVendorStorefrontApi(payload: {
+  name?: string;
+  city?: string;
+  state?: string;
+  location?: string;
+  description?: string;
+  warrantyPolicy?: string;
+  deliveryPolicy?: string;
+  offersPickup?: boolean;
+  pickupLocation?: string | null;
+  tagline?: string;
+  bio?: string;
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
+}) {
+  return patchJson<{ ok: boolean; storefrontSettings: Record<string, unknown>; vendor?: VendorStorefront }>(
+    '/api/vendor/storefront',
+    payload
+  );
+}
+
+export interface DescriptionHelperPayload {
+  mode?: 'generate' | 'improve';
+  existingDraft?: string;
+  listingId?: string;
+  category: string;
+  brand: string;
+  model: string;
+  title?: string;
+  cosmeticGrade?: string;
+  deviceClassification?: 'standard_preowned' | 'customised_converted';
+  storage?: string;
+  ram?: string;
+  color?: string;
+  batteryHealth?: number | null;
+  functionalStatus?: string;
+  simLockStatus?: string;
+  screenOriginality?: string;
+  repairedMotherboard?: boolean;
+  replacedPartsList?: string[];
+  hasDefects?: boolean;
+  defectNotes?: string;
+  accessoriesIncluded?: string[];
+  warrantyDays?: number;
+  warrantyMonths?: number;
+  vendorNotes?: string;
+  priceNaira?: number;
+}
+
+export interface DescriptionGenerationResponseDto {
+  logId?: string;
+  source: 'template' | 'gemini';
+  cached?: boolean;
+  model: string;
+  plainText: string;
+  structuredDescription: StructuredDescription;
+  thingsToKnow: string[];
+  disclaimer: string;
+  usage?: {
+    promptTokens?: number;
+    completionTokens?: number;
+    estimatedCostUsd?: number;
+    monthlyUsed?: number;
+    monthlyQuota?: number;
+  };
+  requiresVendorApproval: boolean;
+}
+
+export function fetchAiDescriptionQuotaApi() {
+  return getJson<{
+    ok: boolean;
+    quota: {
+      geminiConfigured: boolean;
+      model: string;
+      monthlyQuota: number;
+      monthlyUsed: number;
+      remainingMonthly: number;
+    };
+  }>('/api/vendor/descriptions/quota');
+}
+
+export function generateTemplateDescriptionApi(payload: DescriptionHelperPayload) {
+  return postJson<{ ok: boolean; result: DescriptionGenerationResponseDto }>(
+    '/api/vendor/descriptions/template',
+    payload
+  );
+}
+
+export function generateAiDescriptionApi(payload: DescriptionHelperPayload) {
+  return postJson<{
+    ok: boolean;
+    code?: string;
+    result?: DescriptionGenerationResponseDto;
+  }>('/api/vendor/descriptions/ai', payload);
+}
+
+export function approveAiDescriptionApi(logId: string) {
+  return postJson<{ ok: boolean }>('/api/vendor/descriptions/approve', { logId });
+}
+
+// ========== VERIFIED PRODUCT REVIEWS ==========
+
+export interface ListingReviewsResponseDto {
+  ok: boolean;
+  listingId: string;
+  reviews: CustomerReview[];
+  reviewCount: number;
+  averageRating: number;
+  canSubmitReview: boolean;
+  eligibleOrderIds: string[];
+}
+
+export function fetchListingReviewsApi(listingId: string) {
+  return getJson<ListingReviewsResponseDto>(
+    `/api/listings/${encodeURIComponent(listingId)}/reviews`
+  );
+}
+
+export function submitListingReviewApi(
+  listingId: string,
+  payload: {
+    orderId?: string;
+    rating: number;
+    comment: string;
+    criteriaRatings?: {
+      conditionAccuracy?: number;
+      deliverySpeed?: number;
+      communication?: number;
+      packaging?: number;
+    };
+  }
+) {
+  return postJson<{ ok: boolean; review: CustomerReview; reviewCount: number; averageRating: number }>(
+    `/api/listings/${encodeURIComponent(listingId)}/reviews`,
+    payload
+  );
+}
+
+// ========== FINANCE RECONCILIATION SUMMARY ==========
+
+export interface FinanceReconciliationSummaryDto {
+  ok: boolean;
+  includeDemo: boolean;
+  environment: string;
+  bachsConfigured: boolean;
+  platformFeeRevenue: {
+    customerServiceFeesNaira: number;
+    vendorServiceFeesNaira: number;
+    totalPlatformFeeRevenueNaira: number;
+    customerCapNaira: number;
+    vendorCapNaira: number;
+  };
+  gatewayProcessingCosts: {
+    customerShareNaira: number;
+    vendorShareNaira: number;
+    urplugShareNaira: number;
+    totalGatewayProcessingNaira: number;
+  };
+  payoutFees: {
+    totalPayoutFeesNaira: number;
+  };
+  vendorPayables: {
+    heldDuringSettlementWindowNaira: number;
+    clearedForNextBatchNaira: number;
+    settledTotalNaira: number;
+  };
+  refundLiabilities: {
+    totalRefundedNaira: number;
+  };
+  ledgerEntriesCount: number;
+}
+
+export function fetchFinanceReconciliationSummaryApi(includeDemo = false) {
+  return getJson<FinanceReconciliationSummaryDto>(
+    `/api/admin/finance/reconciliation-summary?includeDemo=${includeDemo ? 'true' : 'false'}`
+  );
+}
+
+// ========== PUBLIC & ADMIN EDITORIAL GUIDES CMS (/resources) ==========
+
+export function fetchPublicEditorialCategoriesApi() {
+  return getJson<{ ok: boolean; categories: EditorialCategoryDto[] }>('/api/resources/categories');
+}
+
+export function fetchPublicEditorialArticlesApi(params: {
+  category?: string;
+  search?: string;
+  tag?: string;
+  homepage?: boolean;
+  featured?: boolean;
+  limit?: number;
+  offset?: number;
+} = {}) {
+  return getJson<{
+    ok: boolean;
+    articles: EditorialArticleDto[];
+    total: number;
+    categories: EditorialCategoryDto[];
+  }>(
+    `/api/resources${buildQuery({
+      category: params.category,
+      search: params.search,
+      tag: params.tag,
+      homepage: params.homepage ? 'true' : undefined,
+      featured: params.featured ? 'true' : undefined,
+      limit: params.limit,
+      offset: params.offset,
+    })}`
+  );
+}
+
+export function fetchPublicEditorialArticleBySlugApi(slug: string) {
+  return getJson<{
+    ok: boolean;
+    article: EditorialArticleDto;
+    relatedArticles: EditorialArticleDto[];
+    relatedListings: DeviceListing[];
+    categories: EditorialCategoryDto[];
+  }>(`/api/resources/${encodeURIComponent(slug)}`);
+}
+
+export interface AdminEditorialArticlePayload {
+  slug?: string;
+  title: string;
+  subtitle?: string;
+  excerpt: string;
+  contentHtml: string;
+  faqItems?: Array<{ question: string; answer: string }>;
+  citations?: Array<{ label: string; url: string }>;
+  categoryId: string;
+  authorId?: string;
+  tags?: string[];
+  relatedCategorySlugs?: string[];
+  relatedListingIds?: string[];
+  featuredImage: string;
+  featuredImageAlt?: string;
+  seoTitle?: string;
+  metaDescription?: string;
+  canonicalUrl?: string;
+  isFeatured?: boolean;
+  showOnHomepage?: boolean;
+  homepageOrder?: number;
+}
+
+export function fetchAdminEditorialArticlesApi() {
+  return getJson<{
+    ok: boolean;
+    articles: EditorialArticleDto[];
+    categories: EditorialCategoryDto[];
+    authors: EditorialAuthorDto[];
+  }>('/api/admin/editorial/articles');
+}
+
+export function createAdminEditorialArticleApi(payload: AdminEditorialArticlePayload) {
+  return postJson<{ ok: boolean; article: EditorialArticleDto }>(
+    '/api/admin/editorial/articles',
+    payload
+  );
+}
+
+export function updateAdminEditorialArticleApi(
+  id: string,
+  payload: Partial<AdminEditorialArticlePayload>
+) {
+  return patchJson<{ ok: boolean; article: EditorialArticleDto }>(
+    `/api/admin/editorial/articles/${encodeURIComponent(id)}`,
+    payload
+  );
+}
+
+export function publishAdminEditorialArticleApi(id: string) {
+  return postJson<{ ok: boolean; article: EditorialArticleDto }>(
+    `/api/admin/editorial/articles/${encodeURIComponent(id)}/publish`,
+    {}
+  );
+}
+
+export function unpublishAdminEditorialArticleApi(id: string) {
+  return postJson<{ ok: boolean; article: EditorialArticleDto }>(
+    `/api/admin/editorial/articles/${encodeURIComponent(id)}/unpublish`,
+    {}
+  );
+}
+
+export function archiveAdminEditorialArticleApi(id: string) {
+  return postJson<{ ok: boolean; article: EditorialArticleDto }>(
+    `/api/admin/editorial/articles/${encodeURIComponent(id)}/archive`,
+    {}
+  );
+}
+
+export function deleteAdminEditorialArticleApi(id: string) {
+  return deleteJson<{ ok: boolean; deletedId: string }>(
+    `/api/admin/editorial/articles/${encodeURIComponent(id)}`
+  );
+}
+
+export function upsertAdminEditorialCategoryApi(payload: {
+  id?: string;
+  slug: string;
+  name: string;
+  description?: string;
+  sortOrder?: number;
+  isActive?: boolean;
+}) {
+  if (payload.id) {
+    return patchJson<{ ok: boolean; category: EditorialCategoryDto }>(
+      `/api/admin/editorial/categories/${encodeURIComponent(payload.id)}`,
+      payload
+    );
+  }
+  return postJson<{ ok: boolean; category: EditorialCategoryDto }>(
+    '/api/admin/editorial/categories',
+    payload
+  );
+}
+
+export function updateAdminEditorialHomepageOrderApi(
+  items: Array<{
+    articleId: string;
+    showOnHomepage: boolean;
+    homepageOrder: number;
+    isFeatured?: boolean;
+  }>
+) {
+  return postJson<{ ok: boolean }>('/api/admin/editorial/homepage-order', { items });
+}
+
+export function updateOrderStatusApi(
+  orderId: string,
+  status: 'Vendor Accepted Order' | 'Seller preparing device'
+) {
+  return postJson<{ ok: boolean; order: Order }>(
+    `/api/orders/${encodeURIComponent(orderId)}/status`,
+    { status }
+  );
+}
+
+export function acceptOrderEarlyApi(orderId: string) {
+  return postJson<{ ok: boolean; order: Order }>(
+    `/api/orders/${encodeURIComponent(orderId)}/accept-early`,
+    {}
+  );
+}
+
+export function reportDeliveryProblemApi(
+  orderId: string,
+  payload: {
+    type: string;
+    details: string;
+    requestedNewDate?: string;
+  }
+) {
+  return postJson<{ ok: boolean; order: Order }>(
+    `/api/orders/${encodeURIComponent(orderId)}/delivery-problem`,
+    payload
+  );
+}
+
+// ========== VENDOR-MANAGED DELIVERY PRICING & PRODUCT COMPARISON APIS ==========
+
+export interface DeliveryStateSummaryRow {
+  stateName: string;
+  shortLabel: string;
+  isFct: boolean;
+  ruleType: 'default' | 'custom' | 'free' | 'unavailable';
+  effectiveFeeNaira: number | null;
+  isFree: boolean;
+  available: boolean;
+  etaMinDays: number | null;
+  etaMaxDays: number | null;
+  notes: string | null;
+}
+
+export interface VendorDeliveryProfileResponse {
+  vendorId: string;
+  configured: boolean;
+  profile: import('./deliveryPricingEngine').VendorDeliveryProfileDto | null;
+  statesSummary: DeliveryStateSummaryRow[];
+  auditLogs: Array<{
+    id: string;
+    actorUid: string;
+    actorRole: string;
+    action: string;
+    reason: string;
+    createdAt: string;
+    afterSnapshot?: Record<string, unknown>;
+  }>;
+  suspiciousFeeThresholdNaira: number;
+}
+
+export function fetchVendorDeliveryProfileApi(vendorId?: string) {
+  const qs = vendorId ? `?vendorId=${encodeURIComponent(vendorId)}` : '';
+  return getJson<VendorDeliveryProfileResponse>(`/api/vendor/delivery-profile${qs}`);
+}
+
+export function saveVendorDeliveryProfileApi(payload: {
+  vendorId?: string;
+  dispatchCountry?: string;
+  dispatchState: string;
+  dispatchCityOrLga: string;
+  localAreaKeywords?: string[];
+  localDeliveryFeeNaira: number;
+  sameStateDeliveryFeeNaira: number;
+  defaultInterstateFeeNaira: number;
+  localEtaMinDays: number;
+  localEtaMaxDays: number;
+  sameStateEtaMinDays: number;
+  sameStateEtaMaxDays: number;
+  interstateEtaMinDays: number;
+  interstateEtaMaxDays: number;
+  shippingClassSurcharges?: Partial<Record<'fragile' | 'bulky' | 'oversized_monitor', number>>;
+  stateRules?: import('./deliveryPricingEngine').VendorDeliveryStateRuleDto[];
+  status?: 'active' | 'draft';
+  reason?: string;
+}) {
+  return putJson<{
+    ok: boolean;
+    profile: import('./deliveryPricingEngine').VendorDeliveryProfileDto;
+    statesSummary: DeliveryStateSummaryRow[];
+    suspiciousPricingFlag: boolean;
+    suspiciousReasons: string[];
+    notice: string;
+  }>('/api/vendor/delivery-profile', payload);
+}
+
+export function bulkUpdateVendorDeliveryStatesApi(payload: {
+  vendorId?: string;
+  states: string[];
+  ruleType: 'default' | 'custom' | 'free' | 'unavailable';
+  feeNaira?: number | null;
+  etaMinDays?: number | null;
+  etaMaxDays?: number | null;
+  notes?: string | null;
+  reason?: string;
+}) {
+  return putJson<{
+    ok: boolean;
+    profile: import('./deliveryPricingEngine').VendorDeliveryProfileDto;
+    statesSummary: DeliveryStateSummaryRow[];
+    updatedCount: number;
+  }>('/api/vendor/delivery-profile/states/bulk', payload);
+}
+
+export function fetchPublicVendorDeliveryInfoApi(vendorId: string) {
+  return getJson<{
+    vendorId: string;
+    configured: boolean;
+    deliveryInfo: {
+      dispatchCountry: string;
+      dispatchState: string;
+      dispatchCityOrLga: string;
+      dispatchLocationLabel: string;
+      localDeliveryFeeNaira: number;
+      sameStateDeliveryFeeNaira: number;
+      defaultInterstateFeeNaira: number;
+      localEtaMinDays: number;
+      localEtaMaxDays: number;
+      sameStateEtaMinDays: number;
+      sameStateEtaMaxDays: number;
+      interstateEtaMinDays: number;
+      interstateEtaMaxDays: number;
+      shippingClassSurcharges: Record<string, number>;
+      freeStates: string[];
+      unavailableStates: string[];
+      profileVersion: number;
+      updatedAt?: string;
+    } | null;
+    statesSummary: DeliveryStateSummaryRow[];
+  }>(`/api/vendors/${encodeURIComponent(vendorId)}/delivery-info`);
+}
+
+export function estimateDeliveryApi(payload: {
+  vendorId: string;
+  destinationState: string;
+  destinationCity?: string | null;
+  listingId?: string | null;
+  shippingClass?: 'standard' | 'fragile' | 'bulky' | 'oversized_monitor';
+  fulfillmentType?: 'ready_stock' | 'preorder';
+}) {
+  return postJson<{
+    estimate: import('./deliveryPricingEngine').DeliveryEstimateResult;
+    authoritative: boolean;
+  }>('/api/delivery/estimate', payload);
+}
+
+export function compareProductsApi(payload: {
+  listingIds: string[];
+  destinationState: string;
+  destinationCity?: string | null;
+  sortBy?: 'lowest_total_delivered' | 'lowest_product_price' | 'lowest_delivery_fee' | 'fastest_delivery';
+}) {
+  return postJson<{
+    destinationState: string;
+    destinationCity: string | null;
+    sortBy: string;
+    rows: import('./deliveryPricingEngine').ProductComparisonRow[];
+    hasDifferentConfigurations: boolean;
+    configurationWarnings: string[];
+    lowestProductPriceId: string | null;
+    lowestDeliveredPriceId: string | null;
+    fastestDeliveryId: string | null;
+    authoritative: boolean;
+  }>('/api/products/compare', payload);
+}
+
+export function fetchAdminDeliveryGovernanceApi() {
+  return getJson<{
+    summary: {
+      configuredVendorsCount: number;
+      unconfiguredVendorsCount: number;
+      flaggedCount: number;
+      suspiciousThresholdNaira: number;
+    };
+    profiles: Array<
+      import('./deliveryPricingEngine').VendorDeliveryProfileDto & {
+        vendorName: string;
+        vendorNumber: string;
+        operatingModel: string;
+        freeStatesCount: number;
+        unavailableStatesCount: number;
+        customStatesCount: number;
+      }
+    >;
+    unconfiguredVendors: Array<{ id: string; name: string; state: string }>;
+    recentAudits: Array<{
+      id: string;
+      vendorId: string;
+      actorUid: string;
+      actorRole: string;
+      action: string;
+      reason: string;
+      createdAt: string;
+    }>;
+  }>('/api/admin/delivery-governance');
+}
+
+export function reviewVendorDeliveryProfileAdminApi(
+  vendorId: string,
+  decision: 'clear_flag' | 'flag_review',
+  notes: string
+) {
+  return postJson<{ ok: boolean; vendorId: string; status: string }>(
+    `/api/admin/delivery-governance/${encodeURIComponent(vendorId)}/review`,
+    { decision, notes }
+  );
+}
+
+
+
 

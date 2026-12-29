@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   BookOpen,
@@ -31,9 +31,18 @@ import {
 import {
   BUYER_FEE_RATE,
   DEFAULT_FIXED_DELIVERY_FEE,
+  DEFAULT_NIN_THRESHOLD_NAIRA,
   formatNaira,
+  MAX_CHECKOUT_DELIVERY_FEE,
+  MAX_CUSTOMER_FEE_NAIRA,
+  MAX_CUSTOMER_FEE_RATE,
+  MAX_VENDOR_FEE_NAIRA,
+  MAX_VENDOR_FEE_RATE,
+  MIN_CUSTOMER_FEE_NAIRA,
+  MIN_VENDOR_FEE_NAIRA,
   SELLER_FEE_RATE,
   validatePlatformFeeConfig,
+  validateThreePartyProcessingSplit,
 } from '../../utils/marketplace';
 import {
   DepartmentScope,
@@ -52,6 +61,9 @@ import {
   adminUpdateWarrantyPolicyApi,
   adminVerifyVendorApi,
   CommandCentrePayload,
+  fetchAdminNinThresholdApi,
+  fetchFinanceReconciliationSummaryApi,
+  type FinanceReconciliationSummaryDto,
   issueFinanceRefundApi,
   moderateListingApi,
   releaseSettlementHoldApi,
@@ -61,7 +73,9 @@ import {
   revealVendorSocialLinksApi,
   runAdminSweeperApi,
   submitVendorBankChangeApi,
+  updateAdminBrandSettingsApi,
   updateAdminDisputeApi,
+  updateAdminNinThresholdApi,
 } from '../../utils/apiClient';
 import { UnifiedTransactionChat } from '../chat/UnifiedTransactionChat';
 
@@ -98,7 +112,11 @@ interface DepartmentWorkspacesProps {
   }) => void;
   onAdminUpdateFees?: (payload: {
     customerFeeRate: number;
+    customerFeeMinNaira?: number;
+    customerFeeCapNaira?: number;
     vendorFeeRate: number;
+    vendorFeeMinNaira?: number;
+    vendorFeeCapNaira?: number;
     vendorSpecificRates?: Record<string, number>;
     promotionalLabel?: string;
     effectiveDate?: string;
@@ -178,6 +196,9 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
   onViewOrder,
 }) => {
   const readOnlyAuditor = isReadOnlyAuditor(staffProfile);
+  const isSuperAdminOrOwner =
+    staffProfile?.hierarchyRole === 'super_admin' ||
+    staffProfile?.hierarchyRole === 'platform_owner';
   const canManage = (dept: DepartmentScope) =>
     Boolean(staffProfile) && !readOnlyAuditor && hasStaffPermission(staffProfile, dept, 'manage');
   const canApprove = (dept: DepartmentScope) =>
@@ -225,12 +246,51 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
   const [vendorFeePct, setVendorFeePct] = useState<string>(() =>
     ((state.feeConfig?.vendorFeeRate ?? SELLER_FEE_RATE) * 100).toFixed(2).replace(/\.?0+$/, '')
   );
+  const [customerFeeMinNaira, setCustomerFeeMinNaira] = useState<string>(() =>
+    String(state.feeConfig?.customerFeeMinNaira ?? MIN_CUSTOMER_FEE_NAIRA)
+  );
+  const [customerFeeCapNaira, setCustomerFeeCapNaira] = useState<string>(() =>
+    String(state.feeConfig?.customerFeeCapNaira ?? MAX_CUSTOMER_FEE_NAIRA)
+  );
+  const [vendorFeeMinNaira, setVendorFeeMinNaira] = useState<string>(() =>
+    String(state.feeConfig?.vendorFeeMinNaira ?? MIN_VENDOR_FEE_NAIRA)
+  );
+  const [vendorFeeCapNaira, setVendorFeeCapNaira] = useState<string>(() =>
+    String(state.feeConfig?.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA)
+  );
+  const [custSharePct, setCustSharePct] = useState<string>(() =>
+    String(state.feeConfig?.customerProcessingSharePct ?? 0)
+  );
+  const [vendSharePct, setVendSharePct] = useState<string>(() =>
+    String(state.feeConfig?.vendorProcessingSharePct ?? 50)
+  );
+  const [urplugSharePct, setUrplugSharePct] = useState<string>(() =>
+    String(state.feeConfig?.urplugProcessingSharePct ?? 50)
+  );
+  const [processingSplitApproved, setProcessingSplitApproved] = useState<boolean>(
+    Boolean(state.feeConfig?.processingSplitApproved)
+  );
   const [promoLabel, setPromoLabel] = useState(state.feeConfig?.promotionalLabel || '');
   const [feeEffectiveDate, setFeeEffectiveDate] = useState(
     state.feeConfig?.effectiveDate || new Date().toISOString().slice(0, 10)
   );
   const [feeExpiryDate, setFeeExpiryDate] = useState(state.feeConfig?.expiryDate || '');
   const [feeReason, setFeeReason] = useState('Standard platform service fee governance update');
+  const [reconciliation, setReconciliation] = useState<FinanceReconciliationSummaryDto | null>(null);
+  const [includeDemoRecon, setIncludeDemoRecon] = useState(false);
+
+  useEffect(() => {
+    if (activeDepartment !== 'finance_payments') return;
+    let cancelled = false;
+    fetchFinanceReconciliationSummaryApi(includeDemoRecon).then((res) => {
+      if (!cancelled && res.ok && res.data?.ok) {
+        setReconciliation(res.data);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDepartment, includeDemoRecon, state.orders.length, state.paymentHolds.length]);
 
   // Support & Disputes state
   const [supportSubTab, setSupportSubTab] = useState<'disputes' | 'moderation' | 'warranties' | 'reports'>('disputes');
@@ -242,7 +302,10 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
 
   // Technical & Platform state
   const [fixedDeliveryFeeInput, setFixedDeliveryFeeInput] = useState<number>(
-    state.deliveryConfig?.fixedDeliveryFee ?? DEFAULT_FIXED_DELIVERY_FEE
+    Math.min(
+      MAX_CHECKOUT_DELIVERY_FEE,
+      state.deliveryConfig?.fixedDeliveryFee ?? DEFAULT_FIXED_DELIVERY_FEE
+    )
   );
   const [deliveryWindowInput, setDeliveryWindowInput] = useState(
     state.deliveryConfig?.estimatedDeliveryWindow || '1–3 business days after vendor dispatch'
@@ -257,8 +320,51 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
   const [warrantySlaInput, setWarrantySlaInput] = useState<number>(
     state.warrantyConfig?.claimResponseSlaHours ?? 48
   );
+  const [ninThresholdEnabled, setNinThresholdEnabled] = useState<boolean>(
+    state.ninThresholdConfig?.enabled !== false
+  );
+  const [ninThresholdAmount, setNinThresholdAmount] = useState<number>(
+    state.ninThresholdConfig?.thresholdNaira ?? DEFAULT_NIN_THRESHOLD_NAIRA
+  );
+  const [ninThresholdReason, setNinThresholdReason] = useState(
+    'Super Admin updated high-value checkout NIN threshold policy'
+  );
   const [newCategoryLabel, setNewCategoryLabel] = useState('');
   const [newCategoryBrands, setNewCategoryBrands] = useState('');
+  const [brandSupportEmail, setBrandSupportEmail] = useState(
+    state.brandConfig?.supportEmail || 'Support@urplug.app'
+  );
+  const [brandContactPhone, setBrandContactPhone] = useState(
+    state.brandConfig?.contactPhone || '0704 556 3622'
+  );
+  const [brandRegisteredAddress, setBrandRegisteredAddress] = useState(
+    state.brandConfig?.registeredAddress || ''
+  );
+  const [brandInstagramUrl, setBrandInstagramUrl] = useState(
+    state.brandConfig?.socialLinks?.instagram || ''
+  );
+  const [brandXUrl, setBrandXUrl] = useState(
+    state.brandConfig?.socialLinks?.x || ''
+  );
+  const [brandTiktokUrl, setBrandTiktokUrl] = useState(
+    state.brandConfig?.socialLinks?.tiktok || ''
+  );
+
+  useEffect(() => {
+    if (activeDepartment !== 'technical_platform') return;
+    let cancelled = false;
+    void fetchAdminNinThresholdApi().then((res) => {
+      if (!cancelled && res.ok && res.data?.ninThresholdConfig) {
+        setNinThresholdEnabled(res.data.ninThresholdConfig.enabled !== false);
+        setNinThresholdAmount(
+          res.data.ninThresholdConfig.thresholdNaira ?? DEFAULT_NIN_THRESHOLD_NAIRA
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDepartment]);
 
   const policiesList = state.policies || [];
   const [selectedPolicyId, setSelectedPolicyId] = useState<string>(policiesList[0]?.id || '');
@@ -530,11 +636,39 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
   const handleSaveFees = async (e: React.FormEvent) => {
     e.preventDefault();
     setBannerMsg(null);
+    if (!isSuperAdminOrOwner) {
+      setBannerMsg({
+        tone: 'error',
+        text: 'Only a Super Admin or Platform Owner can modify platform service fee rates, minimums, or caps.',
+      });
+      return;
+    }
     const custRate = Number(customerFeePct) / 100;
     const vendRate = Number(vendorFeePct) / 100;
-    const check = validatePlatformFeeConfig({ customerFeeRate: custRate, vendorFeeRate: vendRate });
-    if (!check.valid) {
-      setBannerMsg({ tone: 'error', text: check.errors.join(' ') });
+    const custMin = Math.round(Number(customerFeeMinNaira));
+    const custCap = Math.round(Number(customerFeeCapNaira));
+    const vendMin = Math.round(Number(vendorFeeMinNaira));
+    const vendCap = Math.round(Number(vendorFeeCapNaira));
+    const check = validatePlatformFeeConfig({
+      customerFeeRate: custRate,
+      vendorFeeRate: vendRate,
+      customerFeeMinNaira: custMin,
+      customerFeeCapNaira: custCap,
+      vendorFeeMinNaira: vendMin,
+      vendorFeeCapNaira: vendCap,
+      deliveryCapNaira: MAX_CHECKOUT_DELIVERY_FEE,
+      effectiveDate: feeEffectiveDate,
+    });
+    const splitCheck = validateThreePartyProcessingSplit({
+      customerProcessingSharePct: Number(custSharePct),
+      vendorProcessingSharePct: Number(vendSharePct),
+      urplugProcessingSharePct: Number(urplugSharePct),
+    });
+    if (!check.valid || !splitCheck.valid || !splitCheck.normalized) {
+      setBannerMsg({
+        tone: 'error',
+        text: [...check.errors, ...splitCheck.errors].join(' '),
+      });
       return;
     }
 
@@ -543,6 +677,15 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
       const apiRes = await adminUpdateFeesApi({
         customerFeeRate: custRate,
         vendorFeeRate: vendRate,
+        customerFeeMinNaira: custMin,
+        customerFeeCapNaira: custCap,
+        vendorFeeMinNaira: vendMin,
+        vendorFeeCapNaira: vendCap,
+        deliveryCapNaira: MAX_CHECKOUT_DELIVERY_FEE,
+        customerProcessingSharePct: splitCheck.normalized.customerProcessingSharePct,
+        vendorProcessingSharePct: splitCheck.normalized.vendorProcessingSharePct,
+        urplugProcessingSharePct: splitCheck.normalized.urplugProcessingSharePct,
+        processingSplitApproved,
         promotionalLabel: promoLabel.trim() || undefined,
         effectiveDate: feeEffectiveDate,
         expiryDate: feeExpiryDate || undefined,
@@ -553,20 +696,20 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
           setBannerMsg({ tone: 'error', text: apiRes.error || 'Unable to update fee settings.' });
           return;
         }
-        if (apiRes.data?.queuedForApproval) {
-          setBannerMsg({
-            tone: 'warn',
-            text: `Fee change queued for Maker-Checker review (${apiRes.data.approval?.id}).`,
-          });
-        } else {
-          setBannerMsg({ tone: 'info', text: 'Platform fee settings updated.' });
-        }
+        setBannerMsg({
+          tone: 'info',
+          text: 'Super Admin platform fee bounds & Bachs processing split updated (logged to Fee Change History).',
+        });
         await onRefreshAll();
         return;
       }
       const res = onAdminUpdateFees?.({
         customerFeeRate: custRate,
+        customerFeeMinNaira: custMin,
+        customerFeeCapNaira: custCap,
         vendorFeeRate: vendRate,
+        vendorFeeMinNaira: vendMin,
+        vendorFeeCapNaira: vendCap,
         promotionalLabel: promoLabel.trim() || undefined,
         effectiveDate: feeEffectiveDate,
         expiryDate: feeExpiryDate || undefined,
@@ -1055,7 +1198,7 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
             <div>
               <h2 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
                 <Lock className="w-4 h-4 text-[#A981FF]" />
-                Platform / Paystack Payment Processing &amp; Settlements ({holds.length})
+                Platform / Bachs Payment Processing &amp; Settlements ({holds.length})
               </h2>
               <p className="text-[#716B7B] mt-0.5">
                 Maker submits settlement payouts; a separate authorized Checker approves release in the Maker-Checker queue.
@@ -1131,39 +1274,308 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
           </div>
         </section>
 
+        {/* Bachs Launch-Readiness Blocker + Reconciliation Summary */}
+        <section
+          data-testid="finance-reconciliation-panel"
+          className="bg-white rounded-xl border border-[#EAE6F0] p-5 space-y-4 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6F0] pb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#211B2B]">
+                Launch Finance Reconciliation &amp; Bachs Custody Status
+              </h2>
+              <p className="text-[#716B7B] mt-0.5">
+                Separated revenue, gateway processing costs, payout fees, vendor payables (24-hour settlement hold), and refund liabilities.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#30102F] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeDemoRecon}
+                onChange={(e) => setIncludeDemoRecon(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              Include demo orders
+            </label>
+          </div>
+
+          {(!reconciliation?.bachsConfigured || !state.feeConfig?.processingSplitApproved) && (
+            <div
+              data-testid="bachs-launch-blocker-banner"
+              className="p-3.5 rounded-xl bg-[#FFF8EB] border border-[#F59E0B]/40 text-[#78350F] flex items-start gap-2.5"
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#D97706]" />
+              <div className="space-y-0.5">
+                <div className="font-semibold">
+                  Launch Blocker: Bachs Custodial Settlement Readiness
+                </div>
+                <p className="leading-relaxed">
+                  {!reconciliation?.bachsConfigured
+                    ? 'Bachs live merchant keys / custodial settlement configuration are not fully provisioned in this environment. Live real-money checkouts require confirmed Bachs custodial sub-account / settlement hold readiness before opening to commercial traffic.'
+                    : '3-party Bachs processing fee split must remain approved by Super Admin for live checkouts.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {reconciliation && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-1">
+                <div className="text-[11px] text-[#716B7B]">Platform Fee Revenue</div>
+                <div className="text-sm font-semibold font-mono tabular-nums text-[#211B2B]">
+                  {formatNaira(reconciliation.platformFeeRevenue.totalPlatformFeeRevenueNaira)}
+                </div>
+                <div className="text-[11px] text-[#4A4356]">
+                  Buyer: {formatNaira(reconciliation.platformFeeRevenue.customerServiceFeesNaira)} · Vendor:{' '}
+                  {formatNaira(reconciliation.platformFeeRevenue.vendorServiceFeesNaira)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-1">
+                <div className="text-[11px] text-[#716B7B]">Gateway Processing Costs</div>
+                <div className="text-sm font-semibold font-mono tabular-nums text-[#211B2B]">
+                  {formatNaira(reconciliation.gatewayProcessingCosts.totalGatewayProcessingNaira)}
+                </div>
+                <div className="text-[11px] text-[#4A4356]">
+                  C: {formatNaira(reconciliation.gatewayProcessingCosts.customerShareNaira)} · V:{' '}
+                  {formatNaira(reconciliation.gatewayProcessingCosts.vendorShareNaira)} · U:{' '}
+                  {formatNaira(reconciliation.gatewayProcessingCosts.urplugShareNaira)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-1">
+                <div className="text-[11px] text-[#716B7B]">Bachs Payout Fees</div>
+                <div className="text-sm font-semibold font-mono tabular-nums text-[#211B2B]">
+                  {formatNaira(reconciliation.payoutFees.totalPayoutFeesNaira)}
+                </div>
+                <div className="text-[11px] text-[#4A4356]">
+                  Ledger entries: {reconciliation.ledgerEntriesCount}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-1">
+                <div className="text-[11px] text-[#716B7B]">Vendor Payables</div>
+                <div className="text-sm font-semibold font-mono tabular-nums text-[#211B2B]">
+                  {formatNaira(
+                    reconciliation.vendorPayables.heldDuringSettlementWindowNaira +
+                      reconciliation.vendorPayables.clearedForNextBatchNaira
+                  )}
+                </div>
+                <div className="text-[11px] text-[#4A4356]">
+                  24h Hold: {formatNaira(reconciliation.vendorPayables.heldDuringSettlementWindowNaira)} · Settled:{' '}
+                  {formatNaira(reconciliation.vendorPayables.settledTotalNaira)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-1">
+                <div className="text-[11px] text-[#716B7B]">Refund Liabilities</div>
+                <div className="text-sm font-semibold font-mono tabular-nums text-[#C53030]">
+                  {formatNaira(reconciliation.refundLiabilities.totalRefundedNaira)}
+                </div>
+                <div className="text-[11px] text-[#4A4356]">
+                  Caps: ₦{reconciliation.platformFeeRevenue.customerCapNaira.toLocaleString('en-NG')} / ₦
+                  {reconciliation.platformFeeRevenue.vendorCapNaira.toLocaleString('en-NG')}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
         {/* Platform Fee Ceilings + Refunds + Bank Change */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
           <form onSubmit={handleSaveFees} className="bg-white rounded-xl border border-[#EAE6F0] p-5 space-y-3">
-            <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-              <Percent className="w-4 h-4 text-[#A981FF]" />
-              Service Fee Governance (Hard Caps: 0.5% Customer / 1.0% Vendor)
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
+                <Percent className="w-4 h-4 text-[#A981FF]" />
+                Super Admin Fee Governance (0.3% min ₦500 / max ₦1,200 Buyer · 0.5% min ₦500 / max ₦1,800 Vendor)
+              </h3>
+              {!isSuperAdminOrOwner && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#EAE6F0] text-[11px] font-medium text-[#716B7B]">
+                  <Lock className="w-3 h-3" />
+                  Super Admin Only
+                </span>
+              )}
+            </div>
+            {!isSuperAdminOrOwner && (
+              <div className="p-3 rounded-lg bg-[#FAF8F4] border border-[#EAE6F0] text-[11px] text-[#4A4356]">
+                Fee rates, minimums, and caps are read-only for your role. Only a Super Admin or Platform Owner can edit or publish fee updates.
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block font-medium text-[#211B2B] mb-1">Service Fee (%)</label>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Buyer Fee (% · max {(MAX_CUSTOMER_FEE_RATE * 100).toFixed(1)}%)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={0.3}
+                  disabled={!isSuperAdminOrOwner}
+                  value={customerFeePct}
+                  onChange={(e) => setCustomerFeePct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums disabled:bg-[#FAF8F4] disabled:text-[#716B7B]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Buyer Min (₦)
+                </label>
+                <input
+                  type="number"
+                  step="50"
+                  min={0}
+                  max={MAX_CUSTOMER_FEE_NAIRA}
+                  disabled={!isSuperAdminOrOwner}
+                  value={customerFeeMinNaira}
+                  onChange={(e) => setCustomerFeeMinNaira(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums disabled:bg-[#FAF8F4] disabled:text-[#716B7B]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Buyer Cap (₦ · max ₦1,200)
+                </label>
+                <input
+                  type="number"
+                  step="50"
+                  min={0}
+                  max={MAX_CUSTOMER_FEE_NAIRA}
+                  disabled={!isSuperAdminOrOwner}
+                  value={customerFeeCapNaira}
+                  onChange={(e) => setCustomerFeeCapNaira(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums disabled:bg-[#FAF8F4] disabled:text-[#716B7B]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Vendor Fee (% · max {(MAX_VENDOR_FEE_RATE * 100).toFixed(1)}%)
+                </label>
                 <input
                   type="number"
                   step="0.01"
                   min={0}
                   max={0.5}
-                  value={customerFeePct}
-                  onChange={(e) => setCustomerFeePct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums"
+                  disabled={!isSuperAdminOrOwner}
+                  value={vendorFeePct}
+                  onChange={(e) => setVendorFeePct(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums disabled:bg-[#FAF8F4] disabled:text-[#716B7B]"
                 />
               </div>
               <div>
-                <label className="block font-medium text-[#211B2B] mb-1">Vendor Fee (%)</label>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Vendor Min (₦)
+                </label>
                 <input
                   type="number"
-                  step="0.01"
+                  step="50"
                   min={0}
-                  max={1.0}
-                  value={vendorFeePct}
-                  onChange={(e) => setVendorFeePct(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums"
+                  max={MAX_VENDOR_FEE_NAIRA}
+                  disabled={!isSuperAdminOrOwner}
+                  value={vendorFeeMinNaira}
+                  onChange={(e) => setVendorFeeMinNaira(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums disabled:bg-[#FAF8F4] disabled:text-[#716B7B]"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Vendor Cap (₦ · max ₦1,800)
+                </label>
+                <input
+                  type="number"
+                  step="50"
+                  min={0}
+                  max={MAX_VENDOR_FEE_NAIRA}
+                  disabled={!isSuperAdminOrOwner}
+                  value={vendorFeeCapNaira}
+                  onChange={(e) => setVendorFeeCapNaira(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] font-mono tabular-nums disabled:bg-[#FAF8F4] disabled:text-[#716B7B]"
                 />
               </div>
             </div>
+            <div className="px-3 py-2 rounded-lg bg-[#FAF8F4] border border-[#EAE6F0] text-[11px] text-[#4A4356] flex items-center justify-between">
+              <span>Parent Checkout Delivery Cap (Fixed Ceiling)</span>
+              <span className="font-mono font-semibold text-[#30102F]">
+                {formatNaira(MAX_CHECKOUT_DELIVERY_FEE)}
+              </span>
+            </div>
+
+            {/* Three-Party Bachs Payment Processing Fee Split */}
+            {(() => {
+              const splitSum =
+                Math.round(
+                  ((Number(custSharePct) || 0) +
+                    (Number(vendSharePct) || 0) +
+                    (Number(urplugSharePct) || 0)) *
+                    100
+                ) / 100;
+              const sumOk = Math.abs(splitSum - 100) <= 0.01;
+              return (
+                <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#D0BCFC] space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#30102F]">
+                      3-Party Bachs Processing Fee Split (Customer / Vendor / UrPlug)
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold ${
+                        sumOk
+                          ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
+                          : 'bg-[#FFF5F5] text-[#C53030] border border-[#FED7D7]'
+                      }`}
+                    >
+                      Sum: {splitSum}% {sumOk ? '(Valid)' : '(Must equal 100%)'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-[#716B7B] mb-1">Customer %</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        max={100}
+                        value={custSharePct}
+                        onChange={(e) => setCustSharePct(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#716B7B] mb-1">Vendor %</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        max={100}
+                        value={vendSharePct}
+                        onChange={(e) => setVendSharePct(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#716B7B] mb-1">UrPlug %</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        max={100}
+                        value={urplugSharePct}
+                        onChange={(e) => setUrplugSharePct(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono tabular-nums"
+                      />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-[#30102F] font-medium pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={processingSplitApproved}
+                      onChange={(e) => setProcessingSplitApproved(e.target.checked)}
+                      className="accent-[#A981FF]"
+                    />
+                    Super Admin approves &amp; enables this 3-party split for live Bachs checkouts
+                  </label>
+                  <p className="text-[11px] text-[#716B7B]">
+                    Live checkouts return 409 FEE_SPLIT_NOT_CONFIGURED until this split sums to 100% and is explicitly approved.
+                  </p>
+                </div>
+              );
+            })()}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-medium text-[#211B2B] mb-1">Effective Date</label>
@@ -1195,13 +1607,13 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
                 className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0]"
               />
             </div>
-            {canManageFinance && (
+            {isSuperAdminOrOwner && (
               <button
                 type="submit"
                 disabled={busyId === 'save-fees'}
                 className="px-4 py-2 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
               >
-                Propose Fee Update (Maker-Checker)
+                Save Fee &amp; Split Settings (Super Admin)
               </button>
             )}
           </form>
@@ -1312,6 +1724,77 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
             </form>
           </div>
         </div>
+
+        {/* Super Admin Fee Change History */}
+        <section
+          data-testid="fee-change-history-section"
+          className="bg-white rounded-xl border border-[#EAE6F0] p-5 space-y-3 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6F0] pb-2.5">
+            <div>
+              <h3 className="text-sm font-semibold text-[#211B2B]">Fee Change History</h3>
+              <p className="text-[11px] text-[#716B7B]">
+                Immutable log of Super Admin fee rate, minimum floor, and cap updates. Historical orders always preserve their checkout-time fee snapshot.
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg bg-[#FAF8F4] border border-[#EAE6F0] text-[11px] font-medium text-[#30102F]">
+              {(state.feeAuditLog || []).length} recorded changes
+            </span>
+          </div>
+          {(state.feeAuditLog || []).length === 0 ? (
+            <p className="text-[#716B7B]">No platform fee changes logged yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#EAE6F0] bg-[#FAF9FC] text-[11px] text-[#716B7B]">
+                    <th className="py-2 px-3 font-medium">Timestamp</th>
+                    <th className="py-2 px-3 font-medium">Admin</th>
+                    <th className="py-2 px-3 font-medium">Target</th>
+                    <th className="py-2 px-3 font-medium">Rate Change</th>
+                    <th className="py-2 px-3 font-medium">Min / Cap Bounds</th>
+                    <th className="py-2 px-3 font-medium">Effective</th>
+                    <th className="py-2 px-3 font-medium">Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EAE6F0]">
+                  {(state.feeAuditLog || []).slice(0, 15).map((entry) => (
+                    <tr key={entry.id} className="hover:bg-[#FAF9FC]">
+                      <td className="py-2 px-3 font-mono text-[11px] text-[#716B7B] whitespace-nowrap">
+                        {entry.timestamp.slice(0, 16).replace('T', ' ')}
+                      </td>
+                      <td className="py-2 px-3 font-medium text-[#211B2B] whitespace-nowrap">
+                        {entry.adminName}
+                      </td>
+                      <td className="py-2 px-3 text-[#4A4356] whitespace-nowrap">
+                        {entry.targetType === 'customer_default'
+                          ? 'Customer Fee'
+                          : entry.targetType === 'vendor_default'
+                          ? 'Vendor Fee'
+                          : entry.vendorName || 'Vendor Override'}
+                      </td>
+                      <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
+                        {(entry.previousRate * 100).toFixed(2).replace(/\.?0+$/, '')}% →{' '}
+                        <strong className="text-[#30102F]">
+                          {(entry.newRate * 100).toFixed(2).replace(/\.?0+$/, '')}%
+                        </strong>
+                      </td>
+                      <td className="py-2 px-3 font-mono tabular-nums text-[11px] text-[#4A4356] whitespace-nowrap">
+                        {entry.newMinNaira !== undefined || entry.newCapNaira !== undefined
+                          ? `Min ${formatNaira(entry.newMinNaira ?? 500)} · Cap ${formatNaira(entry.newCapNaira ?? 1800)}`
+                          : 'Rate-only update'}
+                      </td>
+                      <td className="py-2 px-3 font-mono text-[11px] text-[#4A4356] whitespace-nowrap">
+                        {entry.effectiveDate}
+                      </td>
+                      <td className="py-2 px-3 text-[#4A4356] min-w-[180px]">{entry.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
     );
   }
@@ -1658,13 +2141,20 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
           </h3>
 
           <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2">
-            <label className="block font-semibold text-[#211B2B]">Fixed Delivery Fee per Vendor (₦)</label>
+            <label className="block font-semibold text-[#211B2B]">
+              Fixed Delivery Fee per Vendor (₦ · Checkout capped at {formatNaira(MAX_CHECKOUT_DELIVERY_FEE)})
+            </label>
             <div className="flex gap-2">
               <input
                 type="number"
                 min={0}
+                max={MAX_CHECKOUT_DELIVERY_FEE}
                 value={fixedDeliveryFeeInput}
-                onChange={(e) => setFixedDeliveryFeeInput(Number(e.target.value))}
+                onChange={(e) =>
+                  setFixedDeliveryFeeInput(
+                    Math.min(MAX_CHECKOUT_DELIVERY_FEE, Math.max(0, Number(e.target.value) || 0))
+                  )
+                }
                 className="w-32 px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono tabular-nums"
               />
               <input
@@ -1674,6 +2164,10 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
                 className="flex-1 px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
               />
             </div>
+            <p className="text-[11px] text-[#716B7B]">
+              Customer delivery across an entire checkout is strictly capped at{' '}
+              {formatNaira(MAX_CHECKOUT_DELIVERY_FEE)}. Any multi-vendor excess is logged under platform delivery subsidies.
+            </p>
             <label className="flex items-center gap-2 text-[#211B2B] pt-1">
               <input
                 type="checkbox"
@@ -1687,15 +2181,20 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
               <button
                 type="button"
                 onClick={async () => {
+                  const safeFee = Math.min(
+                    MAX_CHECKOUT_DELIVERY_FEE,
+                    Math.max(0, Math.round(fixedDeliveryFeeInput))
+                  );
+                  setFixedDeliveryFeeInput(safeFee);
                   const res = await adminUpdateDeliveryConfigApi({
-                    fixedDeliveryFee: Math.round(fixedDeliveryFeeInput),
+                    fixedDeliveryFee: safeFee,
                     estimatedDeliveryWindow: deliveryWindowInput.trim(),
                     freePickupEnabled: freePickupInput,
                     adminName,
                   });
                   if (res.backendUnavailable) {
                     onAdminUpdateDeliveryConfig?.({
-                      fixedDeliveryFee: Math.round(fixedDeliveryFeeInput),
+                      fixedDeliveryFee: safeFee,
                       estimatedDeliveryWindow: deliveryWindowInput.trim(),
                       freePickupEnabled: freePickupInput,
                       adminName,
@@ -1708,6 +2207,94 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
                 className="px-3.5 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
               >
                 Save Delivery Config
+              </button>
+            )}
+          </div>
+
+          <div
+            data-testid="admin-nin-threshold-panel"
+            className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#D0BCFC] space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#30102F] flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#A981FF]" />
+                Conditional Customer NIN Threshold
+              </span>
+              <span className="font-mono text-[11px] font-semibold text-[#5B37B7]">
+                {ninThresholdEnabled ? formatNaira(ninThresholdAmount) : 'Disabled'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#716B7B]">
+              Buyers only verify NIN when a single checkout total reaches or exceeds this threshold (default ₦1,000,000). Orders below the threshold proceed without NIN.
+            </p>
+            <label className="flex items-center gap-2 text-[#30102F] font-medium">
+              <input
+                type="checkbox"
+                checked={ninThresholdEnabled}
+                onChange={(e) => setNinThresholdEnabled(e.target.checked)}
+                className="accent-[#A981FF]"
+              />
+              Enforce NIN verification at or above threshold
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-[#716B7B] mb-1">
+                  Threshold Amount (₦)
+                </label>
+                <input
+                  type="number"
+                  min={10000}
+                  step={10000}
+                  value={ninThresholdAmount}
+                  onChange={(e) => setNinThresholdAmount(Number(e.target.value) || DEFAULT_NIN_THRESHOLD_NAIRA)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#716B7B] mb-1">Audit Reason</label>
+                <input
+                  type="text"
+                  value={ninThresholdReason}
+                  onChange={(e) => setNinThresholdReason(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+              </div>
+            </div>
+            {(staffProfile?.hierarchyRole === 'super_admin' ||
+              staffProfile?.hierarchyRole === 'platform_owner' ||
+              canManageTech) && (
+              <button
+                type="button"
+                disabled={busyId === 'nin-threshold'}
+                onClick={async () => {
+                  setBusyId('nin-threshold');
+                  try {
+                    const res = await updateAdminNinThresholdApi({
+                      thresholdNaira: Math.max(10000, Math.round(ninThresholdAmount)),
+                      enabled: ninThresholdEnabled,
+                      reason: ninThresholdReason.trim() || 'Super Admin NIN threshold policy update',
+                    });
+                    if (!res.ok) {
+                      setBannerMsg({
+                        tone: 'error',
+                        text: res.error || 'Only Super Admin may update NIN threshold settings.',
+                      });
+                    } else {
+                      setBannerMsg({
+                        tone: 'info',
+                        text: `Customer NIN threshold updated to ${formatNaira(
+                          res.data?.ninThresholdConfig.thresholdNaira ?? ninThresholdAmount
+                        )}.`,
+                      });
+                      await onRefreshAll();
+                    }
+                  } finally {
+                    setBusyId(null);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+              >
+                {busyId === 'nin-threshold' ? 'Saving...' : 'Save NIN Threshold'}
               </button>
             )}
           </div>
@@ -2004,6 +2591,119 @@ export const DepartmentWorkspaces: React.FC<DepartmentWorkspacesProps> = ({
                   </button>
                 )}
               </form>
+            )}
+          </div>
+
+          <div className="bg-white rounded-xl border border-[#EAE6F0] p-5 space-y-3">
+            <h3 className="text-sm font-semibold text-[#211B2B]">
+              Official Brand, Legal Contact &amp; Social URLs (UrPlug Tech Ltd.)
+            </h3>
+            <p className="text-[11px] text-[#716B7B]">
+              Official identity: <strong>UrPlug</strong> · <strong>UrPlug Tech Ltd.</strong> ·{' '}
+              <span className="font-mono">Urplug.app</span> · <span className="font-mono">@urplugapp</span>.
+              Social icons render in the footer only when valid HTTPS URLs are saved.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-[#716B7B] mb-1">Support Email</label>
+                <input
+                  type="email"
+                  value={brandSupportEmail}
+                  onChange={(e) => setBrandSupportEmail(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#716B7B] mb-1">Contact Phone</label>
+                <input
+                  type="text"
+                  value={brandContactPhone}
+                  onChange={(e) => setBrandContactPhone(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-[#716B7B] mb-1">
+                  Registered Business Address (Legal CMS)
+                </label>
+                <input
+                  type="text"
+                  value={brandRegisteredAddress}
+                  onChange={(e) => setBrandRegisteredAddress(e.target.value)}
+                  placeholder="Enter CAC-registered business address for legal policies..."
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#716B7B] mb-1">Instagram URL (https://)</label>
+                <input
+                  type="url"
+                  value={brandInstagramUrl}
+                  onChange={(e) => setBrandInstagramUrl(e.target.value)}
+                  placeholder="https://instagram.com/urplugapp"
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#716B7B] mb-1">X / Twitter URL (https://)</label>
+                <input
+                  type="url"
+                  value={brandXUrl}
+                  onChange={(e) => setBrandXUrl(e.target.value)}
+                  placeholder="https://x.com/urplugapp"
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] text-[#716B7B] mb-1">TikTok URL (https://)</label>
+                <input
+                  type="url"
+                  value={brandTiktokUrl}
+                  onChange={(e) => setBrandTiktokUrl(e.target.value)}
+                  placeholder="https://tiktok.com/@urplugapp"
+                  className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+            </div>
+            {(staffProfile?.hierarchyRole === 'super_admin' ||
+              staffProfile?.hierarchyRole === 'platform_owner') && (
+              <button
+                type="button"
+                disabled={busyId === 'brand-settings'}
+                onClick={async () => {
+                  setBusyId('brand-settings');
+                  try {
+                    const res = await updateAdminBrandSettingsApi({
+                      supportEmail: brandSupportEmail.trim(),
+                      contactPhone: brandContactPhone.trim(),
+                      registeredAddress: brandRegisteredAddress.trim(),
+                      socialLinks: {
+                        instagram: brandInstagramUrl.trim(),
+                        x: brandXUrl.trim(),
+                        tiktok: brandTiktokUrl.trim(),
+                      },
+                      reason: 'Super Admin updated official UrPlug contact and social settings.',
+                    });
+                    if (!res.ok) {
+                      setBannerMsg({
+                        tone: 'error',
+                        text: res.error || 'Could not update brand settings.',
+                      });
+                    } else {
+                      setBannerMsg({
+                        tone: 'info',
+                        text: 'Authoritative UrPlug brand & contact settings saved.',
+                      });
+                      await onRefreshAll();
+                    }
+                  } finally {
+                    setBusyId(null);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+              >
+                Save Official Brand Settings
+              </button>
             )}
           </div>
         </div>

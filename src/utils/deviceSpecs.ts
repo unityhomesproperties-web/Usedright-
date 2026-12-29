@@ -813,7 +813,7 @@ function deriveCategoryDefaults(input: {
   const yr = input.modelYear || input.yearMade;
   const isApple = brand.toLowerCase().includes('apple') || /iphone|ipad|macbook/i.test(model);
 
-  const releaseDate = yr ? `${yr}` : 'Verified Model Year';
+  const releaseDate = yr ? `${yr}` : '';
   const series = inferSeries(brand || 'UrPlug', model, input.category);
 
   switch (input.category) {
@@ -1070,7 +1070,7 @@ export function buildAutoPopulatedCategorySpecs(input: LookupSpecsInput): Record
     'Screen Size': resolved.screenSize,
     'Screen Type': resolved.screenType,
     'Operating System / Chip': resolved.operatingSystemChip,
-    'Release Date': resolved.releaseDate,
+    ...(resolved.releaseDate ? { 'Release Date': resolved.releaseDate } : {}),
     'Connectivity / 5G': resolved.connectivity,
     Weight: resolved.weight,
   };

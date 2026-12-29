@@ -1,14 +1,15 @@
-# UrPlug Product Explainer Video Kit
+# UrPlug Video Production Kit — Product Walkthroughs & 3D Commercials
 
-All 16 rendered H.264/AAC MP4 videos (`16:9` widescreen + `9:16` vertical) and ZIP packages are hosted on the UrPlug app server (and intentionally excluded from git tracking so GitHub pushes remain lightweight and error-free).
+All 6 narrated H.264/AAC MP4 videos (Project 1 `6:19` Walkthroughs in Nigerian & American English + Project 2 `0:46` Cinematic 3D Commercials in `9:16` & `16:9`) and 4 compact `< 20 MB` ZIP packs are stored in `public/explainer-media/` and served directly from the UrPlug website.
 
-## How to Download
+## How to Watch & Download
 
-1. **In the UrPlug Website:** Scroll to the footer and click **Download Explainer Videos (.zip)** (or **Explainer Video Kit (.zip)**).
-2. **Direct Download Links (Dev Server):**
-   - Complete Package (`26.4 MB` — all 16 MP4s + 3 docs): `https://ais-dev-ppe6fi452hqfvw7jkeiymr-427834235034.europe-west2.run.app/api/explainer-media/zip`
-   - Main Cuts Pack (`16.7 MB` — Full 16:9 & 9:16, 60s Social, 30s Promo + docs): `https://ais-dev-ppe6fi452hqfvw7jkeiymr-427834235034.europe-west2.run.app/api/explainer-media/zip/urplug_explainer_main_cuts.zip`
-   - Feature Clips Pack (`9.8 MB` — Clips 1–5 in 16:9 & 9:16 + docs): `https://ais-dev-ppe6fi452hqfvw7jkeiymr-427834235034.europe-west2.run.app/api/explainer-media/zip/urplug_explainer_feature_clips.zip`
+1. **In the UrPlug Website:** Scroll to the footer and click **Video Production Kit (.mp4 / .zip)** to preview videos inline or download any individual MP4, ZIP bundle, or script document.
+2. **ZIP Bundles (Under 20 MB Each):**
+   - `urplug_walkthrough_ng_pack.zip` — Project 1: Nigerian English `6:19` Walkthrough (`9:16`) + 3 production docs
+   - `urplug_walkthrough_us_pack.zip` — Project 1: American English `6:19` Walkthrough (`9:16`) + 3 production docs
+   - `urplug_3d_ad_9x16_pack.zip` — Project 2: Both `9:16` Vertical `0:46` 3D Commercials (NG + US) + 3 production docs
+   - `urplug_3d_ad_16x9_pack.zip` — Project 2: Both `16:9` Widescreen `0:46` 3D Commercials (NG + US) + 3 production docs
 
 ## Production Documents Included in This Folder
 

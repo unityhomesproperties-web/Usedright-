@@ -1,87 +1,86 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Category } from '../../types/marketplace';
 
 interface HeroSlide {
   id: string;
   image: string;
   imageAlt: string;
-  kicker: string;
-  headline: string;
-  copy: string;
+  ariaLabel: string;
   ctaLabel: string;
-  ctaAction: 'explore' | 'how_it_works';
-  surfaceClass: string;
-  artworkBgClass: string;
-  bottomBlendClass: string;
-  leftBlendClass: string;
-  rightBlendClass: string;
+  href: string;
+  action: 'preorder' | 'ready_stock' | 'buyer_protection';
+  backdropClass: string;
 }
 
-interface HeroCarouselProps {
-  onExploreDevices: () => void;
-  onHowItWorks: () => void;
-}
-
-const SLIDES: HeroSlide[] = [
+const HERO_SLIDES: HeroSlide[] = [
   {
-    id: 'slide-preowned-tech',
-    image: '/assets/aistudio/IMG_2362_fd8ee2e8.jpeg',
-    imageAlt: 'Pre-owned laptop, smartphone, tablet, earbuds, and smartwatch lineup',
-    kicker: 'Pre-Owned Technology Marketplace',
-    headline: 'Pre-Owned Tech. Smarter Buying.',
-    copy: 'Shop pre-owned phones, laptops and gadgets with transparent condition details and verified sellers.',
-    ctaLabel: 'Explore Devices',
-    ctaAction: 'explore',
-    surfaceClass:
-      'bg-gradient-to-b from-white via-[#FAF8F4] to-[#FAF8F4] lg:bg-gradient-to-r lg:from-[#FAF8F4] lg:via-white lg:to-white',
-    artworkBgClass: 'bg-white',
-    bottomBlendClass: 'from-white via-white/35 to-transparent',
-    leftBlendClass: 'lg:from-white lg:via-white/35 lg:to-transparent',
-    rightBlendClass: 'lg:from-white lg:via-white/40 lg:to-transparent',
+    id: 'preorder-sourcing-marketplace',
+    image: '/assets/aistudio/BB161958-5E68-4A50-8B78-22220F1FCA58_8d9d8eb6.jpeg',
+    imageAlt:
+      'Pre-order & Sourcing Marketplace — Source Flagship Tech After Checkout from China, UK, Japan, and USA',
+    ariaLabel: 'Explore Pre-Order & Sourcing Marketplace devices',
+    ctaLabel: 'Explore Pre-Order Sourcing',
+    href: '#explore?availability=preorder',
+    action: 'preorder',
+    backdropClass:
+      'bg-[radial-gradient(circle_at_25%_20%,#EEFCF6_0%,#F1ECFF_52%,#E9E0FF_100%)]',
   },
   {
-    id: 'slide-smartphones-transparency',
-    image: '/assets/aistudio/IMG_2358_95d247fc.jpeg',
-    imageAlt: 'Smartphones collection featuring pre-owned phones, smartwatch, and wireless earbuds',
-    kicker: 'Condition Transparency',
-    headline: 'Know Exactly What You’re Buying.',
-    copy: 'Cosmetic wear, battery health, and functional checks are clearly separated before checkout.',
-    ctaLabel: 'How It Works',
-    ctaAction: 'how_it_works',
-    surfaceClass:
-      'bg-gradient-to-b from-[#F5F0FF] via-[#FAF9FC] to-[#FAF8F4] lg:bg-gradient-to-r lg:from-[#FAF8F4] lg:via-[#F5F0FF] lg:to-[#E9DCFF]',
-    artworkBgClass: 'bg-[#E9DCFF]',
-    bottomBlendClass: 'from-[#F5F0FF] via-[#F5F0FF]/40 to-transparent',
-    leftBlendClass: 'lg:from-[#F6F1FF] lg:via-[#F6F1FF]/45 lg:to-transparent',
-    rightBlendClass: 'lg:from-[#E9DCFF] lg:via-[#E9DCFF]/45 lg:to-transparent',
+    id: 'ready-for-delivery-picks',
+    image: '/assets/aistudio/C80ABAE1-EC4D-4187-B8D9-06C8D6D99CB6_eece1138.jpeg',
+    imageAlt:
+      'Ready for Delivery in Nigeria — Verified Stock Ready to Dispatch with upfront condition grades, battery health, and repairs',
+    ariaLabel: 'Browse Ready-for-Delivery verified stock in Nigeria',
+    ctaLabel: 'Browse Ready-for-Delivery Stock',
+    href: '#explore?availability=ready_stock',
+    action: 'ready_stock',
+    backdropClass:
+      'bg-[radial-gradient(circle_at_20%_20%,#EFFDF8_0%,#F4F0FF_52%,#EAE3FE_100%)]',
   },
   {
-    id: 'slide-favourite-device',
-    image: '/assets/aistudio/IMG_2361_15ba111e.jpeg',
-    imageAlt: 'Pre-owned smartphones, wireless earbuds, and smartwatches in studio display',
-    kicker: 'Curated Naira Pricing',
-    headline: 'Find Your Next Favourite Device.',
-    copy: 'Compare verified Nigerian vendors with clear disclosures and 24-hour inspection protection.',
-    ctaLabel: 'Shop Now',
-    ctaAction: 'explore',
-    surfaceClass:
-      'bg-gradient-to-b from-[#EDE6FF] via-[#FAF8F4] to-[#FAF8F4] lg:bg-gradient-to-r lg:from-[#FAF8F4] lg:via-[#F5F0FF] lg:to-[#EAE2FF]',
-    artworkBgClass: 'bg-[#EAE2FF]',
-    bottomBlendClass: 'from-[#FAF8F4] via-[#FAF8F4]/35 to-transparent',
-    leftBlendClass: 'lg:from-[#F6F1FF] lg:via-[#F6F1FF]/40 lg:to-transparent',
-    rightBlendClass: 'lg:from-[#EAE2FF] lg:via-[#EAE2FF]/45 lg:to-transparent',
+    id: 'buyer-protection-escrow',
+    image: '/assets/aistudio/302A14D1-0FAF-41B6-B597-F8FBDD45ACE4_d4aecfc9.jpeg',
+    imageAlt:
+      'UrPlug Buyer Protection — Place Your Order & Relax. Your payment is protected from checkout to delivery',
+    ariaLabel: 'See how UrPlug payment and buyer protection works',
+    ctaLabel: 'See How Payment Protection Works',
+    href: '#buyer-protection',
+    action: 'buyer_protection',
+    backdropClass:
+      'bg-[radial-gradient(circle_at_75%_25%,#EFE9FF_0%,#FAF8F4_56%,#E7DCFE_100%)]',
   },
 ];
 
+interface HeroCarouselProps {
+  onExploreDevices?: () => void;
+  onSelectCategory?: (category: Category | 'all') => void;
+  onSelectDeals?: () => void;
+  onShopPreorders?: () => void;
+  onSelectReadyStock?: () => void;
+  onOpenBuyerProtection?: () => void;
+}
+
+const SWIPE_NAV_THRESHOLD_PX = 40;
+const DRAG_CLICK_CANCEL_PX = 10;
+const AUTO_SLIDE_INTERVAL_MS = 5000;
+
 export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   onExploreDevices,
-  onHowItWorks,
+  onSelectCategory,
+  onShopPreorders,
+  onSelectReadyStock,
+  onOpenBuyerProtection,
 }) => {
+  const slides = HERO_SLIDES;
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-  const pointerStartX = useRef<number | null>(null);
-  const pointerStartY = useRef<number | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isDocumentHidden, setIsDocumentHidden] = useState(false);
+
+  const dragStartX = useRef<number | null>(null);
+  const dragStartY = useRef<number | null>(null);
+  const dragMovedRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -93,180 +92,291 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   }, []);
 
   useEffect(() => {
-    if (isPaused || prefersReducedMotion) return;
+    if (typeof document === 'undefined') return;
+    const handleVisibility = () => setIsDocumentHidden(document.hidden);
+    handleVisibility();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (prefersReducedMotion || isPaused || isDocumentHidden || slides.length <= 1) {
+      return;
+    }
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % SLIDES.length);
-    }, 6500);
+      setActiveIndex((prev) => (prev + 1) % slides.length);
+    }, AUTO_SLIDE_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [isPaused, prefersReducedMotion]);
+  }, [prefersReducedMotion, isPaused, isDocumentHidden, slides.length, activeIndex]);
 
   const goToSlide = (nextIdx: number) => {
-    const normalized = (nextIdx + SLIDES.length) % SLIDES.length;
+    const normalized = (nextIdx + slides.length) % slides.length;
     setActiveIndex(normalized);
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
-    // Ignore pointer starts on interactive buttons/links so clicks never get swallowed
-    if ((e.target as HTMLElement)?.closest('button, a')) return;
-    pointerStartX.current = e.clientX;
-    pointerStartY.current = e.clientY;
+  const startDrag = (clientX: number, clientY: number) => {
+    dragStartX.current = clientX;
+    dragStartY.current = clientY;
+    dragMovedRef.current = false;
+  };
+
+  const moveDrag = (clientX: number, clientY: number) => {
+    if (dragStartX.current === null || dragStartY.current === null) return;
+    const dx = Math.abs(clientX - dragStartX.current);
+    const dy = Math.abs(clientY - dragStartY.current);
+    if (dx > DRAG_CLICK_CANCEL_PX && dx > dy) {
+      dragMovedRef.current = true;
+    }
+  };
+
+  const finishDrag = (clientX: number, clientY: number) => {
+    if (dragStartX.current === null || dragStartY.current === null) return;
+    const dx = clientX - dragStartX.current;
+    const dy = clientY - dragStartY.current;
+    dragStartX.current = null;
+    dragStartY.current = null;
+
+    if (Math.abs(dx) > SWIPE_NAV_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy)) {
+      dragMovedRef.current = true;
+      if (dx < 0) goToSlide(activeIndex + 1);
+      else goToSlide(activeIndex - 1);
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement)?.closest('[data-carousel-control]')) return;
+    const touch = e.touches[0];
+    if (!touch) return;
     setIsPaused(true);
+    startDrag(touch.clientX, touch.clientY);
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLElement>) => {
-    if (pointerStartX.current === null || pointerStartY.current === null) return;
-    const dx = e.clientX - pointerStartX.current;
-    const dy = e.clientY - pointerStartY.current;
-    pointerStartX.current = null;
-    pointerStartY.current = null;
+  const handleTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    moveDrag(touch.clientX, touch.clientY);
+  };
 
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-      if (dx < 0) {
-        goToSlide(activeIndex + 1);
-      } else {
-        goToSlide(activeIndex - 1);
-      }
+  const handleTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    finishDrag(touch.clientX, touch.clientY);
+    setIsPaused(false);
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLElement>) => {
+    if ((e.target as HTMLElement)?.closest('[data-carousel-control]')) return;
+    if (e.button !== 0) return;
+    setIsPaused(true);
+    startDrag(e.clientX, e.clientY);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    moveDrag(e.clientX, e.clientY);
+  };
+
+  const handleMouseUp = (e: React.MouseEvent<HTMLElement>) => {
+    finishDrag(e.clientX, e.clientY);
+    setIsPaused(false);
+  };
+
+  const handleSlideNavigate = (slide: HeroSlide) => {
+    if (slide.action === 'preorder' && onShopPreorders) {
+      onShopPreorders();
+      return;
     }
-  };
-
-  const handleCta = (action: HeroSlide['ctaAction']) => {
-    if (action === 'how_it_works') {
-      onHowItWorks();
-    } else {
+    if (slide.action === 'ready_stock' && onSelectReadyStock) {
+      onSelectReadyStock();
+      return;
+    }
+    if (slide.action === 'buyer_protection' && onOpenBuyerProtection) {
+      onOpenBuyerProtection();
+      return;
+    }
+    if (onExploreDevices) {
       onExploreDevices();
+      return;
     }
+    onSelectCategory?.('all');
   };
+
+  const activeSlide = slides[activeIndex] || slides[0];
 
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="Featured UrPlug promotions"
+      aria-label="UrPlug Featured Marketplace Carousel"
+      data-testid="hero-product-carousel"
+      data-active-index={activeIndex}
       tabIndex={0}
-      className="relative w-full overflow-hidden border-b border-[#EAE6F0]/90 bg-[#FAF8F4] select-none touch-pan-y focus:outline-none"
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
+      className="relative w-full overflow-hidden border-b border-[#EAE6F0] bg-[#FAF8F4] select-none touch-pan-y scroll-mt-[120px] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A981FF]"
       onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onFocusCapture={() => setIsPaused(true)}
-      onBlurCapture={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          setIsPaused(false);
-        }
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={() => {
+        dragStartX.current = null;
+        dragStartY.current = null;
+        setIsPaused(false);
+      }}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={() => {
+        dragStartX.current = null;
+        dragStartY.current = null;
+        setIsPaused(false);
       }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') {
           e.preventDefault();
-          setIsPaused(true);
           goToSlide(activeIndex + 1);
         } else if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          setIsPaused(true);
           goToSlide(activeIndex - 1);
         }
       }}
     >
-      <div
-        className={`flex ${
-          prefersReducedMotion
-            ? ''
-            : 'transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]'
-        }`}
-        style={{ transform: `translateX(-${activeIndex * 100}%)` }}
-      >
-        {SLIDES.map((slide, idx) => (
-          <div
-            key={slide.id}
-            role="group"
-            aria-roledescription="slide"
-            aria-label={`Slide ${idx + 1} of ${SLIDES.length}: ${slide.headline}`}
-            aria-hidden={idx !== activeIndex}
-            className={`w-full shrink-0 ${slide.surfaceClass}`}
-          >
-            <div className="max-w-7xl mx-auto flex flex-col lg:grid lg:grid-cols-12 lg:items-stretch lg:h-[348px] xl:h-[376px]">
-              {/* Artwork Panel: Edge-to-edge 16:9 on mobile; seamless right showcase on desktop */}
-              <div
-                className={`order-1 lg:order-2 lg:col-span-7 relative w-full aspect-video lg:aspect-auto lg:h-full overflow-hidden ${slide.artworkBgClass}`}
-              >
-                <img
-                  src={slide.image}
-                  alt={slide.imageAlt}
-                  referrerPolicy="no-referrer"
-                  loading="eager"
-                  draggable={false}
-                  className="w-full h-full object-cover object-center"
-                />
-                {/* Soft edge blending so image dissolves naturally into surrounding copy surface */}
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t lg:hidden ${slide.bottomBlendClass}`}
-                />
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none hidden lg:block absolute inset-y-0 left-0 w-20 bg-gradient-to-r ${slide.leftBlendClass}`}
-                />
-                <div
-                  aria-hidden="true"
-                  className={`pointer-events-none hidden lg:block absolute inset-y-0 right-0 w-20 bg-gradient-to-l ${slide.rightBlendClass}`}
-                />
-              </div>
-
-              {/* Editorial Copy & Single Primary CTA with comfortable inner horizontal padding */}
-              <div className="order-2 lg:order-1 lg:col-span-5 px-4 pt-3.5 pb-9 sm:px-6 sm:pt-4 sm:pb-10 lg:px-8 lg:py-8 flex flex-col justify-center gap-2 sm:gap-2.5">
-                <p className="text-[11px] font-semibold tracking-wide text-[#7E4EF2]">
-                  {slide.kicker}
-                </p>
-                <h1 className="text-[22px] sm:text-2xl xl:text-[32px] font-semibold text-[#211B2B] tracking-tight leading-[1.16] [text-wrap:balance]">
-                  {slide.headline}
-                </h1>
-                <p className="text-xs sm:text-sm text-[#4A4356] leading-relaxed max-w-md line-clamp-2">
-                  {slide.copy}
-                </p>
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    tabIndex={idx === activeIndex ? 0 : -1}
-                    onClick={() => handleCta(slide.ctaAction)}
-                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#9366FA] text-white text-xs sm:text-sm font-medium transition-colors min-h-[42px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A981FF] focus-visible:ring-offset-2"
-                  >
-                    <span>{slide.ctaLabel}</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Understated Pagination Dots: centered on mobile, aligned under copy column on desktop */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-2.5 lg:bottom-4">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-center lg:justify-start">
-          <div
-            className="pointer-events-auto flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/80 backdrop-blur-sm"
-            role="tablist"
-            aria-label="Carousel slide selector"
-          >
-          {SLIDES.map((slide, idx) => {
-            const active = idx === activeIndex;
+      {/* Vertical 3:4 Artwork Stage (zero extra paragraphs over artwork) */}
+      <div className="relative w-full overflow-hidden" data-testid="hero-artwork-stage">
+        <div
+          className={`flex ${
+            prefersReducedMotion
+              ? ''
+              : 'transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]'
+          }`}
+          style={{ transform: `translateX(-${activeIndex * 100}%)` }}
+        >
+          {slides.map((slide, idx) => {
+            const isActive = idx === activeIndex;
             return (
-              <button
+              <div
                 key={slide.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-label={`Go to slide ${idx + 1}: ${slide.headline}`}
-                onClick={() => {
-                  setIsPaused(true);
-                  goToSlide(idx);
-                }}
-                className={`h-1.5 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A981FF] ${
-                  active
-                    ? 'w-6 bg-[#A981FF]'
-                    : 'w-1.5 bg-[#D0BCFC] hover:bg-[#B796FE]'
-                }`}
-              />
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`Slide ${idx + 1} of ${slides.length}`}
+                aria-hidden={!isActive}
+                data-testid={`hero-slide-${slide.id}`}
+                className={`w-full shrink-0 ${slide.backdropClass}`}
+              >
+                <a
+                  href={slide.href}
+                  tabIndex={isActive ? 0 : -1}
+                  aria-label={slide.ariaLabel}
+                  data-testid={`hero-link-${slide.id}`}
+                  draggable={false}
+                  onDragStart={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    if (dragMovedRef.current) {
+                      e.preventDefault();
+                      dragMovedRef.current = false;
+                      return;
+                    }
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                      return;
+                    }
+                    e.preventDefault();
+                    handleSlideNavigate(slide);
+                  }}
+                  className="block w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A981FF] cursor-pointer"
+                >
+                  <div className="w-full aspect-[3/4] sm:aspect-auto sm:h-[490px] md:h-[530px] lg:h-[570px] xl:h-[610px] sm:py-4 sm:px-6 flex items-center justify-center overflow-hidden">
+                    <div className="w-full h-full sm:w-auto sm:max-w-full sm:aspect-[3/4] sm:rounded-3xl sm:overflow-hidden sm:shadow-[0_14px_40px_rgba(36,33,43,0.10)] sm:ring-1 sm:ring-[#24212B]/[0.06] bg-white">
+                      <img
+                        src={slide.image}
+                        alt={slide.imageAlt}
+                        loading="eager"
+                        draggable={false}
+                        className="w-full h-full object-cover sm:object-contain object-center pointer-events-none select-none"
+                      />
+                    </div>
+                  </div>
+                </a>
+              </div>
             );
           })}
+        </div>
+
+        {/* Desktop Prev/Next Arrow Controls */}
+        <button
+          type="button"
+          data-carousel-control="true"
+          aria-label="Previous hero slide"
+          data-testid="hero-carousel-prev"
+          onClick={(e) => {
+            e.stopPropagation();
+            goToSlide(activeIndex - 1);
+          }}
+          className="hidden sm:inline-flex items-center justify-center absolute left-4 lg:left-8 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 hover:bg-white border border-[#EAE6F0] text-[#24212B] hover:text-[#7E4EF2] shadow-sm transition-colors z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A981FF]"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          data-carousel-control="true"
+          aria-label="Next hero slide"
+          data-testid="hero-carousel-next"
+          onClick={(e) => {
+            e.stopPropagation();
+            goToSlide(activeIndex + 1);
+          }}
+          className="hidden sm:inline-flex items-center justify-center absolute right-4 lg:right-8 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 hover:bg-white border border-[#EAE6F0] text-[#24212B] hover:text-[#7E4EF2] shadow-sm transition-colors z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A981FF]"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+
+        {/* Subtle On-Carousel Lower Edge Controls: Clickable Link Pill + Dots (NO black button below carousel) */}
+        <div
+          data-carousel-control="true"
+          data-testid="hero-overlay-controls"
+          className="pointer-events-none absolute inset-x-0 bottom-3 sm:bottom-6 px-3 flex flex-col items-center gap-2 z-10"
+        >
+          <a
+            href={activeSlide.href}
+            aria-label={activeSlide.ariaLabel}
+            data-testid="hero-active-cta"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                return;
+              }
+              e.preventDefault();
+              e.stopPropagation();
+              handleSlideNavigate(activeSlide);
+            }}
+            className="pointer-events-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/95 hover:bg-white border border-[#D0BCFC] hover:border-[#A981FF] text-[#24212B] hover:text-[#6B3DE8] text-[11.5px] sm:text-xs font-semibold whitespace-nowrap shadow-sm backdrop-blur-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A981FF]"
+          >
+            <span>{activeSlide.ctaLabel}</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#7E4EF2] shrink-0" aria-hidden="true" />
+          </a>
+
+          <div
+            className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur-xs border border-[#EAE6F0] shadow-xs"
+            role="tablist"
+            aria-label="Hero slide selector"
+          >
+            {slides.map((slide, idx) => {
+              const active = idx === activeIndex;
+              return (
+                <button
+                  key={slide.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`Go to slide ${idx + 1} of ${slides.length}`}
+                  data-testid={`hero-dot-${idx}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    goToSlide(idx);
+                  }}
+                  className={`h-1.5 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A981FF] ${
+                    active
+                      ? 'w-5 bg-[#A981FF]'
+                      : 'w-1.5 bg-[#D0BCFC] hover:bg-[#B796FE]'
+                  }`}
+                />
+              );
+            })}
           </div>
         </div>
       </div>

@@ -1,0 +1,1753 @@
+URPLUG: COMPLETE MARKETPLACE IMPROVEMENT, VENDOR UPLOAD, PRODUCT TRANSPARENCY, CATEGORY-SPECIFIC SHOPPING, CUSTOMER EXPERIENCE, SERVICE FEE CAPS AND PAYMENT IMPLEMENTATION
+
+YOUR ROLE
+
+Work as a senior product designer, UX researcher, digital marketer, marketplace product manager, full-stack engineer, database architect, payment systems engineer and quality-assurance engineer.
+
+I have provided two screen recordings:
+
+1. The vendor product-upload process.
+2. The customer-facing product-detail page.
+
+Study both recordings carefully from beginning to end. Inspect every visible screen, form, selection, product image, button, navigation item, product specification and customer-facing detail.
+
+Compare what vendors enter with what customers eventually see.
+
+Your assignment is to audit, improve and implement the necessary changes across the existing UrPlug application.
+
+I do not want another design proposal, a static prototype, or a list of recommendations. I want the necessary changes implemented in the existing application, connected to the real backend and properly tested.
+
+This is an improvement of the existing UrPlug project, not a rebuild.
+
+Preserve the existing architecture, working features, database relationships, authentication, checkout, payment integration, inventory, orders and other established functionality.
+
+Continue using the existing Express, Drizzle ORM and PostgreSQL architecture where already implemented. Do not introduce a new framework or replace working systems unnecessarily.
+
+Before changing anything, inspect the existing source code, database schema, backend services, frontend routes, payment integration and existing business rules.
+
+Do not invent functionality and pretend it is implemented.
+
+⸻
+
+PART 1: OFFICIAL URPLUG BRAND AND PRODUCT DIRECTION
+
+Use the official identity consistently:
+
+* Brand: UrPlug.
+* Registered company: UrPlug Tech Ltd.
+* Website: Urplug.app.
+* Social handle: @urplugapp.
+* Support email: Support@urplug.app.
+* Contact number: 0704 556 3622.
+* Tagline: Know Exactly What You’re Buying.
+
+Brand colours:
+
+* Primary purple: #A981FF.
+* Secondary purple: #B796FE.
+* Light purple: #D0BCFC.
+* White: #FFFFFF.
+* Off-white: #FAF8F4.
+* Dark text: #24212B.
+
+Keep the existing premium, clean, mobile-first visual identity.
+
+Avoid generic AI-generated design, excessive gradients, unnecessary shadows, oversized typography, too many cards, crowded tables and repetitive information.
+
+Preserve the existing two-column mobile product grid where appropriate.
+
+UrPlug’s product direction is to make buying genuine pre-owned technology more transparent and informed.
+
+Do not position UrPlug as a company that independently physically inspects every device unless such a process actually exists and has been implemented.
+
+Keep vendor-reported information separate from independently verified information.
+
+⸻
+
+PART 2: COMPLETE VENDOR PRODUCT-UPLOAD REDESIGN
+
+The current upload experience requires too much manual entry.
+
+The system should do more of the work automatically.
+
+2.1 Intelligent product selection
+
+When a vendor selects a product model, UrPlug should automatically retrieve the model’s available information from its product catalogue.
+
+For example, when a vendor selects an iPhone model, automatically retrieve its supported:
+
+* Official colours.
+* Storage capacities.
+* Product specifications.
+* Model identifiers.
+* Screen size.
+* Processor.
+* Release information.
+* Other relevant manufacturer specifications.
+
+Do not make vendors manually type colour names.
+
+Display official colours as selectable options with colour swatches and names.
+
+The vendor should only select the colours and configurations actually available in their stock.
+
+Apply the same principle to laptops, tablets, watches, cameras, gaming consoles and other categories.
+
+Requirements:
+
+* Only show options supported by the selected model.
+* Do not show colours belonging to another model.
+* Do not invent specifications.
+* Do not automatically create every possible configuration.
+* Allow vendors to request missing models or catalogue options.
+* Route catalogue requests through an administrator approval process.
+* Maintain a central product catalogue that authorised administrators can manage.
+
+Use reliable manufacturer or reference data. Do not pretend an unsupported external catalogue or API exists.
+
+If a model is missing, allow a controlled catalogue request rather than allowing vendors to publish arbitrary product specifications as official catalogue data.
+
+2.2 Improve the upload stages
+
+Preserve the guided upload experience but make it significantly easier.
+
+Stage 1: Choose Product Model
+
+The vendor should:
+
+1. Select a category.
+2. Search for a product.
+3. Select the correct model.
+4. Review automatically populated specifications.
+
+Remove unnecessary manual specification entry.
+
+Remove confusing product options that suggest counterfeit, cloned, body-converted or unauthorised modified devices are acceptable inventory.
+
+Pre-owned does not mean fake or refurbished.
+
+Stage 2: Select Available Options
+
+Display relevant model-specific options automatically.
+
+For example:
+
+Product: Apple iPhone 14 Pro Max.
+
+The catalogue might provide supported colours and storage capacities.
+
+The vendor selects only the combinations actually available.
+
+Do not allow arbitrary free-text colour names to become official colour options.
+
+Do not create stock simply because a vendor selected an option.
+
+Stage 3: Add Actual Physical Devices
+
+Preserve the existing parent listing, configuration and individual physical inventory-unit architecture.
+
+Each physical device must have its own record.
+
+Capture the relevant information for each unit:
+
+* Exact model.
+* Colour.
+* Storage.
+* Price.
+* Cosmetic grade.
+* Battery information where applicable.
+* Regional version.
+* Model identifiers.
+* Functionality and test results.
+* Repairs and replaced components.
+* Actual device photographs.
+* Relevant accessories included.
+
+A vendor who has one Deep Purple 128GB device and two Silver 256GB devices must not accidentally create stock for other combinations.
+
+Stock must come from real inventory records.
+
+Each physical unit must have its own accurate information.
+
+Stage 4: Description, Warranty and Publish
+
+Generate descriptions from actual catalogue data and vendor-provided information.
+
+Do not force vendors to repeat specifications already entered.
+
+Allow vendors to add relevant notes about:
+
+* Device condition.
+* Known defects.
+* Repairs.
+* Replaced parts.
+* Included accessories.
+* Other useful disclosures.
+
+AI-generated descriptions must not invent specifications, testing results, warranties or product features.
+
+Provide a final listing preview before publishing.
+
+Preserve draft saving and the ability to edit before publication.
+
+⸻
+
+PART 3: REGIONAL VERSION, MODEL NUMBER AND DEVICE IDENTIFICATION
+
+Customers must be able to understand which regional version of a phone they are buying.
+
+Examples include:
+
+* US Version.
+* China Version.
+* Global Version.
+* Japan Version.
+* Hong Kong Version.
+* UAE/MEA Version.
+* Other supported regional versions.
+* Region Not Confirmed.
+
+These labels identify regional variants. They are not authenticity grades.
+
+A genuine China-market iPhone can be completely original. A genuine US-market iPhone can also be completely original.
+
+Never suggest that a phone is fake merely because it is a China version or another regional version.
+
+3.1 Capture identifiers correctly
+
+Do not combine different identifiers into one field.
+
+For Apple devices, provide separate fields for:
+
+1. Hardware Model Number, such as Axxxx.
+2. Apple Part Number, including its regional suffix, such as LL/A.
+3. Serial Number.
+4. IMEI 1.
+5. IMEI 2, where applicable.
+
+For Android and other manufacturers, use the appropriate manufacturer-specific identifiers.
+
+Do not apply Apple’s LL/A format to Samsung or other brands.
+
+Do not identify a phone’s region solely from its serial number or IMEI.
+
+Use the appropriate model and part-number mapping for the relevant manufacturer and model.
+
+Where reliable regional mapping is unavailable, display “Region Not Confirmed”.
+
+Store the source and identification status.
+
+3.2 Customer-facing display
+
+Make the regional version visible near the product name.
+
+Example:
+
+Apple iPhone 14 Pro Max
+
+US Version · LL/A
+
+Display the actual detected or supported version.
+
+Include a short explanation:
+
+“Regional version identifies the market variant of this device. It does not determine whether the device is genuine. SIM, eSIM and network compatibility may differ.”
+
+Do not use “Made in USA” when the information only identifies a US-market version.
+
+Do not display complete IMEI or serial numbers publicly.
+
+Encrypt sensitive identifiers, restrict access and prevent them from appearing in application logs.
+
+The customer needs useful regional and compatibility information, not another person’s sensitive device identifiers.
+
+⸻
+
+PART 4: BATTERY HEALTH AND BATTERY CYCLE COUNT
+
+Battery health and battery cycle count (CC) are two different measurements.
+
+They must always be separate.
+
+Add a field specifically called:
+
+Battery Cycle Count (CC).
+
+Explain it to vendors:
+
+“Battery cycle count shows how many equivalent full charge cycles the battery has completed.”
+
+Keep battery health as a separate percentage.
+
+Example:
+
+Battery Health: 89%.
+
+Battery Cycle Count: 420 CC.
+
+These values are illustrative, not default values.
+
+Requirements:
+
+* Capture battery health separately.
+* Capture battery cycle count separately.
+* Do not calculate one from the other.
+* Do not invent or estimate missing cycle counts.
+* Allow Not Available where the device does not expose reliable cycle-count information.
+* Allow Not Disclosed where the vendor cannot establish the information.
+* Store the information source and disclosure status.
+* Display both measurements separately on relevant product pages.
+
+Use category-specific battery fields. Do not force identical battery fields on every product category.
+
+⸻
+
+PART 5: IMPROVE THE DEVICE TESTING AND CONDITION FORM
+
+The vendor should not feel as if they are completing a technical examination.
+
+Use clear groups, simple explanations, selectable statuses and sensible defaults.
+
+For phones, organise testing into:
+
+A. Display and Screen
+
+* Touchscreen.
+* Display condition.
+* Original or replaced screen.
+* Dead pixels.
+* Lines.
+* Other known display defects.
+
+B. Cameras
+
+* Front camera.
+* Rear camera.
+* Focus.
+* Flash.
+* General functionality.
+
+C. Biometrics and Sensors
+
+* Face ID or equivalent.
+* Fingerprint sensor.
+* Relevant sensors.
+
+D. Connectivity
+
+* Network/SIM status.
+* Carrier or network lock.
+* Wi-Fi.
+* Bluetooth.
+* Physical SIM.
+* eSIM.
+* Dual-SIM configuration where applicable.
+
+E. Battery
+
+* Battery health.
+* Battery cycle count.
+* Original or replaced battery.
+* Other relevant battery disclosures.
+
+F. Other Features
+
+* Speakers.
+* Microphone.
+* Charging port.
+* Buttons.
+* Vibration.
+* Account/device management lock.
+* Other model-specific functionality.
+
+Use consistent statuses:
+
+* Working / Passed.
+* Not Working / Failed.
+* Replaced.
+* Not Tested.
+* Not Disclosed.
+* Not Applicable.
+
+Never make Not Tested look like Passed.
+
+Never display Fully Functional when important checks are incomplete, failed or undisclosed.
+
+Calculate the overall functionality summary from the actual underlying test results.
+
+For example, if the touchscreen, camera and network have not been tested, do not show a green Fully Functional badge.
+
+Use an honest summary such as Partially Tested or Some Checks Not Completed.
+
+Vendor-reported information must remain clearly identified as vendor-reported.
+
+⸻
+
+PART 6: ACTUAL DEVICE PHOTOGRAPHS
+
+The customer recording shows unrelated images appearing in the iPhone product gallery, including screenshots and a chair.
+
+This is unacceptable for a marketplace built around transparency.
+
+Every physical device must have its own actual photographs.
+
+For phones, require clear photographs of:
+
+* Front.
+* Back.
+* Side/frame.
+
+Require photographs of disclosed defects where relevant.
+
+Allow additional photographs for:
+
+* Scratches.
+* Cracks.
+* Screen condition.
+* Camera condition.
+* Replaced components.
+* Other visible issues.
+
+For every physical unit:
+
+* Show image previews.
+* Allow replacement and removal before publishing.
+* Allow image reordering.
+* Associate each image with the correct physical unit and colour.
+* Never reuse images belonging to another unit.
+* Never display generic stock images as genuine unit photographs.
+* Never publish broken or empty image references.
+* Never call a placeholder an actual device photograph.
+
+Require vendors to confirm that photographs represent the exact physical unit being listed.
+
+If an existing image-classification service can flag unrelated photographs, use it appropriately. Do not invent an AI image-verification service.
+
+If automated checking is unavailable, use an honest vendor declaration and an appropriate manual review process.
+
+⸻
+
+PART 7: CATEGORY-SPECIFIC PRODUCT SYSTEM
+
+UrPlug must not treat every product as a phone.
+
+A phone, laptop, camera, PlayStation, charger, phone pouch and screen protector have different specifications and buying considerations.
+
+Build one reusable category-aware product system.
+
+The selected category must determine:
+
+* Vendor upload fields.
+* Required specifications.
+* Cosmetic grade options.
+* Testing checklist.
+* Required photographs.
+* Customer-facing specifications.
+* Search filters.
+* Product-card information.
+* Compatibility information.
+* Relevant recommendations.
+
+Do not display irrelevant phone fields on other categories.
+
+7.1 Phones
+
+Display:
+
+* Brand and model.
+* Regional version.
+* Hardware model number.
+* Part number/region code.
+* Storage.
+* Colour.
+* Battery health.
+* Battery cycle count.
+* SIM/network compatibility.
+* eSIM/physical SIM support.
+* Screen condition.
+* Camera condition.
+* Biometrics.
+* Repairs.
+* Replaced components.
+* Cosmetic grade.
+
+7.2 Laptops
+
+Display:
+
+* Brand and model.
+* Processor and generation.
+* RAM.
+* Storage type and capacity.
+* Graphics.
+* Screen size and resolution.
+* Keyboard layout.
+* Operating system.
+* Battery health and cycle count where available.
+* Battery condition.
+* Ports and connectivity.
+* Webcam.
+* Microphone.
+* Speakers.
+* Charger and included accessories.
+* Cosmetic condition.
+* Functionality.
+* Repair history.
+* Replaced components.
+
+7.3 Tablets
+
+Display:
+
+* Model.
+* Storage.
+* RAM where relevant.
+* Screen size.
+* Wi-Fi or cellular version.
+* SIM/eSIM support where applicable.
+* Battery health and cycle count where available.
+* Screen condition.
+* Camera.
+* Biometrics.
+* Stylus compatibility and inclusion.
+* Repairs and replaced components.
+
+7.4 Smartwatches
+
+Display:
+
+* Brand and model.
+* Size.
+* Case material.
+* Colour.
+* GPS or cellular version.
+* Battery health where available.
+* Battery condition.
+* Strap/band condition.
+* Charger included.
+* Account/activation lock status.
+* Screen condition.
+* Functionality.
+* Cosmetic grade.
+
+7.5 Audio Devices
+
+Display:
+
+* Brand and model.
+* Product type.
+* Headphones, earbuds or speakers.
+* Connectivity.
+* Noise cancellation where applicable.
+* Microphone functionality.
+* Battery condition/runtime where available.
+* Charging case information where applicable.
+* Included accessories.
+* Physical condition.
+* Functional tests.
+
+7.6 Cameras
+
+Display:
+
+* Brand and model.
+* Camera type.
+* Sensor information.
+* Lens mount.
+* Included lens and accessories.
+* Megapixels where relevant.
+* Video capability.
+* Autofocus.
+* Stabilisation.
+* Screen and viewfinder condition.
+* Shutter count where supported.
+* Lens condition, including scratches, haze or fungus.
+* Sensor condition.
+* Battery information where available.
+* Connectivity.
+* Ports.
+* Cosmetic grade.
+* Repair history.
+
+Do not force shutter count on camera models that do not expose reliable information.
+
+7.7 Gaming Consoles and PlayStation
+
+Display:
+
+* Console model and generation.
+* Model/revision number.
+* Digital or disc edition.
+* Storage.
+* Controller availability.
+* Disc-drive functionality where applicable.
+* HDMI and USB ports.
+* Connectivity.
+* Overheating/fan issues.
+* Controller button and analogue-stick functionality.
+* Account and console lock status.
+* Included cables and accessories.
+* Cosmetic and functional condition.
+
+7.8 Accessories
+
+Support:
+
+* Chargers.
+* Charging adapters.
+* Cables.
+* Power banks.
+* Phone cases.
+* Pouches.
+* Screen protectors.
+* Tempered glass.
+* Privacy screen protectors.
+* Matte protectors.
+* Hydrogel/film protectors.
+* Other compatible accessories.
+
+Chargers should show:
+
+* Wattage.
+* Connector type.
+* Charging standard.
+* Output.
+* Compatible devices.
+
+Cases and pouches should show:
+
+* Supported phone models.
+* Material.
+* Design.
+* Relevant features.
+
+Screen protectors must distinguish:
+
+* Privacy.
+* Tempered glass.
+* Matte.
+* Hydrogel/film.
+* Other supported types.
+
+Do not make accessory listings look like phone listings.
+
+⸻
+
+PART 8: CATEGORY-SPECIFIC CUSTOMER SHOPPING EXPERIENCES
+
+When customers select Chargers, show chargers.
+
+When they select Phone Cases and Pouches, show phone cases and pouches.
+
+When they select Screen Protectors, show screen protectors.
+
+When they select Cameras, show cameras.
+
+When they select Laptops, show laptops.
+
+Every category needs its own:
+
+* Category heading.
+* Product cards.
+* Filters.
+* Relevant attributes.
+* Product descriptions.
+* Images.
+* Sorting.
+* Search results.
+* Product-detail layout.
+
+For example, the screen-protector category should distinguish privacy protectors from tempered glass, matte and other options.
+
+Phone cases should be filterable by compatible phone model.
+
+Chargers should be filterable by connector, wattage, brand and compatibility.
+
+Do not mix unrelated products just because they belong to a broad accessories category.
+
+Compatible recommendations
+
+On a phone page, display optional accessories that genuinely work with that phone.
+
+Use actual compatibility data rather than guessing.
+
+Where appropriate, prioritise relevant products from the same vendor, without sacrificing compatibility or relevance.
+
+If a customer selects an accessory category, make that category the primary shopping experience.
+
+⸻
+
+PART 9: REDESIGN CUSTOMER PRODUCT PAGES
+
+Use the information collected during upload to create clear, accurate customer-facing pages.
+
+Customers should understand what they are buying without becoming technicians.
+
+9.1 Phone product page
+
+Prioritise:
+
+1. Actual product photographs.
+2. Product name.
+3. Regional version badge.
+4. Price.
+5. Vendor information.
+6. Colour selection.
+7. Storage selection.
+8. Condition/grade.
+9. Battery health.
+10. Battery cycle count.
+11. Exact physical-unit availability.
+12. Network/SIM compatibility.
+
+Place the regional version close to the product name.
+
+Example:
+
+Apple iPhone 14 Pro Max
+
+US Version · LL/A
+
+Battery Health: 89%.
+
+Battery Cycle Count: 420 CC.
+
+Populate actual values from the saved listing and device record.
+
+Provide expandable detailed specifications and testing information.
+
+Clearly identify information as:
+
+* Manufacturer catalogue information.
+* Vendor-provided information.
+* Independently verified information, only where actual verification occurred.
+* Not Tested.
+* Not Disclosed.
+* Not Available.
+
+Do not display verification badges merely because a vendor entered information.
+
+9.2 Other categories
+
+Use the appropriate category-specific customer layout.
+
+Laptop pages prioritise processor, RAM, storage, display and battery.
+
+Camera pages prioritise sensor, lens, shutter count where available, condition and functionality.
+
+Watch pages prioritise model, size, connectivity, battery and activation lock.
+
+Console pages prioritise model, edition, storage, controller and functionality.
+
+Do not use the same generic phone-style detail page for every category.
+
+⸻
+
+PART 10: MAKE VENDOR UPLOAD SIMPLE
+
+The current upload form has too many opportunities for repetitive manual entry.
+
+Improve it using:
+
+* Automatic model specifications.
+* Selectable options rather than unnecessary free-text fields.
+* Grouped technical information.
+* Simple explanations of technical terms.
+* Hidden non-applicable fields.
+* Not Tested, Not Available and Not Disclosed options.
+* Clear mandatory-field indicators.
+* A progress indicator.
+* Reliable draft saving.
+* Data preservation when moving between stages.
+* An accurate final preview.
+
+Use progressive disclosure.
+
+Show important information first and allow advanced technical details to expand when necessary.
+
+The objective is to make accurate listings easier to create, not to make vendors complete an exhausting technical examination.
+
+⸻
+
+PART 11: FIX MOBILE INPUT ZOOMING
+
+The vendor recording shows that the screen zooms when a vendor taps an input field.
+
+Fix this across the vendor upload process and relevant forms.
+
+For iPhone Safari:
+
+* Ensure input, select and textarea text is at least 16px.
+* Use responsive control widths.
+* Prevent horizontal overflow.
+* Use the correct responsive viewport configuration.
+* Prevent unnecessary layout shifts when the keyboard opens.
+* Preserve scroll position.
+* Keep focused fields visible.
+* Ensure sticky buttons do not cover the keyboard or input.
+* Make typing comfortable without manual pinch-zooming.
+
+Do not disable accessibility zoom or prevent users from manually enlarging the page.
+
+Test on mobile widths of 360px, 390px and 430px, including iPhone Safari.
+
+Also test tablet and desktop.
+
+⸻
+
+PART 12: REMOVE THE TWO REDUNDANT POLICY/LEGAL UI ELEMENTS
+
+Inspect the annotated reference image if available and identify the exact two repeated elements.
+
+Remove the redundant repeated policy/legal shortcuts from the screens where they keep appearing.
+
+Rules, privacy information, terms and policies must remain accessible through:
+
+* Website footer.
+* Customer account/profile area.
+
+Do not delete the underlying policy pages or legally necessary disclosures.
+
+Do not remove information customers need to make purchase decisions.
+
+Remove the repeated shortcuts, not the policies themselves.
+
+If the red annotations are not available, inspect the current implementation and identify duplicated policy/legal shortcuts. Do not guess and delete unrelated controls.
+
+⸻
+
+PART 13: AUTHENTICITY, CONDITION AND TRUST LANGUAGE
+
+UrPlug is a marketplace for genuine, original devices and gadgets.
+
+Do not allow counterfeit, fake, cloned or falsely described products to be published.
+
+Do not allow refurbished or reconditioned products to be presented as ordinary original pre-owned stock.
+
+Do not allow unauthorised body-converted/customised builds to be presented as standard original devices.
+
+A genuine regional version must not be treated as counterfeit simply because it is from China, the US or another market.
+
+Keep these concepts separate:
+
+* Authenticity.
+* Regional version.
+* Cosmetic grade.
+* Technical functionality.
+* Repair history.
+* Replaced components.
+
+A genuine pre-owned phone can have a replaced component or disclosed repair history. Disclose this accurately.
+
+Apply UrPlug’s actual eligibility rules consistently. If a questionable repair or modification needs administrator review, hold the listing rather than silently approving it.
+
+Never make unsupported claims such as:
+
+* Independently inspected by UrPlug.
+* UrPlug certified.
+* Fully verified device.
+* Guaranteed original parts.
+
+Only display these claims when an actual process supports them.
+
+⸻
+
+PART 14: WARRANTY, RETURNS AND REVIEWS
+
+The recording shows a warranty inconsistency.
+
+The vendor form displays a three-month warranty while the customer page displays six months.
+
+Correct this.
+
+There must be one reliable source of truth for warranty duration and terms.
+
+The customer page must display the actual warranty offered and approved for the relevant listing/vendor.
+
+Do not hardcode a six-month warranty.
+
+Do not display a warranty the vendor has not offered.
+
+Keep vendor warranty separate from UrPlug’s buyer-protection and eligible-return policies.
+
+Preserve the applicable 30-day eligible returns policy and its actual terms.
+
+Preserve the 24-hour post-delivery inspection process.
+
+The inspection countdown must start only after verified physical delivery or pickup confirmation through the customer or authorised delivery-confirmation process.
+
+A vendor must not be able to start the timer.
+
+Do not imply that every return is guaranteed regardless of reason when the policy only covers eligible circumstances.
+
+Reviews
+
+Only eligible customers who successfully completed a purchase may submit reviews.
+
+* Hide review submission from ineligible visitors.
+* Require authentication.
+* Verify successful purchase eligibility on the backend.
+* Tie reviews to the relevant purchase/product.
+* Prevent vendors from editing or creating buyer reviews.
+* Do not allow users to self-declare verified-buyer status.
+* Do not generate fake ratings or review counts.
+
+Display real review totals and verified-buyer status only where supported by database records.
+
+⸻
+
+PART 15: SERVICE FEES AND TRANSACTION PRICING
+
+This section introduces the updated official UrPlug service-fee structure.
+
+Implement these exact rates and caps throughout the entire application.
+
+Do not use the previous fee values.
+
+15.1 Official vendor service fee
+
+Vendor service fee: 0.7%
+
+Maximum charge: ₦2,500 per vendor order.
+
+The vendor fee must never exceed ₦2,500 for the same vendor order, regardless of the merchandise value.
+
+Formula:
+
+Vendor fee = the lower of:
+
+* Eligible vendor merchandise subtotal × 0.007.
+* ₦2,500.
+
+Example:
+
+Eligible vendor merchandise subtotal	Vendor fee
+₦50,000	₦350
+₦100,000	₦700
+₦200,000	₦1,400
+₦300,000	₦2,100
+₦400,000	₦2,500
+₦500,000	₦2,500
+₦1,000,000	₦2,500
+
+At ₦400,000, the calculated 0.7% is ₦2,800, but the vendor must only pay ₦2,500.
+
+The cap is absolute.
+
+15.2 Official customer service fee
+
+Customer service fee: 0.3%
+
+Maximum charge: ₦1,500 per parent checkout.
+
+The customer service fee must never exceed ₦1,500 for one parent checkout.
+
+Formula:
+
+Customer service fee = the lower of:
+
+* Eligible checkout merchandise subtotal × 0.003.
+* ₦1,500.
+
+Example:
+
+Eligible checkout merchandise subtotal	Customer fee
+₦50,000	₦150
+₦100,000	₦300
+₦200,000	₦600
+₦300,000	₦900
+₦400,000	₦1,200
+₦500,000	₦1,500
+₦1,000,000	₦1,500
+
+The cap is absolute.
+
+15.3 Define the calculation base correctly
+
+Both fees must be calculated from the eligible merchandise value after applicable discounts.
+
+Exclude:
+
+* Delivery charges.
+* Shipping charges.
+* Separately stated taxes.
+* Other non-merchandise charges.
+
+Do not charge a service fee on the delivery fee.
+
+For a multi-vendor checkout:
+
+* Calculate the vendor fee separately for each vendor’s eligible merchandise subtotal.
+* Apply the ₦2,500 vendor cap separately to each vendor’s order.
+* Calculate the customer service fee once on the entire eligible parent-checkout merchandise subtotal.
+* Apply the ₦1,500 customer cap once to that parent checkout.
+
+Do not multiply the customer cap by the number of vendors.
+
+Do not allow the customer to avoid the intended cap through an accidental frontend calculation or the vendor to be charged multiple times for the same vendor order.
+
+Use the authoritative parent checkout and vendor suborder relationships.
+
+Ensure retries, split orders and payment attempts cannot duplicate service fees.
+
+15.4 Fee examples for customers and vendors
+
+For a ₦100,000 eligible merchandise purchase from one vendor:
+
+* Vendor service fee: ₦700.
+* Customer service fee: ₦300.
+* Combined service-fee revenue: ₦1,000.
+
+For a ₦500,000 eligible merchandise purchase from one vendor:
+
+* Vendor service fee: ₦2,500.
+* Customer service fee: ₦1,500.
+* Combined service-fee revenue: ₦4,000.
+
+These figures exclude the actual payment provider charges and other costs.
+
+15.5 Explain the vendor fee
+
+The vendor must understand what the 0.7% service fee supports.
+
+Use clear, human language.
+
+Suggested explanation:
+
+“UrPlug charges a 0.7% marketplace service fee, capped at ₦2,500 per order. This helps support the services that make it possible for you to sell through UrPlug, including marketplace operations, payment processing contributions, secure transaction management, order coordination, customer support, vendor support, dispute handling, platform maintenance, security, marketing and promotional activities that help attract buyers to the marketplace.”
+
+Make it clear that the service fee is not simply a listing charge.
+
+It supports the marketplace services vendors use when selling through UrPlug.
+
+Show vendors:
+
+* Merchandise subtotal.
+* Service-fee rate.
+* Calculated service fee.
+* Applicable cap.
+* Actual fee deducted.
+* Estimated vendor payout.
+* Any other authorised deductions, shown separately.
+
+Do not hide deductions inside the payout calculation.
+
+15.6 Explain the customer service fee
+
+Use this explanation at checkout:
+
+“UrPlug charges a 0.3% customer service fee, capped at ₦1,500 per checkout. This helps support the marketplace services behind your purchase, including secure payment processing contributions, transaction coordination, customer support, platform security, order management, dispute assistance, platform maintenance and improvements that help make buying through UrPlug more transparent and reliable.”
+
+Show the customer:
+
+* Product subtotal.
+* Discounts.
+* Customer service fee.
+* Delivery charge.
+* Applicable taxes.
+* Total payable.
+
+Do not hide the service fee until after payment.
+
+Do not introduce a surprise charge after checkout.
+
+15.7 What service fees help fund
+
+The service-fee revenue supports UrPlug’s operating costs, including:
+
+1. Payment processing contributions.
+2. Payment transaction monitoring and reconciliation.
+3. Platform hosting and infrastructure.
+4. Database and storage costs.
+5. Software maintenance and security.
+6. Customer service.
+7. Vendor support and onboarding.
+8. Order coordination.
+9. Dispute administration and investigation.
+10. Fraud prevention and transaction monitoring.
+11. Marketplace marketing and customer acquisition.
+12. Vendor promotion and marketplace campaigns.
+13. Product improvements and development.
+14. Operational administration.
+15. Compliance and relevant professional services.
+
+Do not claim that every naira of service-fee revenue is allocated to one specific expense unless the actual accounting system supports that claim.
+
+These are the business purposes supported by service-fee revenue.
+
+Do not present promotional services as a guaranteed benefit to every vendor unless a specific promotion has actually been purchased or granted.
+
+15.8 Payment processing fee treatment
+
+Payment provider charges must be accounted for separately internally, even though service-fee revenue helps support them.
+
+Do not confuse:
+
+* UrPlug customer service fee.
+* UrPlug vendor service fee.
+* Payment provider processing fee.
+* Vendor payout/transfer fee.
+* Refund-related charges.
+* Delivery charge.
+* Tax.
+
+They are different financial items.
+
+The service fees are UrPlug marketplace revenue.
+
+Payment processing and payout charges are provider costs.
+
+Use actual Bachs pricing and actual transaction records. Do not invent a processing fee percentage.
+
+The previous proposed provider-cost sharing arrangement must not be hardcoded without verification.
+
+Implement a configurable payment-cost allocation system that allows authorised Super Admins to define how actual provider charges are funded between:
+
+* UrPlug.
+* Vendor.
+* Customer.
+
+The allocation percentages must total 100%.
+
+If the provider supports transaction-level fee reporting, use actual reported charges.
+
+If exact charges are not available until settlement, reconcile them when the provider reports them.
+
+The system must not charge a separate additional gateway fee to customers or vendors without an explicit, approved, clearly disclosed pricing rule.
+
+Avoid double-charging.
+
+If provider charges are allocated through the service fees, do not add them again as an extra fee.
+
+If a separately itemised gateway fee is later legally and commercially approved, it must be shown before payment and configured by Super Admin.
+
+If the payment-cost allocation is not configured, do not invent a default percentage. Disable live payment processing until a valid approved configuration exists, or use a clearly defined, legally approved existing configuration.
+
+15.9 Fee administration and change control
+
+Create a Super Admin fee-settings area.
+
+It should allow authorised administrators to manage:
+
+* Vendor service-fee rate.
+* Vendor service-fee cap.
+* Customer service-fee rate.
+* Customer service-fee cap.
+* Calculation base.
+* Provider-cost allocation.
+* Effective date.
+* Fee configuration history.
+
+Initial production defaults must be:
+
+Setting	Initial value
+Vendor service fee	0.7%
+Vendor cap	₦2,500
+Customer service fee	0.3%
+Customer cap	₦1,500
+
+Do not allow ordinary vendors, customer-service agents or unauthorised staff to change fees.
+
+Require appropriate Super Admin authorisation and audit logging for changes.
+
+Fee changes must apply prospectively to new checkouts.
+
+Existing paid orders must retain their original fee snapshot.
+
+Never silently recalculate a completed order using a new fee configuration.
+
+15.10 Fee display and vendor statements
+
+Show the vendor fee in:
+
+* Vendor checkout/order records where appropriate.
+* Vendor order details.
+* Vendor earnings.
+* Vendor payout statements.
+* Vendor transaction history.
+* Relevant downloadable statements.
+
+Show the customer fee in:
+
+* Checkout summary.
+* Payment confirmation.
+* Customer order details.
+* Customer transaction history.
+* Receipts.
+
+All displayed values must come from the same backend calculation.
+
+Do not independently calculate slightly different fees in the frontend.
+
+15.11 Refunds, cancellations and reversals
+
+Implement clear and consistent fee treatment for:
+
+* Full refunds.
+* Partial refunds.
+* Cancelled orders.
+* Failed payments.
+* Reversed payments.
+* Disputed orders.
+* Vendor payout reversals.
+
+Do not assume payment provider processing charges are refundable.
+
+Use actual provider refund and fee behaviour.
+
+Do not retain a service fee in a situation where the approved refund policy requires it to be returned.
+
+For partial refunds, calculate any relevant fee reversal using the saved original order fee calculation and approved refund rules.
+
+Ensure the system cannot refund more than the eligible amount.
+
+Do not create duplicate fee refunds when webhooks or refund requests are retried.
+
+All financial adjustments must be recorded in the ledger and reconciled.
+
+15.12 Do not promise profitability
+
+The fee rates and caps are fixed product-pricing rules, not proof that every transaction is profitable.
+
+Track actual costs and contribution margins.
+
+Report:
+
+* Gross service-fee revenue.
+* Actual provider processing costs.
+* Actual payout costs.
+* Refund-related costs.
+* Dispute-related costs.
+* Other variable transaction costs.
+* Contribution after variable costs.
+* Operating expenses.
+* Net operating performance.
+
+Do not treat customer funds or vendor funds awaiting settlement as UrPlug revenue.
+
+Maintain a clear separation between:
+
+* Marketplace revenue.
+* Vendor payable balances.
+* Customer refund liabilities.
+* Provider fees.
+* Operating expenses.
+
+Provide financial reporting that allows UrPlug to determine whether its pricing is sustainable.
+
+⸻
+
+PART 16: DELIVERY FEES
+
+Preserve the existing delivery pricing rule:
+
+Maximum customer delivery charge: ₦3,500 per parent checkout.
+
+Do not multiply this cap by the number of vendors in a multi-vendor checkout.
+
+If actual delivery costs exceed the customer-facing cap, account for the difference internally or through an explicitly approved business arrangement.
+
+Do not silently charge customers more than the displayed delivery amount.
+
+Keep delivery charges separate from marketplace service fees.
+
+Do not calculate vendor or customer service fees on delivery charges.
+
+Display delivery pricing clearly before payment.
+
+⸻
+
+PART 17: BACHS PAYMENT INTEGRATION AND CONDITIONAL PAYMENT RELEASE
+
+Use Bachs as the intended payment provider for this implementation.
+
+Do not reintroduce Paystack as a replacement or create a second live payment integration unless explicitly authorised.
+
+Inspect the existing Bachs integration and its actual technical documentation before making changes.
+
+Do not assume that ordinary payment collection or split payments automatically provide conditional payment holding.
+
+The required commercial and technical flow is:
+
+1. Customer places an order.
+2. Customer pays.
+3. Bachs confirms the payment through a verified provider event.
+4. Funds remain unavailable for ordinary vendor withdrawal during the applicable protection process, subject to the provider’s actual supported and legally approved arrangement.
+5. Vendor fulfils the order.
+6. Customer confirms physical receipt through the authorised process.
+7. The 24-hour inspection period begins.
+8. If the customer accepts the device, the system proceeds with the authorised vendor payout.
+9. If the customer reports an eligible issue or opens a dispute, the relevant payout is held pending resolution.
+
+The vendor must not be able to start the inspection timer.
+
+Do not release payment merely because checkout was completed.
+
+Do not claim that funds are held in legal escrow unless the provider’s legal structure, custody arrangement and UrPlug’s own legal position support that claim.
+
+Confirm:
+
+* Where funds are held.
+* Which regulated entity holds them.
+* Whether conditional release is actually supported.
+* Whether delayed settlement is supported.
+* Whether vendor-specific payouts are supported.
+* How refunds work.
+* How disputes and reversals work.
+* What fees apply.
+
+Implement:
+
+* Verified webhook signatures.
+* Idempotent webhook processing.
+* Payment reconciliation.
+* Duplicate-payment prevention.
+* Refund handling.
+* Failed-payment recovery.
+* Transaction references.
+* Vendor payout records.
+* Daily batch payout support where already planned.
+* Proper ledger entries.
+* Secure audit trails.
+
+Do not create fake successful payment statuses.
+
+Do not release vendor funds based on an unverified frontend event.
+
+If Bachs cannot support the required conditional holding/release flow under a suitable arrangement, identify this as a launch blocker. Do not simulate it.
+
+⸻
+
+PART 18: CUSTOMER ACCOUNT, VENDOR DASHBOARD AND ORDER EXPERIENCE
+
+Preserve existing account and order functionality while ensuring all relevant information is connected.
+
+Vendor dashboard should provide clear access to:
+
+* Overview.
+* Products.
+* Orders.
+* Messages.
+* More.
+
+Orders and messages should open as full-page experiences, not awkward half-screen drawers or bottom sheets where a full-page route is appropriate.
+
+Vendor order details must show:
+
+* Customer order information.
+* Exact purchased device/configuration.
+* Relevant disclosures.
+* Price.
+* Vendor service fee.
+* Delivery details.
+* Payment status.
+* Inspection status.
+* Payout status.
+
+Vendors must not be able to alter historical order details or initiate customer inspection periods.
+
+Customer order details must show the exact purchased unit, its original specifications, disclosures, warranty snapshot and applicable payment/fee information.
+
+Do not allow a vendor’s later product edits to rewrite a customer’s historical order.
+
+Preserve messages and order histories.
+
+Keep full-page navigation usable on mobile, tablet and desktop.
+
+⸻
+
+PART 19: BACKEND, DATABASE AND LEDGER IMPLEMENTATION
+
+Audit the existing database before changing it.
+
+Implement the required changes using the current Drizzle ORM and PostgreSQL architecture.
+
+Preserve existing data and relationships.
+
+Use safe migrations and appropriate backfills.
+
+The data model must properly support:
+
+* Product categories and subcategories.
+* Product model catalogue.
+* Model-specific colours.
+* Model-specific configurations.
+* Manufacturer specifications.
+* Model and part numbers.
+* Regional-version mapping.
+* Individual physical-device inventory records.
+* Secure IMEI and serial identifiers.
+* Battery health.
+* Battery cycle count.
+* Device functionality/test results.
+* Repair and replaced-component disclosures.
+* Category-specific attributes.
+* Actual device photographs.
+* Configuration-specific price and stock.
+* Warranty terms.
+* Historical order snapshots.
+* Customer service-fee configuration.
+* Vendor service-fee configuration.
+* Fee caps.
+* Provider-cost allocation.
+* Provider transaction costs.
+* Vendor settlement records.
+* Refunds and reversals.
+* Financial ledger entries.
+* Fee configuration history.
+* Audit records.
+
+The backend must be the source of truth for:
+
+* Stock.
+* Product availability.
+* Prices.
+* Product configurations.
+* Warranty duration.
+* Device disclosures.
+* Order snapshots.
+* Service-fee calculations.
+* Fee caps.
+* Payment costs.
+* Vendor balances.
+* Customer refund liabilities.
+
+Do not calculate financial fees independently in multiple frontend components.
+
+Create one authoritative backend fee-calculation service.
+
+Use integer kobo or another safe money representation. Avoid floating-point arithmetic for naira calculations.
+
+Apply the correct rounding rule consistently and document it.
+
+Ensure retries, concurrency and duplicate webhooks cannot create duplicate charges, payouts, refunds or ledger entries.
+
+Preserve order snapshots so historical transactions remain accurate.
+
+Protect sensitive device identifiers with encryption, access controls and secure logging.
+
+⸻
+
+PART 20: VISUAL AND CONVERSION DESIGN STANDARD
+
+Use UrPlug’s existing brand identity consistently.
+
+Make the design premium, clean, clear and mobile-first.
+
+Do not introduce unnecessary design complexity.
+
+Use clear hierarchy, sensible spacing, readable labels and helpful empty states.
+
+The vendor should understand what to do without needing UrPlug support.
+
+The customer should understand the product without having to ask the vendor basic questions the listing should already answer.
+
+Review the entire experience as a professional digital marketer.
+
+For every product category, check:
+
+* Is the product title clear?
+* Is the exact model identifiable?
+* Is the regional version clear where relevant?
+* Are important specifications visible?
+* Are photographs genuine?
+* Is condition understandable?
+* Are faults and replaced parts disclosed?
+* Is the price clear?
+* Are compatibility details visible?
+* Are warranty and return terms accurate?
+* Are recommendations relevant?
+* Are service fees transparent?
+* Is the purchase action easy to reach on mobile?
+
+Do not use marketing copy to conceal missing information.
+
+UrPlug’s central promise remains:
+
+Know Exactly What You’re Buying.
+
+⸻
+
+PART 21: END-TO-END QUALITY ASSURANCE
+
+Do not declare this work complete after checking the visual design.
+
+Test the actual application and backend.
+
+Test 1: Phone upload
+
+Select a real supported phone model.
+
+Confirm that UrPlug automatically loads the correct colours, storage and specifications.
+
+Confirm vendors cannot freely create arbitrary official colour options.
+
+Add a physical unit and confirm the inventory is correctly recorded.
+
+Test 2: Regional version
+
+Enter a supported Apple part number with an LL/A suffix and the relevant hardware model number.
+
+Confirm that the regional version is identified using reliable model-specific mapping.
+
+Confirm that the customer sees the regional label near the product name.
+
+Confirm that the system does not display “Made in USA”.
+
+Test an unrecognised regional code and ensure it displays Region Not Confirmed.
+
+Confirm that IMEI and serial numbers are not publicly exposed.
+
+Test 3: Battery information
+
+Enter battery health and battery cycle count separately.
+
+Confirm that they are saved separately and displayed separately.
+
+Test unavailable cycle-count information.
+
+Confirm no invented value appears.
+
+Test 4: Device testing
+
+Mark some features Working and others Not Tested.
+
+Confirm the customer-facing summary does not falsely display Fully Functional.
+
+Confirm the detailed test results match the summary.
+
+Test 5: Product photography
+
+Upload actual unit photographs.
+
+Confirm every photograph is associated with the correct physical unit and colour.
+
+Test missing photographs and unrelated test images.
+
+Confirm that placeholder or unrelated images cannot be displayed as actual device photographs.
+
+Test 6: Mobile typing
+
+Test the complete upload process on iPhone Safari.
+
+Tap every input type.
+
+Confirm the screen does not automatically zoom, jump or become unstable.
+
+Confirm the keyboard does not hide the focused input or important buttons.
+
+Test 7: Warranty
+
+Select a three-month warranty.
+
+Confirm the customer page displays three months.
+
+Change the duration and confirm the customer page updates correctly.
+
+Confirm there is no hardcoded six-month warranty.
+
+Test 8: Category-specific experiences
+
+Create listings for:
+
+* Phone.
+* Laptop.
+* Smartwatch.
+* Camera.
+* PlayStation.
+* Charger.
+* Phone case.
+* Screen protector.
+
+Confirm every category displays the correct fields, specifications, photos, filters and customer-facing layout.
+
+Confirm that the screen-protector page shows screen protectors, not unrelated phones.
+
+Test 9: Stock
+
+Test different colour, storage and configuration combinations.
+
+Confirm that only real available combinations can be purchased.
+
+Confirm selling one physical unit reduces only its correct inventory.
+
+Confirm sold-out combinations cannot be purchased.
+
+Test 10: Reviews
+
+Confirm that only eligible successful buyers can submit reviews.
+
+Confirm there are no fake review counts or unsupported verification badges.
+
+Test 11: Vendor service-fee calculation
+
+Test these merchandise subtotals:
+
+* ₦50,000.
+* ₦100,000.
+* ₦200,000.
+* ₦300,000.
+* ₦400,000.
+* ₦500,000.
+* ₦1,000,000.
+
+Confirm the rate is 0.7%.
+
+Confirm the vendor fee never exceeds ₦2,500 per vendor order.
+
+Test 12: Customer service-fee calculation
+
+Test these merchandise subtotals:
+
+* ₦50,000.
+* ₦100,000.
+* ₦200,000.
+* ₦300,000.
+* ₦400,000.
+* ₦500,000.
+* ₦1,000,000.
+
+Confirm the rate is 0.3%.
+
+Confirm the customer fee never exceeds ₦1,500 per parent checkout.
+
+Test 13: Multi-vendor checkout
+
+Create a checkout with more than one vendor.
+
+Confirm:
+
+* Vendor fees are calculated separately for each vendor.
+* Each vendor cap applies separately.
+* Customer service fee is calculated once for the parent checkout.
+* Customer cap applies once.
+* Delivery cap is not multiplied by vendor count.
+* No fee is duplicated through suborders or retries.
+
+Test 14: Payment and provider costs
+
+Confirm that actual Bachs charges are recorded and reconciled.
+
+Confirm service fees are not confused with provider fees.
+
+Confirm provider charges are not double-collected.
+
+Confirm no invented provider percentage is used.
+
+Confirm payment processing cannot proceed with an invalid fee-allocation configuration.
+
+Test 15: Refunds and cancellations
+
+Test full and partial refunds.
+
+Confirm the correct fee treatment is applied.
+
+Confirm actual provider charges are reconciled.
+
+Confirm no duplicate refunds or ledger entries are created.
+
+Test 16: Financial ledger
+
+Confirm that:
+
+* Service-fee revenue is recorded correctly.
+* Provider charges are recorded separately.
+* Vendor payables are separate from UrPlug revenue.
+* Customer refund liabilities are separate.
+* Vendor payouts are correctly recorded.
+* Historical order fee snapshots remain unchanged.
+
+Test 17: Delivery pricing
+
+Confirm the customer delivery charge never exceeds ₦3,500 per parent checkout under the approved rule.
+
+Confirm the service fees exclude delivery charges.
+
+Test 18: Policy shortcuts
+
+Confirm the two redundant repeated policy/legal elements have been removed.
+
+Confirm policies remain accessible through the footer and profile area.
+
+Test 19: Responsive experience
+
+Test:
+
+* 360px mobile.
+* 390px mobile.
+* 430px mobile.
+* Tablet.
+* Desktop.
+
+Check layout, navigation, forms, product grids, checkout, order details and category pages.
+
+⸻
+
+PART 22: FINAL IMPLEMENTATION AND DELIVERY REPORT
+
+Before finishing:
+
+1. Inspect every affected frontend route.
+2. Inspect every affected backend endpoint.
+3. Inspect database migrations.
+4. Test vendor uploads and edits.
+5. Test customer-facing product pages.
+6. Test category browsing and filters.
+7. Test inventory and stock updates.
+8. Test payment and fee calculations.
+9. Test payment reconciliation.
+10. Test refunds and payouts.
+11. Test image storage and retrieval.
+12. Test product information consistency.
+13. Test mobile, tablet and desktop.
+14. Run available build, type-check, lint and automated tests.
+15. Fix regressions introduced by the changes.
+
+Do not replace functioning logic with static demo data.
+
+Do not claim a test passed unless it was actually run.
+
+Do not silently ignore failed tests.
+
+Do not leave unfinished buttons, dead links, fake data, temporary placeholder images or disconnected fields.
+
+If a model catalogue entry or external verification source is unavailable, make the system handle that honestly and provide an administrator workflow to complete it.
+
+If Bachs cannot provide the legally and technically appropriate conditional holding/release arrangement, identify it as a launch blocker. Do not simulate it.
+
+If the actual provider charges make the current pricing commercially unsustainable, report the measured contribution margin clearly. Do not secretly increase customer or vendor fees beyond the approved caps.
+
+REQUIRED FINAL REPORT
+
+When implementation is complete, give me:
+
+1. What was changed.
+2. Which frontend pages and components changed.
+3. Which backend services changed.
+4. Which database tables and migrations changed.
+5. How the product catalogue and category-specific attributes work.
+6. How regional version and battery information work.
+7. How the customer and vendor fee caps work.
+8. How Bachs processing costs are recorded and reconciled.
+9. Which end-to-end tests were actually completed.
+10. Which tests failed and how they were addressed.
+11. Any genuine launch blockers.
+12. Any external provider, legal or model-data dependency that still needs confirmation.
+
+FINAL INSTRUCTION
+
+Implement the entire improvement in the existing UrPlug codebase.
+
+Do not stop at an audit, proposal, design mock-up or superficial frontend adjustment.
+
+Do not omit any of the requirements above.
+
+Do not introduce unapproved fees.
+
+Do not exceed the ₦2,500 vendor service-fee cap or ₦1,500 customer service-fee cap.
+
+Do not change the 0.7% vendor rate or 0.3% customer rate without explicit authorisation.
+
+Make the vendor experience simpler, the customer experience clearer, the product information more trustworthy, the financial calculations consistent and the backend reliable.
+
+I want one complete, carefully implemented improvement pass, followed by a genuine end-to-end quality check. Do not declare the project complete until the work has actually been implemented and tested.

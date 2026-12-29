@@ -69,7 +69,7 @@ export const VendorsDirectoryView: React.FC<VendorsDirectoryViewProps> = ({
           </button>
           <h1 className="text-xl font-semibold text-[#211B2B]">Verified Vendors</h1>
           <p className="text-xs text-[#716B7B]">
-            Registered technology vendors across Nigeria vetted for foreign-used import records, social verification, and honest disclosures.
+            Registered technology vendors across Nigeria vetted for pre-owned import records, social verification, and honest disclosures.
           </p>
         </div>
 
@@ -175,9 +175,8 @@ export const VendorsDirectoryView: React.FC<VendorsDirectoryViewProps> = ({
                   <div className="text-xs text-[#716B7B] flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F5F0FF] text-[#211B2B] font-medium text-[11px]">
                       <MapPin className="w-3 h-3 text-[#A981FF]" />
-                      {getShortStateLabel(vendorState)}
+                      {v.city ? `${v.city}, ${getShortStateLabel(vendorState)}` : vendorState}
                     </span>
-                    <span className="truncate">{v.location}</span>
                     <span className="flex items-center gap-1 tabular-nums">
                       <Star className="w-3.5 h-3.5 text-[#A981FF]" />
                       {v.rating} ({v.completedOrders} orders)

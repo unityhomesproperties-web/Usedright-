@@ -338,7 +338,7 @@ export const WishlistModal: React.FC<WishlistModalProps> = ({
                       )}
                     </div>
                     <div className="text-[11px] text-[#716B7B]">
-                      {getShortStateLabel(vendor.state || vendor.location)} · {vendor.completedOrders} sales · {vendor.rating.toFixed(1)} rating
+                      {getShortStateLabel(vendor.state || vendor.location)} · {vendor.completedOrders ?? 0} sales · {Number(vendor.rating ?? 0).toFixed(1)} rating
                     </div>
                   </div>
                 </div>

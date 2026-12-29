@@ -20,6 +20,10 @@ export interface UserRecordDto {
   name: string;
   phone: string;
   state: string;
+  preferredDeliveryState?: string | null;
+  preferredDeliveryCity?: string | null;
+  locationSuggestionsEnabled?: boolean;
+  preferredLocationConfirmedAt?: string | null;
   role: string;
   isSuspended: boolean;
   sessionVersion: number;
@@ -44,6 +48,7 @@ export interface UserRecordDto {
     | 'verified'
     | 'passed'
     | 'failed'
+    | 'mismatch'
     | 'manual_review'
     | 'expired'
     | 'cancelled'
@@ -51,6 +56,9 @@ export interface UserRecordDto {
     | 'not_configured';
   ninLast4?: string | null;
   ninVerifiedName?: string | null;
+  verifiedLegalName?: string | null;
+  ninMismatchReported?: boolean;
+  ninMismatchNotes?: string | null;
   ninConsentRecordedAt?: string | null;
   livenessStatus?:
     | 'not_started'
@@ -410,6 +418,12 @@ export function toUserRecordDto(row: typeof users.$inferSelect): UserRecordDto {
     name: row.name,
     phone: row.phone || '',
     state: row.state || 'Lagos State',
+    preferredDeliveryState: row.preferredDeliveryState ?? null,
+    preferredDeliveryCity: row.preferredDeliveryCity ?? null,
+    locationSuggestionsEnabled: row.locationSuggestionsEnabled ?? true,
+    preferredLocationConfirmedAt: row.preferredLocationConfirmedAt
+      ? row.preferredLocationConfirmedAt.toISOString()
+      : null,
     role: row.role,
     isSuspended: row.isSuspended || row.restrictionStatus === 'suspended',
     sessionVersion: row.sessionVersion,
@@ -428,6 +442,9 @@ export function toUserRecordDto(row: typeof users.$inferSelect): UserRecordDto {
     ninStatus: canonicalNinStatus,
     ninLast4: row.ninLast4 ?? null,
     ninVerifiedName: row.ninVerifiedName ?? null,
+    verifiedLegalName: (row as any).verifiedLegalName ?? row.ninVerifiedName ?? null,
+    ninMismatchReported: Boolean((row as any).ninMismatchReported),
+    ninMismatchNotes: (row as any).ninMismatchNotes ?? null,
     ninConsentRecordedAt: row.ninConsentRecordedAt ? row.ninConsentRecordedAt.toISOString() : null,
     livenessStatus: (row.livenessStatus as UserRecordDto['livenessStatus']) || 'not_started',
     livenessAvatarConsent: Boolean(row.livenessAvatarConsent),

@@ -88,3 +88,24 @@ test('selectPopularDevices selects real existing listings deterministically with
   assert.equal(ids.size, 4);
   assert.ok(popular.every((d) => seed.listings.some((s) => s.id === d.id)));
 });
+
+test('selectPopularDevices balances ready_stock and preorder items across distinct vendors', () => {
+  const seed = createInitialMarketplaceState();
+  const base = seed.listings[0];
+  const mixed = [
+    { ...base, id: 'r1', sellerId: 'v1', sellerName: 'V1', views: 500, availabilityType: 'ready_stock' },
+    { ...base, id: 'r2', sellerId: 'v1', sellerName: 'V1', views: 490, availabilityType: 'ready_stock' },
+    { ...base, id: 'r3', sellerId: 'v2', sellerName: 'V2', views: 300, availabilityType: 'ready_stock' },
+    { ...base, id: 'p1', sellerId: 'v3', sellerName: 'V3', views: 100, availabilityType: 'preorder' },
+    { ...base, id: 'p2', sellerId: 'v4', sellerName: 'V4', views: 90, availabilityType: 'preorder' },
+  ] as any;
+  const picks = selectPopularDevices(mixed, 4);
+  assert.equal(picks.length, 4);
+  const preorderCount = picks.filter((p: any) => p.availabilityType === 'preorder').length;
+  const readyCount = picks.filter((p: any) => p.availabilityType !== 'preorder').length;
+  assert.ok(preorderCount >= 1, 'Expected at least 1 preorder item in Popular Devices');
+  assert.ok(readyCount >= 1, 'Expected at least 1 ready_stock item in Popular Devices');
+  const uniqueVendors = new Set(picks.map((p) => p.sellerId));
+  assert.ok(uniqueVendors.size >= 3, 'Expected vendor diversity in Popular Devices');
+});
+

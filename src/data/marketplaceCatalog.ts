@@ -22,11 +22,25 @@ import {
 } from './mockData';
 import { INITIAL_POLICIES } from './policiesCatalog';
 import { INITIAL_TABLET_LISTINGS } from './tabletListings';
-import { FLAGSHIP_IPHONE_15_PRO_MAX_LISTING } from './flagshipIphone15Data';
+import {
+  FLAGSHIP_IPHONE_15_PRO_LISTING,
+  FLAGSHIP_IPHONE_15_PRO_MAX_LISTING,
+} from './flagshipIphone15Data';
 import { RICH_NIGERIAN_CATALOG_ITEMS } from './richNigerianCatalog';
 import { sanitizeConditionText } from '../utils/simpleEnglish';
 import { isPositiveSpecNote } from '../utils/deviceCondition';
-import { sha256Hex } from '../utils/marketplace';
+import {
+  calculateBuyerServiceCharge,
+  calculateSellerServiceCharge,
+  FEE_CONFIG_VERSION,
+  MAX_CUSTOMER_FEE_NAIRA,
+  MAX_CUSTOMER_FEE_RATE,
+  MAX_VENDOR_FEE_NAIRA,
+  MAX_VENDOR_FEE_RATE,
+  MIN_CUSTOMER_FEE_NAIRA,
+  MIN_VENDOR_FEE_NAIRA,
+  sha256Hex,
+} from '../utils/marketplace';
 import {
   createOrderWarrantySnapshot,
   DEFAULT_WARRANTY_POLICY_CONFIG,
@@ -141,6 +155,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
 const SHOWCASE_CATEGORY_LISTINGS: DeviceListing[] = [
   ...RICH_NIGERIAN_CATALOG_ITEMS,
   FLAGSHIP_IPHONE_15_PRO_MAX_LISTING,
+  FLAGSHIP_IPHONE_15_PRO_LISTING,
   {
     id: 'dev-phone-ip13-demo',
     category: 'phones',
@@ -238,7 +253,7 @@ const SHOWCASE_CATEGORY_LISTINGS: DeviceListing[] = [
     repairHistory: [],
     warrantyDays: 30,
     warrantyPolicyNotes: '30-day hardware warranty plus 24-hour inspection period upon delivery.',
-    deliveryFee: 5000,
+    deliveryFee: 3500,
     freeDeliveryEligible: true,
     status: 'Active',
     createdAt: '2026-11-11T09:00:00Z',
@@ -410,7 +425,7 @@ const SHOWCASE_CATEGORY_LISTINGS: DeviceListing[] = [
     repairHistory: [],
     warrantyDays: 14,
     warrantyPolicyNotes: '14-day audio warranty.',
-    deliveryFee: 5000,
+    deliveryFee: 3500,
     freeDeliveryEligible: false,
     status: 'Active',
     createdAt: '2026-11-10T12:00:00Z',
@@ -595,7 +610,7 @@ const SHOWCASE_CATEGORY_LISTINGS: DeviceListing[] = [
     repairHistory: [],
     warrantyDays: 14,
     warrantyPolicyNotes: '14-day accessory warranty.',
-    deliveryFee: 5000,
+    deliveryFee: 3500,
     freeDeliveryEligible: false,
     status: 'Active',
     createdAt: '2026-11-06T09:00:00Z',
@@ -1019,38 +1034,38 @@ export function createInitialMarketplaceState(): MarketplaceState {
   const flagshipIphone15 = listings.find((l) => l.id === 'dev-phone-ip15-promax') || iphone13Demo;
   const s24Demo = listings.find((l) => l.id === 'ur-phone-s24-ultra') || s23Demo;
 
-  const defaultCustomerRate = 0.005;
-  const defaultVendorRate = 0.01;
+  const defaultCustomerRate = MAX_CUSTOMER_FEE_RATE;
+  const defaultVendorRate = MAX_VENDOR_FEE_RATE;
   const defaultFixedDeliveryFee = 3000;
 
   const ord128ItemPrice = flagshipIphone15.price;
-  const ord128CustomerFee = Math.round(ord128ItemPrice * defaultCustomerRate);
-  const ord128VendorFee = Math.round(ord128ItemPrice * defaultVendorRate);
+  const ord128CustomerFee = calculateBuyerServiceCharge(ord128ItemPrice, defaultCustomerRate, MAX_CUSTOMER_FEE_NAIRA, MIN_CUSTOMER_FEE_NAIRA);
+  const ord128VendorFee = calculateSellerServiceCharge(ord128ItemPrice, defaultVendorRate, MAX_VENDOR_FEE_NAIRA, MIN_VENDOR_FEE_NAIRA);
   const ord128Total = ord128ItemPrice + ord128CustomerFee + defaultFixedDeliveryFee;
 
   const ord131ItemPrice = 282000;
-  const ord131CustomerFee = Math.round(ord131ItemPrice * defaultCustomerRate);
-  const ord131VendorFee = Math.round(ord131ItemPrice * defaultVendorRate);
+  const ord131CustomerFee = calculateBuyerServiceCharge(ord131ItemPrice, defaultCustomerRate, MAX_CUSTOMER_FEE_NAIRA, MIN_CUSTOMER_FEE_NAIRA);
+  const ord131VendorFee = calculateSellerServiceCharge(ord131ItemPrice, defaultVendorRate, MAX_VENDOR_FEE_NAIRA, MIN_VENDOR_FEE_NAIRA);
   const ord131Total = ord131ItemPrice + ord131CustomerFee + defaultFixedDeliveryFee;
 
   const ord123ItemPrice = 280000;
-  const ord123CustomerFee = Math.round(ord123ItemPrice * defaultCustomerRate);
-  const ord123VendorFee = Math.round(ord123ItemPrice * defaultVendorRate);
+  const ord123CustomerFee = calculateBuyerServiceCharge(ord123ItemPrice, defaultCustomerRate, MAX_CUSTOMER_FEE_NAIRA, MIN_CUSTOMER_FEE_NAIRA);
+  const ord123VendorFee = calculateSellerServiceCharge(ord123ItemPrice, defaultVendorRate, MAX_VENDOR_FEE_NAIRA, MIN_VENDOR_FEE_NAIRA);
   const ord123Total = ord123ItemPrice + ord123CustomerFee + defaultFixedDeliveryFee;
 
   const ord119ItemPrice = macbookDemo.price;
-  const ord119CustomerFee = Math.round(ord119ItemPrice * defaultCustomerRate);
-  const ord119VendorFee = Math.round(ord119ItemPrice * defaultVendorRate);
+  const ord119CustomerFee = calculateBuyerServiceCharge(ord119ItemPrice, defaultCustomerRate, MAX_CUSTOMER_FEE_NAIRA, MIN_CUSTOMER_FEE_NAIRA);
+  const ord119VendorFee = calculateSellerServiceCharge(ord119ItemPrice, defaultVendorRate, MAX_VENDOR_FEE_NAIRA, MIN_VENDOR_FEE_NAIRA);
   const ord119Total = ord119ItemPrice + ord119CustomerFee + defaultFixedDeliveryFee;
 
   const ord102ItemPrice = s24Demo.price;
-  const ord102CustomerFee = Math.round(ord102ItemPrice * defaultCustomerRate);
-  const ord102VendorFee = Math.round(ord102ItemPrice * defaultVendorRate);
+  const ord102CustomerFee = calculateBuyerServiceCharge(ord102ItemPrice, defaultCustomerRate, MAX_CUSTOMER_FEE_NAIRA, MIN_CUSTOMER_FEE_NAIRA);
+  const ord102VendorFee = calculateSellerServiceCharge(ord102ItemPrice, defaultVendorRate, MAX_VENDOR_FEE_NAIRA, MIN_VENDOR_FEE_NAIRA);
   const ord102Total = ord102ItemPrice + ord102CustomerFee + defaultFixedDeliveryFee;
 
   const ordGiftItemPrice = macbookDemo.price;
-  const ordGiftCustomerFee = Math.round(ordGiftItemPrice * defaultCustomerRate);
-  const ordGiftVendorFee = Math.round(ordGiftItemPrice * defaultVendorRate);
+  const ordGiftCustomerFee = calculateBuyerServiceCharge(ordGiftItemPrice, defaultCustomerRate, MAX_CUSTOMER_FEE_NAIRA, MIN_CUSTOMER_FEE_NAIRA);
+  const ordGiftVendorFee = calculateSellerServiceCharge(ordGiftItemPrice, defaultVendorRate, MAX_VENDOR_FEE_NAIRA, MIN_VENDOR_FEE_NAIRA);
   const ordGiftTotal = ordGiftItemPrice + ordGiftCustomerFee + defaultFixedDeliveryFee;
 
   const orders: Order[] = [
@@ -1914,13 +1929,29 @@ export function createInitialMarketplaceState(): MarketplaceState {
   const feeConfig: PlatformFeeConfig = {
     customerFeeRate: defaultCustomerRate,
     vendorFeeRate: defaultVendorRate,
-    maxCustomerFeeRate: 0.005,
-    maxVendorFeeRate: 0.01,
-    effectiveDate: '2026-11-16',
+    customerFeeMinNaira: MIN_CUSTOMER_FEE_NAIRA,
+    customerFeeCapNaira: MAX_CUSTOMER_FEE_NAIRA,
+    vendorFeeMinNaira: MIN_VENDOR_FEE_NAIRA,
+    vendorFeeCapNaira: MAX_VENDOR_FEE_NAIRA,
+    maxCustomerFeeRate: MAX_CUSTOMER_FEE_RATE,
+    maxVendorFeeRate: MAX_VENDOR_FEE_RATE,
+    deliveryCapNaira: 3500,
+    processingFeeSplit: 'three_party_configurable',
+    processingSplitConfigured: false,
+    processingSplitApproved: false,
+    version: FEE_CONFIG_VERSION,
+    effectiveDate: '2026-12-10',
     eligibilityRules:
-      'Applies strictly to eligible product subtotal. Delivery charges and external processing costs are excluded.',
+      'Applies strictly to eligible post-discount merchandise subtotal. Delivery charges, taxes, and external processing shares are excluded.',
     vendorSpecificRates: {},
-    updatedAt: '2026-11-16T08:00:00Z',
+    updatedAt: '2026-12-10T08:00:00Z',
+    updatedBy: 'Adaobi Nwosu (UrPlug Admin)',
+  };
+
+  const ninThresholdConfig = {
+    thresholdNaira: 1_000_000,
+    enabled: true,
+    updatedAt: '2026-12-10T08:00:00Z',
     updatedBy: 'Adaobi Nwosu (UrPlug Admin)',
   };
 
@@ -2055,16 +2086,35 @@ export function createInitialMarketplaceState(): MarketplaceState {
   return {
     platformConfig: DEFAULT_PLATFORM_CONFIG,
     feeConfig,
+    ninThresholdConfig,
     feeAuditLog: [
       {
         id: 'faud-seed-1',
-        timestamp: '2026-11-16T08:00:00Z',
-        adminName: 'Adaobi Nwosu (UrPlug Admin)',
+        timestamp: '2026-12-10T08:00:00Z',
+        adminName: 'Adaobi Nwosu (UrPlug Super Admin)',
         targetType: 'customer_default',
-        previousRate: 0.01,
+        previousRate: 0.003,
+        newRate: 0.003,
+        previousMinNaira: 0,
+        newMinNaira: MIN_CUSTOMER_FEE_NAIRA,
+        previousCapNaira: 1500,
+        newCapNaira: MAX_CUSTOMER_FEE_NAIRA,
+        effectiveDate: '2026-12-10',
+        reason: 'Adopted 0.3% (min ₦500, max ₦1,200) Customer Service Fee & 0.5% (min ₦500, max ₦1,800) Vendor Service Fee bounds',
+      },
+      {
+        id: 'faud-seed-2',
+        timestamp: '2026-12-10T08:00:00Z',
+        adminName: 'Adaobi Nwosu (UrPlug Super Admin)',
+        targetType: 'vendor_default',
+        previousRate: 0.007,
         newRate: 0.005,
-        effectiveDate: '2026-11-16',
-        reason: 'Adopted approved 0.5% max Service fee cap',
+        previousMinNaira: 0,
+        newMinNaira: MIN_VENDOR_FEE_NAIRA,
+        previousCapNaira: 2500,
+        newCapNaira: MAX_VENDOR_FEE_NAIRA,
+        effectiveDate: '2026-12-10',
+        reason: 'Standardized Vendor Service Fee to 0.5% (min ₦500, max ₦1,800) per vendor sub-order',
       },
     ],
     deliveryConfig,

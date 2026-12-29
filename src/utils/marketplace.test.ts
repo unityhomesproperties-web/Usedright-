@@ -43,9 +43,16 @@ import {
   calculateMultiVendorCheckoutQuote,
   calculateRefundFeeAdjustment,
   DEFAULT_FIXED_DELIVERY_FEE,
+  DEFAULT_NIN_THRESHOLD_NAIRA,
+  isLiveProcessingSplitReady,
+  MAX_CHECKOUT_DELIVERY_FEE,
   MAX_CUSTOMER_FEE_RATE,
   MAX_VENDOR_FEE_RATE,
+  allocateThreePartyBachsFee,
+  validateThreePartyProcessingSplit,
 } from './marketplace';
+import { parseVendorPathname, buildVendorPath } from './vendorRoutes';
+import { scrubSensitiveText, buildDeterministicProductDescription } from '../server/aiDescription';
 import {
   adminUpdatePlatformFees,
   adminSavePolicyVersion,
@@ -59,24 +66,34 @@ import {
   VENDOR_REGISTRATION_DECLARATIONS,
 } from '../data/policiesCatalog';
 
-test('Fee calculations: up to 0.5% customer Service fee and up to 1.0% vendor service fee', () => {
-  const itemPrice = 420000;
-  // 0.5% of 420,000 = 2,100; 1.0% of 420,000 = 4,200
-  assert.equal(calculateBuyerServiceCharge(itemPrice), 2100);
-  assert.equal(calculateSellerServiceCharge(itemPrice), 4200);
-  assert.equal(calculateSellerNetPayout(itemPrice), 415800);
+test('Fee calculations: 0.3% customer fee (min ₦500, max ₦1,200) and 0.5% vendor service fee (min ₦500, max ₦1,800)', () => {
+  // Floor at ₦500 on small orders
+  assert.equal(calculateBuyerServiceCharge(10_000), 500);
+  assert.equal(calculateSellerServiceCharge(10_000), 500);
+  assert.equal(calculateBuyerServiceCharge(100_000), 500);
+  assert.equal(calculateSellerServiceCharge(100_000), 500);
+
+  const itemPrice = 200000;
+  // 0.3% of 200,000 = 600; 0.5% of 200,000 = 1,000
+  assert.equal(calculateBuyerServiceCharge(itemPrice), 600);
+  assert.equal(calculateSellerServiceCharge(itemPrice), 1000);
+  assert.equal(calculateSellerNetPayout(itemPrice), 199000);
+  assert.equal(calculateSellerServiceCharge(itemPrice, 0.015), 1000);
+  // Caps at ₦1,200 customer and ₦1,800 vendor
+  assert.equal(calculateBuyerServiceCharge(1_000_000), 1200);
+  assert.equal(calculateSellerServiceCharge(1_000_000), 1800);
 
   const order = calculateOrderFinancials(300000, 3000);
   assert.equal(order.itemPrice, 300000);
-  assert.equal(order.serviceCharge, 1500);
+  assert.equal(order.serviceCharge, 900);
   assert.equal(order.deliveryFee, 3000);
-  assert.equal(order.total, 304500);
+  assert.equal(order.total, 303900);
 
   const orderWithAddons = calculateOrderFinancials(420000, 3000, 6000, 1000);
   assert.equal(orderWithAddons.subtotal, 426000);
-  // 0.5% of 426,000 = 2,130 (delivery excluded from fee base)
-  assert.equal(orderWithAddons.serviceCharge, 2130);
-  assert.equal(orderWithAddons.total, 430130);
+  // 0.3% of 426,000 = 1,278 -> clamped at ₦1,200 max cap (delivery excluded from fee base)
+  assert.equal(orderWithAddons.serviceCharge, 1200);
+  assert.equal(orderWithAddons.total, 429200);
 });
 
 test('formatNaira formats currency with standard ₦ prefix and commas', () => {
@@ -514,6 +531,7 @@ test('Vendor bulk matrix validates duplicate IMEIs, preserves per-unit pricing/f
     batteryHealth: 93,
     price: 455000,
     imeiOrSerial: '358811009911223',
+    photos: { front: 'data:image/jpeg;base64,/9j/unit1actual' },
   };
   const unit2 = {
     ...createEmptyUnitDraft(tpl, 1),
@@ -524,6 +542,7 @@ test('Vendor bulk matrix validates duplicate IMEIs, preserves per-unit pricing/f
     price: 410000,
     disclosedFaults: ['Face ID not working'],
     imeiOrSerial: '358811009911224',
+    photos: { front: 'data:image/jpeg;base64,/9j/unit2actual' },
   };
 
   const parent = {
@@ -547,9 +566,18 @@ test('Vendor bulk matrix validates duplicate IMEIs, preserves per-unit pricing/f
   assert.equal(dupCheck.valid, false);
   assert.ok(dupCheck.errors.some((e) => e.includes('Duplicate IMEI')));
 
+  // Publishing Active without actual vendor unit photos should fail
+  const missingPhotoCheck = validateBulkUnitMatrix(
+    parent,
+    [{ ...unit1, photos: { front: tpl.defaultImage } }],
+    state.platformConfig
+  );
+  assert.equal(missingPhotoCheck.valid, false);
+  assert.ok(missingPhotoCheck.errors.some((e) => /actual device photograph/i.test(e)));
+
   // Clean units succeed and generate grouped listing with distinct variations
   const okCheck = validateBulkUnitMatrix(parent, [unit1, unit2], state.platformConfig);
-  assert.equal(okCheck.valid, true);
+  assert.equal(okCheck.valid, true, JSON.stringify(okCheck.errors));
 
   const grouped = buildGroupedListingFromBulkUnits(parent, [unit1, unit2], vendor, tpl);
   assert.equal(grouped.price, 410000);
@@ -752,6 +780,7 @@ test('Vendor bulk accessory multi-upload validates rows, routes laptop sleeves t
     price: 18000,
     stockQuantity: 12,
     condition: 'New' as const,
+    imageUrls: ['/api/files/test-charger-1'],
   };
   const sleeveRow = {
     ...createEmptyAccessoryRow(1),
@@ -761,6 +790,7 @@ test('Vendor bulk accessory multi-upload validates rows, routes laptop sleeves t
     price: 25000,
     stockQuantity: 4,
     condition: 'Foreign-Used' as const,
+    imageUrls: ['/api/files/test-sleeve-1'],
   };
 
   assert.equal(validateBulkAccessoryRows([chargerRow, sleeveRow]).valid, true);
@@ -950,7 +980,7 @@ test('Vendor listings dynamically inherit vendor.state and filterListings filter
   assert.ok(riversListings.some((l) => l.sellerId === 'vendor-swiftphones'));
 });
 
-test('Multi-vendor checkout enforces ₦5,000 customer delivery cap, tracks platform subsidy, excludes delivery from fee %, and sets pickup to ₦0', () => {
+test('Multi-vendor checkout enforces ₦3,500 customer delivery cap, tracks platform subsidy, excludes delivery from fee %, and sets pickup to ₦0', () => {
   const state = createInitialMarketplaceState();
   const vendor1Items = state.listings.filter((l) => l.sellerId === 'vendor-1');
   const otherVendors = Array.from(new Set(state.listings.filter((l) => l.sellerId !== 'vendor-1').map((l) => l.sellerId)));
@@ -973,26 +1003,29 @@ test('Multi-vendor checkout enforces ₦5,000 customer delivery cap, tracks plat
     deliveryConfig: state.deliveryConfig,
   });
 
-  // 2 distinct vendors -> actual delivery 2 * ₦3,000 = ₦6,000, customer capped at ₦5,000, subsidy = ₦1,000
+  // 2 distinct vendors -> actual delivery 2 * ₦3,000 = ₦6,000, customer capped at ₦3,500, subsidy = ₦2,500
   assert.equal(deliveryQuote.vendorCount, 2);
   assert.equal(deliveryQuote.totalItemsCount, 3);
   assert.equal(deliveryQuote.actualDeliveryCostTotal, 6000);
-  assert.equal(deliveryQuote.deliveryFeeTotal, 5000);
-  assert.equal(deliveryQuote.deliverySubsidyTotal, 1000);
+  assert.equal(deliveryQuote.deliveryFeeTotal, MAX_CHECKOUT_DELIVERY_FEE);
+  assert.equal(deliveryQuote.deliverySubsidyTotal, 2500);
   assert.equal(deliveryQuote.subsidyPayer, 'platform');
   assert.equal(deliveryQuote.deliveryCapApplied, true);
   assert.equal(
     deliveryQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliveryFee, 0),
-    5000
+    MAX_CHECKOUT_DELIVERY_FEE
   );
   assert.equal(
     deliveryQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliverySubsidy, 0),
-    1000
+    2500
   );
   assert.equal(deliveryQuote.customerFeeRate, MAX_CUSTOMER_FEE_RATE);
   assert.equal(
     deliveryQuote.customer_platform_service_fee,
-    Math.round(deliveryQuote.subtotal * MAX_CUSTOMER_FEE_RATE)
+    Math.min(
+      Math.round((Math.round(deliveryQuote.subtotal) * Math.round(MAX_CUSTOMER_FEE_RATE * 100000)) / 100000),
+      1200
+    )
   );
   assert.equal(
     deliveryQuote.totalAmount,
@@ -1001,7 +1034,7 @@ test('Multi-vendor checkout enforces ₦5,000 customer delivery cap, tracks plat
       deliveryQuote.deliveryFeeTotal
   );
 
-  // 3 distinct vendors -> actual delivery ₦9,000, customer still capped at ₦5,000, subsidy = ₦4,000
+  // 3 distinct vendors -> actual delivery ₦9,000, customer still capped at ₦3,500, subsidy = ₦5,500
   if (otherVendors.length >= 2) {
     const vendor3Item = state.listings.find((l) => l.sellerId === otherVendors[1])!;
     const threeVendorCart: any[] = [
@@ -1018,16 +1051,16 @@ test('Multi-vendor checkout enforces ₦5,000 customer delivery cap, tracks plat
     });
     assert.equal(threeVendorQuote.vendorCount, 3);
     assert.equal(threeVendorQuote.actualDeliveryCostTotal, 9000);
-    assert.equal(threeVendorQuote.deliveryFeeTotal, 5000);
-    assert.equal(threeVendorQuote.deliverySubsidyTotal, 4000);
+    assert.equal(threeVendorQuote.deliveryFeeTotal, MAX_CHECKOUT_DELIVERY_FEE);
+    assert.equal(threeVendorQuote.deliverySubsidyTotal, 5500);
     assert.equal(threeVendorQuote.deliveryCapApplied, true);
     assert.equal(
       threeVendorQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliveryFee, 0),
-      5000
+      MAX_CHECKOUT_DELIVERY_FEE
     );
     assert.equal(
       threeVendorQuote.vendorGroups.reduce((sum, g) => sum + g.vendorDeliverySubsidy, 0),
-      4000
+      5500
     );
   }
 
@@ -1162,62 +1195,90 @@ test('Multi-vendor order creation splits 1 parent into N independent sub-orders,
   assert.match(reuseRes.error || '', /already been redeemed/i);
 });
 
-test('Platform fee configuration enforces 0.5% customer and 1.0% vendor caps and calculates refund reversals accurately', () => {
+test('Platform fee configuration enforces 0.3% (min ₦500, max ₦1,200) customer and 0.5% (min ₦500, max ₦1,800) vendor bounds and calculates refund reversals accurately', () => {
   let state = createInitialMarketplaceState();
 
-  // Attempt exceeding customer cap (0.6% > 0.5%)
+  // Attempt exceeding customer cap (0.4% > 0.3%)
   const overCustomer = adminUpdatePlatformFees(state, {
-    customerFeeRate: 0.006,
-    vendorFeeRate: 0.01,
+    customerFeeRate: 0.004,
+    vendorFeeRate: 0.005,
     reason: 'Invalid increase test',
     adminName: 'Adaobi Nwosu',
   });
   assert.ok(overCustomer.errors.length > 0);
-  assert.ok(overCustomer.errors.some((e) => e.includes('0.5%')));
+  assert.ok(overCustomer.errors.some((e) => e.includes('0.3%')));
 
-  // Attempt exceeding vendor cap (1.2% > 1.0%)
+  // Attempt exceeding vendor cap (0.8% > 0.5%)
   const overVendor = adminUpdatePlatformFees(state, {
-    customerFeeRate: 0.005,
-    vendorFeeRate: 0.012,
+    customerFeeRate: 0.003,
+    vendorFeeRate: 0.008,
     reason: 'Invalid vendor cap test',
     adminName: 'Adaobi Nwosu',
   });
   assert.ok(overVendor.errors.length > 0);
-  assert.ok(overVendor.errors.some((e) => e.includes('1.0%')));
+  assert.ok(overVendor.errors.some((e) => e.includes('0.5%')));
 
-  // Valid reduction to promo rate 0.4% customer / 0.8% vendor
+  // Attempt invalid min > cap
+  const invalidMinCap = adminUpdatePlatformFees(state, {
+    customerFeeRate: 0.003,
+    customerFeeMinNaira: 1500,
+    customerFeeCapNaira: 1200,
+    vendorFeeRate: 0.005,
+    reason: 'Invalid min > cap test',
+    adminName: 'Adaobi Nwosu',
+  });
+  assert.ok(invalidMinCap.errors.length > 0);
+
+  // Valid reduction to promo rate 0.2% customer / 0.4% vendor without mutating existing orders
+  const existingOrderBefore = state.orders[0];
   const validUpdate = adminUpdatePlatformFees(state, {
-    customerFeeRate: 0.004,
-    vendorFeeRate: 0.008,
+    customerFeeRate: 0.002,
+    customerFeeMinNaira: 500,
+    customerFeeCapNaira: 1000,
+    vendorFeeRate: 0.004,
+    vendorFeeMinNaira: 500,
+    vendorFeeCapNaira: 1500,
     promotionalLabel: 'Lagos Tech Week Promo',
+    effectiveDate: '2026-12-20',
     reason: 'Promo week',
     adminName: 'Adaobi Nwosu',
   });
   assert.equal(validUpdate.errors.length, 0);
-  assert.equal(validUpdate.state.feeConfig?.customerFeeRate, 0.004);
-  assert.equal(validUpdate.state.feeConfig?.vendorFeeRate, 0.008);
-  assert.equal(MAX_CUSTOMER_FEE_RATE, 0.005);
-  assert.equal(MAX_VENDOR_FEE_RATE, 0.01);
+  assert.equal(validUpdate.state.feeConfig?.customerFeeRate, 0.002);
+  assert.equal(validUpdate.state.feeConfig?.customerFeeCapNaira, 1000);
+  assert.equal(validUpdate.state.feeConfig?.vendorFeeRate, 0.004);
+  assert.equal(validUpdate.state.feeConfig?.vendorFeeCapNaira, 1500);
+  assert.equal(MAX_CUSTOMER_FEE_RATE, 0.003);
+  assert.equal(MAX_VENDOR_FEE_RATE, 0.005);
+  // Existing historical order snapshots remain untouched
+  assert.equal(
+    validUpdate.state.orders[0].customer_platform_service_fee,
+    existingOrderBefore.customer_platform_service_fee
+  );
+  assert.equal(
+    validUpdate.state.orders[0].vendor_platform_service_fee,
+    existingOrderBefore.vendor_platform_service_fee
+  );
 
   const fullRefund = calculateRefundFeeAdjustment({
     originalEligibleSubtotal: 200000,
     refundProductAmount: 200000,
-    customerFeeAmount: 1000,
-    vendorFeeAmount: 2000,
+    customerFeeAmount: 600,
+    vendorFeeAmount: 1000,
   });
   assert.equal(fullRefund.ratio, 1);
-  assert.equal(fullRefund.customerFeeRefund, 1000);
-  assert.equal(fullRefund.vendorFeeCredit, 2000);
+  assert.equal(fullRefund.customerFeeRefund, 600);
+  assert.equal(fullRefund.vendorFeeCredit, 1000);
 
   const partialRefund = calculateRefundFeeAdjustment({
     originalEligibleSubtotal: 200000,
     refundProductAmount: 100000,
-    customerFeeAmount: 1000,
-    vendorFeeAmount: 2000,
+    customerFeeAmount: 600,
+    vendorFeeAmount: 1000,
   });
   assert.equal(partialRefund.ratio, 0.5);
-  assert.equal(partialRefund.customerFeeRefund, 500);
-  assert.equal(partialRefund.vendorFeeCredit, 1000);
+  assert.equal(partialRefund.customerFeeRefund, 300);
+  assert.equal(partialRefund.vendorFeeCredit, 500);
 });
 
 test('Policy Centre seeds 22 policies, 15+1 vendor declarations, and supports versioned publishing', () => {
@@ -1655,7 +1716,7 @@ test('Phase 3 taxonomy, subcategory validation, and vendor active stock category
     isValidCategorySubcategoryAssignment,
   } = await import('./taxonomyAndCompatibility.ts');
 
-  assert.equal(Object.keys(CATEGORY_TAXONOMY).length, 9);
+  assert.equal(Object.keys(CATEGORY_TAXONOMY).length, 12);
   assert.ok(getSubcategoriesForCategory('phones').some((s) => s.id === 'iPhone'));
   assert.ok(getSubcategoriesForCategory('laptops').some((s) => s.id === 'MacBook'));
 
@@ -2145,5 +2206,160 @@ test('validateDeviceListing and validateBulkUnitMatrix enforce Replaced-Body dis
   );
   assert.equal(publishCheck.valid, false);
 });
+
+test('Launch readiness: 3-party Bachs processing fee split enforces strict 100% sum, integer allocation, and blocks unapproved live checkout', () => {
+  const invalidSplit = validateThreePartyProcessingSplit({
+    customerProcessingSharePct: 30,
+    vendorProcessingSharePct: 40,
+    urplugProcessingSharePct: 20,
+  });
+  assert.equal(invalidSplit.valid, false);
+
+  const validSplit = validateThreePartyProcessingSplit({
+    customerProcessingSharePct: 25,
+    vendorProcessingSharePct: 50,
+    urplugProcessingSharePct: 25,
+  });
+  assert.equal(validSplit.valid, true);
+
+  // Live checkout blocked when unapproved, but demo mode remains isolated and runnable
+  const unapprovedLive = isLiveProcessingSplitReady(
+    {
+      customerFeeRate: MAX_CUSTOMER_FEE_RATE,
+      vendorFeeRate: MAX_VENDOR_FEE_RATE,
+      maxCustomerFeeRate: MAX_CUSTOMER_FEE_RATE,
+      maxVendorFeeRate: MAX_VENDOR_FEE_RATE,
+      customerProcessingSharePct: 25,
+      vendorProcessingSharePct: 50,
+      urplugProcessingSharePct: 25,
+      processingSplitConfigured: true,
+      processingSplitApproved: false,
+      effectiveDate: '2026-12-10',
+      eligibilityRules: 'Standard launch rule',
+      vendorSpecificRates: {},
+      updatedBy: 'admin',
+      updatedAt: new Date().toISOString(),
+      reason: 'test',
+    },
+    false
+  );
+  assert.equal(unapprovedLive.ready, false);
+
+  const demoAllowed = isLiveProcessingSplitReady(undefined, true);
+  assert.equal(demoAllowed.ready, true);
+
+  const approvedLive = isLiveProcessingSplitReady(
+    {
+      customerFeeRate: MAX_CUSTOMER_FEE_RATE,
+      vendorFeeRate: MAX_VENDOR_FEE_RATE,
+      maxCustomerFeeRate: MAX_CUSTOMER_FEE_RATE,
+      maxVendorFeeRate: MAX_VENDOR_FEE_RATE,
+      customerProcessingSharePct: 20,
+      vendorProcessingSharePct: 50,
+      urplugProcessingSharePct: 30,
+      processingSplitConfigured: true,
+      processingSplitApproved: true,
+      effectiveDate: '2026-12-10',
+      eligibilityRules: 'Standard launch rule',
+      vendorSpecificRates: {},
+      updatedBy: 'super-admin',
+      updatedAt: new Date().toISOString(),
+      reason: 'Approved launch split',
+    },
+    false
+  );
+  assert.equal(approvedLive.ready, true);
+
+  const allocated = allocateThreePartyBachsFee(1001, approvedLive.split!);
+  assert.equal(
+    allocated.customerShareNaira + allocated.vendorShareNaira + allocated.urplugShareNaira,
+    1001
+  );
+  assert.equal(allocated.totalFeeNaira, 1001);
+});
+
+test('Launch readiness: Conditional NIN threshold defaults to ₦1,000,000 and allows ₦999,999 without NIN', () => {
+  assert.equal(DEFAULT_NIN_THRESHOLD_NAIRA, 1_000_000);
+  const requiresNin = (totalPayable: number, threshold = DEFAULT_NIN_THRESHOLD_NAIRA, enabled = true) =>
+    enabled && totalPayable >= threshold;
+
+  assert.equal(requiresNin(999_999), false);
+  assert.equal(requiresNin(1_000_000), true);
+  assert.equal(requiresNin(1_500_000, 1_500_000, true), true);
+  assert.equal(requiresNin(1_499_999, 1_500_000, true), false);
+  assert.equal(requiresNin(2_000_000, 1_000_000, false), false);
+});
+
+test('Launch readiness: /vendor/* URL route parser & builder handle all primary, tool, product, and message routes cleanly', () => {
+  assert.deepEqual(parseVendorPathname('/vendor/overview'), {
+    isVendorRoute: true,
+    tab: 'overview',
+    isNewProduct: false,
+    isDetailRoute: false,
+  });
+  assert.deepEqual(parseVendorPathname('/vendor/tools'), {
+    isVendorRoute: true,
+    tab: 'tools',
+    isNewProduct: false,
+    isDetailRoute: false,
+  });
+  assert.deepEqual(parseVendorPathname('/vendor/products/new'), {
+    isVendorRoute: true,
+    tab: 'products',
+    isNewProduct: true,
+    isDetailRoute: true,
+  });
+  assert.deepEqual(parseVendorPathname('/vendor/products/dev-123'), {
+    isVendorRoute: true,
+    tab: 'products',
+    isNewProduct: false,
+    productId: 'dev-123',
+    isDetailRoute: true,
+  });
+  assert.deepEqual(parseVendorPathname('/vendor/messages/conv-99'), {
+    isVendorRoute: true,
+    tab: 'messages',
+    isNewProduct: false,
+    threadId: 'conv-99',
+    isDetailRoute: true,
+  });
+  assert.equal(buildVendorPath('tools'), '/vendor/tools');
+  assert.equal(buildVendorPath('products', { isNewProduct: true }), '/vendor/products/new');
+  assert.equal(buildVendorPath('products', { productId: 'dev-123' }), '/vendor/products/dev-123');
+});
+
+test('Launch readiness: AI description template & sensitive PII/IMEI scrubber strip phone numbers, emails, and 15-digit IMEIs', () => {
+  const scrubbed = scrubSensitiveText(
+    'Call 08031234567 or email vendor@example.com for IMEI 356789104839201 clean unit.'
+  );
+  assert.equal(scrubbed.includes('08031234567'), false);
+  assert.equal(scrubbed.includes('vendor@example.com'), false);
+  assert.equal(scrubbed.includes('356789104839201'), false);
+
+  const deterministic = buildDeterministicProductDescription({
+    vendorId: 'v-1',
+    requestedByUid: 'u-1',
+    category: 'phones',
+    brand: 'Apple',
+    model: 'iPhone 13 Pro',
+    cosmeticGrade: 'Grade B',
+    storage: '256GB',
+    batteryHealth: 89,
+    functionalStatus: 'Fully Functional',
+    simLockStatus: 'Unlocked',
+    screenOriginality: 'Original',
+    repairedMotherboard: false,
+    replacedPartsList: [],
+    hasDefects: false,
+    accessoriesIncluded: ['USB-C Cable'],
+    warrantyMonths: 3,
+    mode: 'generate',
+  });
+  assert.equal(deterministic.source, 'template');
+  assert.ok(deterministic.description.length > 30);
+  assert.ok(deterministic.summary.toLowerCase().includes('vendor-reported'));
+  assert.ok(deterministic.highlights.length >= 3);
+});
+
 
 

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Inspection diagram for foreign-used M1, M2, and M3 MacBooks covering MDM locks, display coating, ports, and unified RAM">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="150" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="139" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">MACBOOK CHECKLIST</text>
+  <text x="232" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Foreign-Used MacBook (M1 / M2 / M3) Audit</text>
+  <text x="232" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Verify firmware independence, screen coating, ports &amp; fixed unified memory</text>
+
+  <!-- Central Schematic Laptop Illustration -->
+  <rect x="266" y="136" width="268" height="176" rx="14" fill="#24212B"/>
+  <rect x="280" y="150" width="240" height="148" rx="8" fill="#FFFFFF"/>
+  <!-- Screen checks inside vector display -->
+  <rect x="300" y="170" width="200" height="36" rx="8" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="400" y="193" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#166534">MDM Enrollment: NO</text>
+  <rect x="300" y="216" width="200" height="30" rx="8" fill="#F5F0FF" stroke="#D0BCFC"/>
+  <text x="400" y="236" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#30102F">Activation Lock: Disabled</text>
+  <text x="400" y="274" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10.5" fill="#716B7B">profiles status -type enrollment</text>
+  <!-- Laptop Base -->
+  <path d="M236 318h328l18 22H218z" fill="#EAE6F0" stroke="#D0BCFC" stroke-width="1.5"/>
+  <rect x="362" y="324" width="76" height="6" rx="3" fill="#A981FF"/>
+
+  <!-- Callout 1: Top Left -->
+  <rect x="44" y="132" width="198" height="114" rx="14" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <text x="60" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">1. Corporate MDM Lock</text>
+  <text x="60" y="180" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Confirm zero enterprise</text>
+  <text x="60" y="197" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">profiles so macOS erase</text>
+  <text x="60" y="214" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">never locks on setup.</text>
+  <line x1="242" y1="188" x2="266" y2="188" stroke="#A981FF" stroke-width="2"/>
+
+  <!-- Callout 2: Bottom Left -->
+  <rect x="44" y="264" width="198" height="114" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="60" y="290" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">2. Display &amp; Hinge</text>
+  <text x="60" y="312" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Inspect glass under bright</text>
+  <text x="60" y="329" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">light for key imprints or</text>
+  <text x="60" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">anti-reflective peeling.</text>
+  <line x1="242" y1="304" x2="266" y2="290" stroke="#716B7B" stroke-width="1.5"/>
+
+  <!-- Callout 3: Top Right -->
+  <rect x="558" y="132" width="198" height="114" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="574" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">3. All USB-C Ports</text>
+  <text x="574" y="180" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Test charging &amp; flash</text>
+  <text x="574" y="197" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">drive data across every</text>
+  <text x="574" y="214" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">port on both sides.</text>
+  <line x1="534" y1="196" x2="558" y2="196" stroke="#716B7B" stroke-width="1.5"/>
+
+  <!-- Callout 4: Bottom Right -->
+  <rect x="558" y="264" width="198" height="114" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="574" y="290" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">4. Fixed RAM &amp; SSD</text>
+  <text x="574" y="312" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Soldered on Apple Silicon;</text>
+  <text x="574" y="329" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">pick 16GB+ RAM upfront</text>
+  <text x="574" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">for heavy creative work.</text>
+  <line x1="534" y1="290" x2="558" y2="304" stroke="#716B7B" stroke-width="1.5"/>
+
+  <!-- Bottom Note -->
+  <rect x="44" y="396" width="712" height="66" rx="16" fill="#24212B"/>
+  <text x="72" y="424" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#FFFFFF">Apple Silicon Battery Benchmark</text>
+  <text x="72" y="445" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#D0BCFC">Rated up to 1,000 cycles at 80% retention — confirm System Information shows Battery Condition: Normal.</text>
+</svg>

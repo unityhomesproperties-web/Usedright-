@@ -13,6 +13,7 @@ import {
   Landmark,
   Lock,
   LogOut,
+  Menu,
   MessageSquare,
   Package,
   RefreshCw,
@@ -26,6 +27,7 @@ import {
   UserCheck,
   Users,
   Wrench,
+  X,
 } from 'lucide-react';
 import { useRealtimeEvents } from '../../hooks/useRealtimeEvents';
 import {
@@ -44,6 +46,7 @@ import {
   DepartmentScope,
   getAccessibleDepartments,
   getAdminAllowedSections,
+  hasAdminSectionAccess,
   hasStaffPermission,
   inferRolePresetFromProfile,
   isReadOnlyAuditor,
@@ -67,6 +70,8 @@ import { ApprovalInspectionDrawer } from './ApprovalInspectionDrawer';
 import { StaffMatrixWorkspace } from './StaffMatrixWorkspace';
 import { DepartmentWorkspaces } from './DepartmentWorkspaces';
 import { LegalDocumentsPanel } from './LegalDocumentsPanel';
+import { PreorderGovernancePanel } from './PreorderGovernancePanel';
+import { AdminEditorialCmsPanel } from '../editorial/AdminEditorialCmsPanel';
 import {
   ActivityMonitoringPanel,
   CataloguePanel,
@@ -112,7 +117,11 @@ export interface AdminDashboardProps {
   }) => void;
   onAdminUpdateFees?: (payload: {
     customerFeeRate: number;
+    customerFeeMinNaira?: number;
+    customerFeeCapNaira?: number;
     vendorFeeRate: number;
+    vendorFeeMinNaira?: number;
+    vendorFeeCapNaira?: number;
     vendorSpecificRates?: Record<string, number>;
     promotionalLabel?: string;
     effectiveDate?: string;
@@ -223,7 +232,7 @@ const ADMIN_GROUPS: AdminGroupMeta[] = [
     id: 'finance_settlements',
     label: 'Finance & Settlements',
     shortLabel: 'Finance',
-    description: 'Settlements, Paystack holds, refunds, fee governance & double-entry ledger.',
+    description: 'Daily Bachs payouts, 24-hour settlement holds, refunds, fee governance & double-entry ledger.',
     icon: <Landmark className="w-4 h-4 shrink-0" />,
     sections: ['finance'],
   },
@@ -231,7 +240,7 @@ const ADMIN_GROUPS: AdminGroupMeta[] = [
     id: 'trust_safety',
     label: 'Trust, Safety & Investigations',
     shortLabel: 'Trust & Safety',
-    description: 'NIN/CAC verifications, escrow disputes & fraud investigations.',
+    description: 'NIN/CAC verifications, order disputes & fraud investigations.',
     icon: <ShieldAlert className="w-4 h-4 shrink-0" />,
     sections: ['verifications', 'disputes', 'investigations'],
   },
@@ -249,15 +258,15 @@ const ADMIN_GROUPS: AdminGroupMeta[] = [
     shortLabel: 'CX & Comms',
     description: 'Customer broadcasts, birthday templates, warranty support & public policies.',
     icon: <MessageSquare className="w-4 h-4 shrink-0" />,
-    sections: ['notifications', 'disputes'],
+    sections: ['notifications'],
   },
   {
     id: 'system_governance',
     label: 'System, Staff & Governance',
     shortLabel: 'System & RBAC',
-    description: '9-Role RBAC matrix, Maker-Checker queue, legal CMS, audit log & platform config.',
+    description: '9-Role RBAC matrix, Maker-Checker queue, legal & editorial CMS, audit log & platform config.',
     icon: <ShieldCheck className="w-4 h-4 shrink-0" />,
-    sections: ['staff', 'approvals', 'legal_documents', 'activity', 'tech_policies'],
+    sections: ['staff', 'approvals', 'legal_documents', 'editorial', 'activity', 'tech_policies'],
   },
 ];
 
@@ -267,6 +276,7 @@ const SECTION_META: Record<NavSectionId, { label: string; icon: React.ReactNode 
   vendors: { label: 'Vendors', icon: <Store className="w-4 h-4 shrink-0" /> },
   verifications: { label: 'Verification Centre', icon: <UserCheck className="w-4 h-4 shrink-0" /> },
   legal_documents: { label: 'Legal & Privacy CMS', icon: <Scale className="w-4 h-4 shrink-0" /> },
+  editorial: { label: 'Guides & Insights CMS', icon: <BookOpen className="w-4 h-4 shrink-0" /> },
   catalogue: { label: 'Catalogue', icon: <Package className="w-4 h-4 shrink-0" /> },
   orders: { label: 'Orders & Delivery', icon: <Truck className="w-4 h-4 shrink-0" /> },
   disputes: { label: 'Disputes & Support', icon: <AlertOctagon className="w-4 h-4 shrink-0" /> },
@@ -354,6 +364,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [overviewPeriod, setOverviewPeriod] = useState<'today' | '7d' | '30d' | 'all'>('all');
   const [financeTab, setFinanceTab] = useState<'ledger' | 'operations'>('operations');
   const [ordersTab, setOrdersTab] = useState<'paginated' | 'operations'>('paginated');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen]);
 
   useEffect(() => {
     if (allowedNavSections.length > 0 && !allowedNavSections.includes(activeSection)) {
@@ -504,6 +524,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       verifiedNinCount: ov?.verifiedNinCount ?? 0,
       restrictedCustomersCount: ov?.restrictedCustomersCount ?? 0,
       openInvestigationsCount: ov?.openInvestigationsCount ?? 0,
+      manualCameraRequestsCount: ov?.manualCameraRequestsCount ?? 0,
       activeListings: ov?.activeListings ?? state.listings.filter((l) => l.status === 'Active').length,
       activeCampaignsCount: ov?.activeCampaignsCount ?? 0,
     };
@@ -563,6 +584,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return ADMIN_ROLE_PRESETS[preset]?.label || 'Staff';
   }, [staffProfile]);
 
+  const lastUpdatedLabel = useMemo(() => {
+    if (!overviewData?.computedAt) return null;
+    try {
+      return new Intl.DateTimeFormat('en-NG', {
+        timeZone: 'Africa/Lagos',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      }).format(new Date(overviewData.computedAt));
+    } catch {
+      return null;
+    }
+  }, [overviewData?.computedAt]);
+
   // Fail-Closed Gate UI when no valid staff profile exists
   if (!hasValidProfile) {
     return (
@@ -590,24 +625,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }
 
   return (
-    <div className="min-h-[calc(100vh-140px)] bg-[#FAF9FC] border-t border-[#EAE6F0]">
-      <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row">
-        {/* Desktop 14-Section Governance Sidebar */}
+    <div className="min-h-screen bg-[#FAF9FC]">
+      <div className="max-w-[1440px] mx-auto flex flex-col lg:flex-row min-h-screen">
+        {/* Desktop Governance Sidebar */}
         <aside
           aria-label="Admin workspace navigation"
-          className="hidden lg:flex lg:w-64 lg:shrink-0 flex-col bg-white border-r border-[#EAE6F0] min-h-[calc(100vh-140px)] p-4 justify-between"
+          className="hidden lg:flex lg:w-[272px] lg:shrink-0 flex-col bg-white border-r border-[#EAE6F0] min-h-screen sticky top-0 h-screen overflow-y-auto p-4 justify-between"
         >
           <div className="space-y-4">
-            <div className="px-2 pt-1 pb-3 border-b border-[#EAE6F0]">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#716B7B]">
-                UrPlug Control Centre
+            <div className="px-2 pt-1 pb-3 border-b border-[#EAE6F0] space-y-2">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-[#211B2B] text-white flex items-center justify-center text-xs font-bold tracking-tight shrink-0">
+                  U
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#211B2B] truncate">
+                    UrPlug Admin
+                  </div>
+                  <div className="text-[10px] font-medium text-[#716B7B] truncate">
+                    Control Centre
+                  </div>
+                </div>
               </div>
-              <div className="text-sm font-semibold text-[#211B2B] mt-1 truncate">
-                {staffProfile?.fullName || adminName}
-              </div>
-              <div className="text-[11px] text-[#716B7B] truncate">
-                {roleBadgeLabel}
-                {staffProfile?.email ? ` · ${staffProfile.email}` : ''}
+              <div className="pt-1">
+                <div className="text-sm font-semibold text-[#211B2B] truncate">
+                  {staffProfile?.fullName || adminName}
+                </div>
+                <div className="text-[11px] text-[#716B7B] truncate">
+                  {roleBadgeLabel}
+                  {staffProfile?.email ? ` · ${staffProfile.email}` : ''}
+                </div>
               </div>
             </div>
 
@@ -632,7 +679,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium transition-colors text-left ${
                       isActiveGrp
                         ? 'bg-[#F5F0FF] text-[#30102F] border border-[#D0BCFC]'
-                        : 'text-[#4A4356] hover:bg-[#FAF9FC]'
+                        : 'text-[#4A4356] hover:bg-[#FAF9FC] border border-transparent'
                     }`}
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -650,7 +697,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          <div className="pt-4 border-t border-[#EAE6F0] space-y-2">
+          <div className="pt-4 border-t border-[#EAE6F0] space-y-2 mt-4">
             {onOpenPolicyCentre && (
               <button
                 type="button"
@@ -672,69 +719,214 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </aside>
 
+        {/* Mobile Navigation Drawer */}
+        {mobileNavOpen && (
+          <div
+            className="lg:hidden fixed inset-0 z-50 flex"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Admin navigation menu"
+            data-testid="admin-mobile-drawer"
+          >
+            <div
+              className="fixed inset-0 bg-[#211B2B]/45 backdrop-blur-[1px]"
+              onClick={() => setMobileNavOpen(false)}
+            />
+            <div className="relative z-10 w-[86vw] max-w-xs bg-white h-full shadow-2xl border-r border-[#EAE6F0] flex flex-col justify-between overflow-y-auto p-4">
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#EAE6F0]">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#211B2B] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                      U
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold uppercase tracking-[0.12em] text-[#211B2B] truncate">
+                        UrPlug Admin
+                      </div>
+                      <div className="text-[11px] font-medium text-[#7E4EF2] truncate">
+                        {roleBadgeLabel}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="admin-mobile-drawer-close"
+                    aria-label="Close navigation menu"
+                    onClick={() => setMobileNavOpen(false)}
+                    className="p-2 rounded-lg border border-[#EAE6F0] text-[#4A4356] hover:bg-[#FAF9FC]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="px-1 text-[11px] text-[#716B7B] truncate">
+                  {staffProfile?.fullName || adminName}
+                  {staffProfile?.email ? ` · ${staffProfile.email}` : ''}
+                </div>
+
+                <nav aria-label="Mobile admin sections" className="space-y-1.5">
+                  {allowedGroups.map((grp) => {
+                    const isActiveGrp = activeGroup === grp.id;
+                    const badgeCount =
+                      grp.id === 'system_governance'
+                        ? pendingApprovals.length
+                        : grp.id === 'trust_safety'
+                        ? effectiveKpis.pendingCacCount + effectiveKpis.activeDisputesCount
+                        : 0;
+                    return (
+                      <div key={grp.id} className="space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectGroup(grp.id);
+                            if (grp.sections.length <= 1) setMobileNavOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-left transition-colors ${
+                            isActiveGrp
+                              ? 'bg-[#F5F0FF] text-[#30102F] border border-[#D0BCFC]'
+                              : 'text-[#4A4356] hover:bg-[#FAF9FC] border border-transparent'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className="text-[#A981FF]">{grp.icon}</span>
+                            <span className="truncate">{grp.label}</span>
+                          </span>
+                          {badgeCount > 0 && (
+                            <span className="font-mono tabular-nums text-[11px] font-semibold text-[#7E4EF2] shrink-0">
+                              {badgeCount}
+                            </span>
+                          )}
+                        </button>
+                        {isActiveGrp && grp.sections.length > 1 && (
+                          <div className="pl-6 pr-1 space-y-1">
+                            {grp.sections.map((sec) => {
+                              const meta = SECTION_META[sec];
+                              const isActiveSec = activeSection === sec;
+                              return (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveSection(sec);
+                                    setMobileNavOpen(false);
+                                  }}
+                                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[11px] font-medium text-left ${
+                                    isActiveSec
+                                      ? 'bg-[#211B2B] text-white'
+                                      : 'text-[#4A4356] hover:bg-[#FAF9FC]'
+                                  }`}
+                                >
+                                  <span className="truncate">{meta.label}</span>
+                                  {sec === 'approvals' && pendingApprovals.length > 0 && (
+                                    <span className="font-mono tabular-nums text-[10px]">
+                                      {pendingApprovals.length}
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              <div className="pt-4 mt-4 border-t border-[#EAE6F0] space-y-2">
+                {onOpenPolicyCentre && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      onOpenPolicyCentre('about-urplug');
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] text-xs font-medium text-[#211B2B] flex items-center gap-2"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#A981FF]" />
+                    Public Policy Reader
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    onExitAdmin();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-xs font-medium text-[#C53030] flex items-center gap-2"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Sign Out Admin
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Main Workspace Canvas */}
         <div className="flex-1 min-w-0 flex flex-col">
-          <header className="bg-white border-b border-[#EAE6F0] px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[11px] text-[#716B7B] flex items-center gap-1.5">
-                <span>UrPlug Control Centre</span>
-                <ChevronRight className="w-3 h-3" />
-                <span>
-                  {allowedGroups.find((g) => g.id === activeGroup)?.label || 'Control Centre'}
-                </span>
-                <ChevronRight className="w-3 h-3" />
-                <span className="font-medium text-[#211B2B]">
-                  {SECTION_META[activeSection]?.label || activeSection}
-                </span>
-              </div>
-              <h1 className="text-lg font-semibold text-[#211B2B] mt-0.5 truncate">
-                {SECTION_META[activeSection]?.label || activeSection}
-              </h1>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
+          <header className="bg-white border-b border-[#EAE6F0] px-4 sm:px-6 py-3 flex items-center justify-between gap-2 sticky top-0 z-30">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <button
                 type="button"
+                data-testid="admin-mobile-drawer-toggle"
+                aria-label="Open admin navigation menu"
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-2 rounded-lg border border-[#EAE6F0] bg-white text-[#211B2B] hover:border-[#A981FF] shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <div className="text-[11px] text-[#716B7B] flex items-center gap-1 min-w-0">
+                  <span className="hidden sm:inline shrink-0">UrPlug Admin</span>
+                  <ChevronRight className="w-3 h-3 hidden sm:inline shrink-0" />
+                  <span className="truncate">
+                    {allowedGroups.find((g) => g.id === activeGroup)?.shortLabel || 'Control Centre'}
+                  </span>
+                  <ChevronRight className="w-3 h-3 shrink-0" />
+                  <span className="font-medium text-[#211B2B] truncate">
+                    {SECTION_META[activeSection]?.label || activeSection}
+                  </span>
+                </div>
+                <h1 className="text-base sm:text-lg font-semibold text-[#211B2B] leading-tight truncate">
+                  {SECTION_META[activeSection]?.label || activeSection}
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0] text-[11px] text-[#4A4356] font-medium">
+                <Clock className="w-3 h-3 text-[#7E4EF2] shrink-0" />
+                <span>{overviewData?.timezone || 'Africa/Lagos'}</span>
+                {lastUpdatedLabel && (
+                  <span className="text-[#716B7B] font-mono tabular-nums">
+                    · {lastUpdatedLabel}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Refresh admin telemetry"
                 onClick={() => void refreshAll()}
                 disabled={loadingTelemetry}
-                className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white hover:border-[#A981FF] text-xs font-medium text-[#211B2B] inline-flex items-center gap-1.5 min-h-[36px]"
+                className="px-2.5 sm:px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white hover:border-[#A981FF] text-xs font-medium text-[#211B2B] inline-flex items-center gap-1.5 min-h-[36px]"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-[#A981FF] ${loadingTelemetry ? 'animate-spin' : ''}`}
                 />
-                Refresh
+                <span className="hidden sm:inline">Refresh</span>
               </button>
               <button
                 type="button"
+                aria-label="Exit admin workspace"
                 onClick={onExitAdmin}
-                className="lg:hidden px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-xs font-medium text-[#716B7B] inline-flex items-center gap-1.5 min-h-[36px]"
+                className="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-xs font-medium text-[#716B7B] inline-flex items-center gap-1.5 min-h-[36px]"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Exit
+                <span className="hidden sm:inline">Exit</span>
               </button>
             </div>
           </header>
-
-          {/* Mobile Primary Group Switcher */}
-          <nav
-            aria-label="Mobile admin group switcher"
-            className="lg:hidden bg-white border-b border-[#EAE6F0] px-4 py-2 flex items-center gap-2 overflow-x-auto"
-          >
-            {allowedGroups.map((grp) => (
-              <button
-                key={grp.id}
-                type="button"
-                onClick={() => selectGroup(grp.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border ${
-                  activeGroup === grp.id
-                    ? 'bg-[#A981FF] border-[#A981FF] text-white'
-                    : 'bg-[#FAF9FC] border-[#EAE6F0] text-[#4A4356]'
-                }`}
-              >
-                {grp.shortLabel}
-              </button>
-            ))}
-          </nav>
 
           {/* Active Group Sub-Section Tabs (Shown whenever active group has multiple sub-modules) */}
           {(() => {
@@ -820,7 +1012,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       Real-Time Marketplace Telemetry
                     </div>
                     <div className="text-[11px] text-[#716B7B]">
-                      Live figures computed directly from UrPlug database tables and Paystack/Escrow ledger.
+                      Live figures computed directly from UrPlug database tables and Bachs settlement ledger.
                     </div>
                   </div>
                   <div
@@ -860,55 +1052,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3"
                 >
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Customers (NIN Verified)</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Customers</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
-                      {effectiveKpis.totalCustomers} ({effectiveKpis.verifiedNinCount})
+                      {effectiveKpis.totalCustomers}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.verifiedNinCount} NIN verified
                     </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Approved Vendors / Pending CAC</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Vendors</div>
                     <div className="text-lg font-semibold text-[#7E4EF2] mt-1 font-mono tabular-nums">
-                      {effectiveKpis.approvedVendorsCount} / {effectiveKpis.pendingCacCount}
+                      {effectiveKpis.approvedVendorsCount}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      Approved · {effectiveKpis.pendingCacCount} pending CAC
                     </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Active Listings &amp; Deals</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Active Listings</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
-                      {effectiveKpis.activeListings} ({effectiveKpis.activeCampaignsCount} deals)
+                      {effectiveKpis.activeListings}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.activeCampaignsCount} active deal{effectiveKpis.activeCampaignsCount === 1 ? '' : 's'}
                     </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Orders (Active / Completed)</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Orders</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
-                      {effectiveKpis.ordersCount} ({effectiveKpis.activeOrdersCount} / {effectiveKpis.completedOrdersCount})
+                      {effectiveKpis.ordersCount}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.activeOrdersCount} active · {effectiveKpis.completedOrdersCount} completed
                     </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Held (Paystack Hold)</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Held Volume</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
                       {formatNaira(effectiveKpis.heldFundsNaira)}
                     </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5">
+                      24h settlement hold
+                    </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">
-                      Eligible Payouts ({effectiveKpis.eligiblePayoutsCount})
-                    </div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Eligible Payouts</div>
                     <div className="text-lg font-semibold text-[#238653] mt-1 font-mono tabular-nums">
                       {formatNaira(effectiveKpis.eligiblePayoutsNaira)}
                     </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.eligiblePayoutsCount} vendor hold{effectiveKpis.eligiblePayoutsCount === 1 ? '' : 's'} ready
+                    </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">
-                      Paid Volume ({effectiveKpis.successfulPaymentsCount})
-                    </div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Paid Volume</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
                       {formatNaira(effectiveKpis.successfulPaymentsNaira || effectiveKpis.totalGmvNaira)}
                     </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.successfulPaymentsCount} verified payment{effectiveKpis.successfulPaymentsCount === 1 ? '' : 's'}
+                    </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Processed Vendor Payouts</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Processed Payouts</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
                       {formatNaira(effectiveKpis.settledRevenueNaira)}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5">
+                      Settled to vendors
                     </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
@@ -916,23 +1128,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="text-lg font-semibold text-[#7E4EF2] mt-1 font-mono tabular-nums">
                       {formatNaira(effectiveKpis.platformFeesNaira)}
                     </div>
-                  </div>
-                  <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Open Disputes / Warranty</div>
-                    <div className="text-lg font-semibold text-[#C53030] mt-1 font-mono tabular-nums">
-                      {effectiveKpis.activeDisputesCount} / {effectiveKpis.openWarrantyClaims}
+                    <div className="text-[10px] text-[#716B7B] mt-0.5">
+                      Excl. Bachs gateway fees
                     </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Open Investigations</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Open Disputes</div>
+                    <div className="text-lg font-semibold text-[#C53030] mt-1 font-mono tabular-nums">
+                      {effectiveKpis.activeDisputesCount}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.openWarrantyClaims} warranty claim{effectiveKpis.openWarrantyClaims === 1 ? '' : 's'}
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
+                    <div className="text-[11px] font-medium text-[#716B7B]">Fraud Investigations</div>
                     <div className="text-lg font-semibold text-[#211B2B] mt-1 font-mono tabular-nums">
                       {effectiveKpis.openInvestigationsCount}
                     </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5 tabular-nums">
+                      {effectiveKpis.manualCameraRequestsCount} camera review{effectiveKpis.manualCameraRequestsCount === 1 ? '' : 's'}
+                    </div>
                   </div>
                   <div className="bg-white rounded-xl border border-[#EAE6F0] p-4">
-                    <div className="text-[11px] font-medium text-[#716B7B]">Pending Maker-Checker</div>
+                    <div className="text-[11px] font-medium text-[#716B7B]">Pending Approvals</div>
                     <div className="text-lg font-semibold text-[#7E4EF2] mt-1 font-mono tabular-nums">
                       {effectiveKpis.pendingApprovalsCount}
+                    </div>
+                    <div className="text-[10px] text-[#716B7B] mt-0.5">
+                      Maker-Checker dual control
                     </div>
                   </div>
                 </section>
@@ -1013,9 +1237,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
                     <div className="grid grid-cols-2 gap-2.5 text-xs">
                       <div className="p-3 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0]">
-                        <div className="text-[11px] text-[#716B7B]">Paystack Gateway</div>
+                        <div className="text-[11px] text-[#716B7B]">Bachs Gateway</div>
                         <div className="font-semibold text-[#211B2B] mt-0.5 truncate">
-                          {overviewData?.systemHealth?.paystackMode || 'Checking...'}
+                          {overviewData?.systemHealth?.bachsMode || 'Checking...'}
                         </div>
                       </div>
                       <div className="p-3 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0]">
@@ -1027,20 +1251,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="p-3 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0]">
                         <div className="text-[11px] text-[#716B7B]">Job Queue</div>
                         <div className="font-semibold text-[#211B2B] mt-0.5 font-mono tabular-nums">
-                          {overviewData?.systemHealth?.queuedJobsCount ?? 0} queued ·{' '}
+                          {overviewData?.systemHealth?.queuedJobsCount ?? 0} queued
+                        </div>
+                        <div className="text-[10px] text-[#716B7B] mt-0.5 font-mono tabular-nums">
                           {overviewData?.systemHealth?.deadLetterJobsCount ?? 0} dead-letter
                         </div>
                       </div>
                       <div className="p-3 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0]">
-                        <div className="text-[11px] text-[#716B7B]">Failed Webhooks</div>
+                        <div className="text-[11px] text-[#716B7B]">Webhook Processing</div>
                         <div
                           className={`font-semibold mt-0.5 font-mono tabular-nums ${
-                            (overviewData?.systemHealth?.failedWebhooksCount ?? 0) > 0
+                            (overviewData?.systemHealth?.actionableFailedWebhooksCount ?? 0) > 0
                               ? 'text-[#C53030]'
-                              : 'text-[#211B2B]'
+                              : 'text-[#238653]'
                           }`}
                         >
-                          {overviewData?.systemHealth?.failedWebhooksCount ?? 0}
+                          {overviewData?.systemHealth?.actionableFailedWebhooksCount ?? 0} errors
+                        </div>
+                        <div className="text-[10px] text-[#716B7B] mt-0.5 font-mono tabular-nums">
+                          {overviewData?.systemHealth?.invalidSignatureWebhookCount ?? 0} invalid probes blocked
                         </div>
                       </div>
                     </div>
@@ -1232,8 +1461,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {ordersTab === 'paginated' ? (
                   <OrdersPanel onViewOrder={onViewOrder} />
                 ) : (
-                  <DepartmentWorkspaces
-                    activeDepartment="orders_operations"
+                  <div className="space-y-6">
+                    <PreorderGovernancePanel />
+                    <DepartmentWorkspaces
+                      activeDepartment="orders_operations"
                     state={state}
                     staffProfile={staffProfile}
                     commandCentre={commandCentre}
@@ -1254,6 +1485,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     onOpenPolicyCentre={onOpenPolicyCentre}
                     onViewOrder={onViewOrder}
                   />
+                  </div>
                 )}
               </div>
             )}
@@ -1379,6 +1611,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   staffProfile?.rolePreset === 'legal_content_admin' ||
                   hasStaffPermission(staffProfile, 'technical_platform', 'approve')
                 }
+                onStatusBanner={setStatusBanner}
+              />
+            )}
+
+            {activeSection === 'editorial' && hasAdminSectionAccess(staffProfile, 'editorial') && (
+              <AdminEditorialCmsPanel
+                isReadOnly={readOnlyAuditor}
                 onStatusBanner={setStatusBanner}
               />
             )}

@@ -17,6 +17,23 @@ import {
 } from './marketplace';
 
 export type BulkAccessoryType =
+  | 'Phone Cases'
+  | 'Screen Protectors'
+  | 'Chargers'
+  | 'Cables'
+  | 'Power Banks'
+  | 'Watch Bands'
+  | 'Laptop Sleeves & Bags'
+  | 'Laptop Chargers'
+  | 'Adapters & Hubs'
+  | 'Keyboards & Mice'
+  | 'Camera Lenses & Gear'
+  | 'Tripods & Mounts'
+  | 'Memory Cards & Storage'
+  | 'Controllers & Peripherals'
+  | 'Stands & Docks'
+  | 'Other Accessories'
+  // Legacy aliases kept for backward compatibility
   | 'Charger'
   | 'Pouch'
   | 'Cable'
@@ -25,15 +42,42 @@ export type BulkAccessoryType =
   | 'Laptop Sleeve';
 
 export const BULK_ACCESSORY_TYPES: BulkAccessoryType[] = [
-  'Charger',
-  'Pouch',
-  'Cable',
-  'Screen Guard',
-  'Power Bank',
-  'Laptop Sleeve',
+  'Phone Cases',
+  'Screen Protectors',
+  'Chargers',
+  'Cables',
+  'Power Banks',
+  'Watch Bands',
+  'Laptop Sleeves & Bags',
+  'Laptop Chargers',
+  'Adapters & Hubs',
+  'Keyboards & Mice',
+  'Camera Lenses & Gear',
+  'Tripods & Mounts',
+  'Memory Cards & Storage',
+  'Controllers & Peripherals',
+  'Stands & Docks',
+  'Other Accessories',
 ];
 
-export const ACCESSORY_STUDIO_PRESETS: Record<BulkAccessoryType, string> = {
+export const ACCESSORY_STUDIO_PRESETS: Record<string, string> = {
+  'Phone Cases': '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
+  'Screen Protectors': '/assets/images/iphone_15_front_screen_1794644013924.jpg',
+  Chargers: '/assets/images/usbc_charger_20w_studio_1794644013084.jpg',
+  Cables: '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  'Power Banks': '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  'Watch Bands': '/assets/images/apple_watch_ultra_studio_1794644013084.jpg',
+  'Laptop Sleeves & Bags': '/assets/images/laptop_sleeve_hub_studio_1794735000604.jpg',
+  'Laptop Chargers': '/assets/images/usbc_charger_20w_studio_1794644013084.jpg',
+  'Adapters & Hubs': '/assets/images/laptop_sleeve_hub_studio_1794735000604.jpg',
+  'Keyboards & Mice': '/assets/images/laptop_sleeve_hub_studio_1794735000604.jpg',
+  'Camera Lenses & Gear': '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  'Tripods & Mounts': '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  'Memory Cards & Storage': '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  'Controllers & Peripherals': '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  'Stands & Docks': '/assets/images/laptop_sleeve_hub_studio_1794735000604.jpg',
+  'Other Accessories': '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+  // Legacy aliases
   Charger: '/assets/images/usbc_charger_20w_studio_1794644013084.jpg',
   Pouch: '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
   Cable: '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
@@ -47,24 +91,32 @@ export interface BulkAccessoryRowDraft {
   accessoryType: BulkAccessoryType;
   title: string;
   compatibleModels: string;
+  color?: string;
+  sizeOrConnector?: string;
+  description?: string;
   price: number;
   stockQuantity: number;
   condition: 'New' | 'Foreign-Used';
   imageUrl: string;
+  imageUrls?: string[];
   brand?: string;
 }
 
 export function createEmptyAccessoryRow(index: number = 0): BulkAccessoryRowDraft {
   return {
     id: `acc-row-${Date.now()}-${index}`,
-    accessoryType: 'Charger',
+    accessoryType: 'Chargers',
     title: '',
-    compatibleModels: 'iPhone 13–16, Samsung Galaxy S24',
+    compatibleModels: '',
+    color: 'Black',
+    sizeOrConnector: '',
+    description: '',
     price: 15000,
     stockQuantity: 5,
     condition: 'New',
-    imageUrl: ACCESSORY_STUDIO_PRESETS.Charger,
-    brand: 'Anker',
+    imageUrl: '',
+    imageUrls: [],
+    brand: '',
   };
 }
 
@@ -91,6 +143,12 @@ export function validateBulkAccessoryRows(rows: BulkAccessoryRowDraft[]): {
     if (!row.stockQuantity || row.stockQuantity < 1) {
       errors.push(`${label}: Stock quantity must be 1 or more.`);
     }
+    const imgs = (row.imageUrls || []).filter((u) => u && u.trim());
+    if (imgs.length === 0 && !row.imageUrl.trim()) {
+      errors.push(`${label}: Upload at least 1 product photo (up to 3 supported).`);
+    } else if (imgs.length > 3) {
+      errors.push(`${label}: Maximum 3 product photos allowed per accessory row.`);
+    }
   });
 
   return { valid: errors.length === 0, errors };
@@ -101,8 +159,15 @@ function resolveCategoryForAccessory(
   compatibleModels: string
 ): Category {
   const lowerCompat = compatibleModels.toLowerCase();
+  const laptopTypes = new Set<string>([
+    'Laptop Sleeve',
+    'Laptop Sleeves & Bags',
+    'Laptop Chargers',
+    'Adapters & Hubs',
+    'Keyboards & Mice',
+  ]);
   if (
-    accessoryType === 'Laptop Sleeve' ||
+    laptopTypes.has(accessoryType) ||
     lowerCompat.includes('macbook') ||
     lowerCompat.includes('laptop') ||
     lowerCompat.includes('thinkpad') ||
@@ -129,24 +194,27 @@ export function buildListingsFromBulkAccessories(
     const resolvedBrand =
       row.brand?.trim() ||
       (cleanTitle.split(' ')[0]?.length >= 2 ? cleanTitle.split(' ')[0] : 'UrPlug Gear');
-    const resolvedImage =
-      row.imageUrl.trim() || ACCESSORY_STUDIO_PRESETS[row.accessoryType] || ACCESSORY_STUDIO_PRESETS.Charger;
+    const uploadedList = (row.imageUrls || []).map((u) => u.trim()).filter(Boolean).slice(0, 3);
+    const fallbackUrl =
+      row.imageUrl.trim() || ACCESSORY_STUDIO_PRESETS[row.accessoryType] || ACCESSORY_STUDIO_PRESETS.Chargers;
+    const resolvedImages = uploadedList.length > 0 ? uploadedList : [fallbackUrl];
+    const cleanColor = row.color?.trim() || 'Standard';
 
     return {
       id: `dev-acc-${nowStamp}-${idx}`,
       category,
+      subcategory: row.accessoryType,
       condition: mappedCondition,
       title: cleanTitle,
       brand: resolvedBrand,
       model: row.accessoryType,
-      modelYear: 2025,
-      yearMade: 2025,
-      yearMadePrecision: 'known',
-      color: 'Standard',
+      color: cleanColor,
       price: Math.round(row.price),
       cosmeticGrade: 'Grade A',
-      cosmeticDescription: `${row.condition} ${row.accessoryType} · Compatible with ${row.compatibleModels.trim()}.`,
-      images: [resolvedImage],
+      cosmeticDescription:
+        row.description?.trim() ||
+        `${row.condition} ${row.accessoryType} · Compatible with ${row.compatibleModels.trim()}.`,
+      images: resolvedImages,
       sellerId: vendor.id,
       sellerName: vendor.name,
       sellerState: vendor.state || 'Lagos State',
@@ -160,13 +228,16 @@ export function buildListingsFromBulkAccessories(
       disclosedFaults: [],
       disclosedFaultsList: [],
       categorySpecs: {
-        'Accessory Type': row.accessoryType,
+        'Accessory Category': row.accessoryType,
         'Compatible Models': row.compatibleModels.trim(),
+        ...(row.sizeOrConnector?.trim() ? { 'Size / Connector': row.sizeOrConnector.trim() } : {}),
         Condition: row.condition,
         'Available Stock': `${row.stockQuantity} unit(s)`,
       },
       structuredDescription: {
-        overview: `${row.condition} ${row.accessoryType} tested for ${row.compatibleModels.trim()}.`,
+        overview:
+          row.description?.trim() ||
+          `${row.condition} ${row.accessoryType} compatible with ${row.compatibleModels.trim()}.`,
         compatibilityInfo: row.compatibleModels.trim(),
         includedItems: `${cleanTitle} (${row.condition})`,
       },
@@ -188,7 +259,7 @@ export function buildListingsFromBulkAccessories(
         icloudOrGoogleLock: 'Clean & Removed',
         mdmStatus: 'No MDM / Clean',
         imeiVerificationStatus: 'Verified Clean',
-        otherRepairsNotes: `${row.condition} accessory checked by ${vendor.name}.`,
+        otherRepairsNotes: `${row.condition} accessory listed by ${vendor.name}.`,
       },
       repairHistory: [],
       warrantyDays: 14,
@@ -221,7 +292,12 @@ export interface FinancialLedgerRow {
   deviceTitle: string;
   variationInfo?: string;
   grossAmount: number;
+  eligibleSubtotalNaira: number;
+  vendorFeeRate: number;
+  calculatedBeforeClampNaira: number;
+  clampApplied: 'none' | 'min' | 'max';
   feeDeduction: number;
+  processingShareNaira: number;
   netExpectedPayout: number;
   disbursementStatus: DisbursementStatusLabel;
   remainingSeconds: number;
@@ -293,6 +369,18 @@ export function computeVendorFinancialLedger(
       activeEscrowAmount += net;
     }
 
+    const eligibleSubtotalNaira =
+      hold.eligibleSubtotalKobo !== undefined
+        ? Math.round(hold.eligibleSubtotalKobo / 100)
+        : gross;
+    const vendorFeeRate = hold.vendorFeeRate ?? 0.005;
+    const calculatedBeforeClampNaira =
+      hold.vendorFeeCalculatedBeforeClampKobo !== undefined
+        ? Math.round(hold.vendorFeeCalculatedBeforeClampKobo / 100)
+        : Math.round(eligibleSubtotalNaira * vendorFeeRate);
+    const clampApplied = hold.vendorFeeClampApplied ?? 'none';
+    const processingShareNaira = hold.vendorProcessingShareNaira ?? 0;
+
     return {
       id: hold.id,
       orderId: hold.orderId,
@@ -301,7 +389,12 @@ export function computeVendorFinancialLedger(
       deviceTitle: hold.deviceTitle,
       variationInfo: hold.variationInfo,
       grossAmount: gross,
+      eligibleSubtotalNaira,
+      vendorFeeRate,
+      calculatedBeforeClampNaira,
+      clampApplied,
       feeDeduction: fee,
+      processingShareNaira,
       netExpectedPayout: net,
       disbursementStatus,
       remainingSeconds: hold.remainingSeconds,

@@ -274,7 +274,12 @@ test('Stream A & B End-to-End API Workflows', async (t) => {
         socialLinks: [
           {
             platform: 'Instagram',
-            url: 'https://instagram.com/chidihub_ng',
+            url: 'https://www.instagram.com/chidihub_ng/',
+            handle: '@chidihub_ng',
+          },
+          {
+            platform: 'TikTok',
+            url: 'https://www.tiktok.com/@chidihub_ng',
             handle: '@chidihub_ng',
           },
         ],

@@ -40,6 +40,7 @@ export type AdminSectionId =
   | 'vendors'
   | 'verifications'
   | 'legal_documents'
+  | 'editorial'
   | 'catalogue'
   | 'orders'
   | 'disputes'
@@ -107,7 +108,8 @@ export type GovernanceActionType =
   | 'policy_publish'
   | 'staff_permission_change'
   | 'threshold_change'
-  | 'sensitive_pii_reveal';
+  | 'sensitive_pii_reveal'
+  | 'vendor_reserve_create';
 
 export interface MakerCheckerApprovalItem {
   id: string;
@@ -153,7 +155,7 @@ export const DEPARTMENT_LABELS: Record<
     label: 'Finance & Payments',
     shortLabel: 'Finance & Payouts',
     description:
-      'Platform/Paystack payment ledger, fee governance (0.5% / 1.0% ceilings), payouts, refunds, and holds.',
+      'Platform/Bachs payment ledger, fee governance (0.3% min ₦500 / max ₦1,200 customer, 0.5% min ₦500 / max ₦1,800 vendor ceilings), daily batch payouts, refunds, and holds.',
   },
   support_disputes: {
     label: 'Customer Service & Disputes',
@@ -225,6 +227,7 @@ export const ALL_ADMIN_SECTIONS: AdminSectionId[] = [
   'vendors',
   'verifications',
   'legal_documents',
+  'editorial',
   'catalogue',
   'orders',
   'disputes',
@@ -344,7 +347,7 @@ export const ADMIN_ROLE_PRESETS: Record<
     permissions: {
       technical_platform: { view: true, manage: true, approve: true, viewSensitive: false },
     },
-    allowedSections: ['overview', 'legal_documents', 'activity'],
+    allowedSections: ['overview', 'legal_documents', 'editorial', 'activity'],
     granularCapabilities: ['view', 'create', 'edit', 'approve', 'configure'],
     isReadOnly: false,
   },
@@ -365,7 +368,7 @@ export const ADMIN_ROLE_PRESETS: Record<
   finance_maker: {
     id: 'finance_maker',
     label: 'Finance Analyst (Maker)',
-    description: 'Initiates settlement releases, refunds, bank updates, and reconciles Paystack/double-entry ledger.',
+    description: 'Initiates settlement releases, refunds, bank updates, and reconciles Bachs/double-entry ledger.',
     hierarchyRole: 'department_staff',
     departments: ['finance_payments'],
     permissions: {
@@ -378,7 +381,7 @@ export const ADMIN_ROLE_PRESETS: Record<
   finance_checker: {
     id: 'finance_checker',
     label: 'Finance Lead (Checker)',
-    description: 'Dual-control second approver for settlements, refunds, fee governance, and Paystack reconciliation.',
+    description: 'Dual-control second approver for settlements, refunds, fee governance, and Bachs reconciliation.',
     hierarchyRole: 'department_staff',
     departments: ['finance_payments'],
     permissions: {
@@ -391,7 +394,7 @@ export const ADMIN_ROLE_PRESETS: Record<
   finance: {
     id: 'finance',
     label: 'Finance (Legacy)',
-    description: 'Payment holds ledger, Maker-Checker settlements, refunds, Paystack reconciliation, and webhooks.',
+    description: 'Payment holds ledger, Maker-Checker settlements, refunds, Bachs reconciliation, and webhooks.',
     hierarchyRole: 'department_staff',
     departments: ['finance_payments'],
     permissions: {
@@ -465,6 +468,7 @@ export const ADMIN_ROLE_PRESETS: Record<
       'vendors',
       'verifications',
       'catalogue',
+      'editorial',
       'orders',
       'disputes',
       'finance',
@@ -614,6 +618,7 @@ export function getAdminAllowedSections(
     presetSections.add('notifications');
     if (preset === 'legal_content_admin' || preset === 'read_only_auditor') {
       presetSections.add('legal_documents');
+      presetSections.add('editorial');
     }
   }
   return ALL_ADMIN_SECTIONS.filter((sec) => presetSections.has(sec));
@@ -938,7 +943,7 @@ export function formatHonestPaymentHoldLabel(status: string): string {
     case 'Dispatched':
     case 'Delivered':
     case 'Inspection Period Active':
-      return 'Held via Platform / Paystack Payment Processing';
+      return 'Held via Platform / Bachs Payment Processing';
     case 'Dispute Opened':
       return 'Frozen During Dispute Review';
     case 'Payment Approved for Release':

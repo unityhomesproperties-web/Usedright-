@@ -1,0 +1,822 @@
+URPLUG: SEO CONTENT HUB, TECH GUIDES & EDITORIAL EXPERIENCE
+
+Additional implementation scope for the existing UrPlug marketplace
+
+Act as a senior SEO strategist, digital marketing director, product designer, UX researcher, full-stack engineer, technical SEO specialist, database architect and QA engineer.
+
+Your task is to design and implement a high-quality Tech Guides & Insights experience within the existing UrPlug marketplace.
+
+This is an extension of the existing application. Do not rebuild the website, replace its architecture, redesign unrelated pages or disturb any existing functionality.
+
+Read and understand the existing application, its routes, components, design system, database, authentication, admin system and current homepage before making changes.
+
+Preserve the existing technology stack, including Express, Drizzle ORM and PostgreSQL. Reuse existing components, infrastructure and admin permissions wherever practical.
+
+The objective is to build an editorial content system that:
+
+* Attracts relevant organic search traffic.
+* Helps Nigerian and international buyers make informed technology decisions.
+* Builds trust in UrPlug as a transparent technology marketplace.
+* Educates customers before they purchase.
+* Creates relevant internal links to UrPlug products and categories.
+* Supports the entire marketplace, not smartphones alone.
+* Is easy for the UrPlug team to manage without requiring a developer to publish every article.
+
+Do not compromise the existing shopping experience to achieve these goals.
+
+⸻
+
+1. STRATEGIC DECISION: DO NOT ADD A BLOG SLIDE TO THE MAIN CAROUSEL
+
+Do not add a blog or editorial slide to the existing homepage hero carousel.
+
+The hero carousel should remain focused on the marketplace, its products, its value proposition and shopping-related actions.
+
+Instead, create a compact homepage section titled:
+
+Tech Guides & Insights
+
+Suggested supporting copy:
+
+“Practical advice, buying guides and technology insights to help you make smarter decisions.”
+
+The section should:
+
+* Appear naturally within the existing homepage layout.
+* Be placed after the main shopping discovery content, such as product categories or featured products, where it fits the current page hierarchy.
+* Display a maximum of three selected articles on desktop.
+* Display two articles on smaller mobile screens, with a simple link to explore more.
+* Use a clean editorial layout, not another large promotional banner.
+* Reuse existing typography, spacing and design patterns.
+* Include article images, category labels, titles and estimated reading times.
+* Include a subtle “Explore all guides” link.
+* Avoid unnecessary shadows, excessive gradients, decorative icons and oversized cards.
+* Avoid adding a new navigation bar.
+
+Add a quiet “Guides & Insights” link to the existing footer. Do not add a new top-level navigation menu.
+
+The homepage editorial section must be controlled by the content management system. Administrators should be able to select which articles appear there and change their order.
+
+If there are no published articles, hide the homepage section completely. Never display empty article cards, demo articles or placeholder content.
+
+2. BUILD A DEDICATED RESOURCE CENTRE
+
+Create a dedicated resource centre at:
+
+/resources
+
+Use a clean, editorial design consistent with UrPlug’s existing purple and white brand identity.
+
+Suggested page heading:
+
+Tech Guides & Insights
+
+Suggested introduction:
+
+“Discover practical buying guides, device comparisons, technology tips and useful insights to help you choose the right technology with confidence.”
+
+The resource centre should include:
+
+* A featured article section.
+* Latest articles.
+* Editorial categories.
+* Article search.
+* Pagination or an accessible load-more experience.
+* Relevant category filters.
+* Clear article publication dates.
+* Estimated reading time.
+* Author or editorial team attribution.
+* Responsive article layouts.
+* Related articles.
+
+Do not create unnecessary filters that make the interface complicated.
+
+Suggested editorial categories:
+
+1. Phones & Smartphones
+2. Laptops & Computers
+3. Tablets
+4. Smartwatches & Wearables
+5. Audio & Headphones
+6. Cameras & Photography
+7. Gaming & Consoles
+8. Accessories
+9. Buying Guides & Consumer Education
+10. Technology News & Updates
+
+Use a category structure that can grow. Do not hardcode the application to only smartphones.
+
+Category pages should have their own meaningful URLs and SEO metadata.
+
+3. BUILD A PROPER ARTICLE EXPERIENCE
+
+Create individual article pages using readable, permanent URLs.
+
+Example:
+
+/resources/how-to-check-a-uk-used-iphone-before-buying
+
+Each article should support:
+
+* Article title.
+* SEO title.
+* Meta description.
+* URL slug.
+* Featured image.
+* Image alt text.
+* Article category.
+* Author.
+* Publication date.
+* Last updated date.
+* Estimated reading time.
+* Article introduction.
+* Table of contents for longer articles.
+* Proper heading hierarchy.
+* Rich text content.
+* Images and captions.
+* Lists and comparison tables.
+* Internal links.
+* External references and citations.
+* Related articles.
+* Relevant UrPlug product/category links.
+* Optional FAQ section when it genuinely answers related questions.
+* Social sharing metadata.
+
+The article layout must prioritise readability.
+
+Use:
+
+* Comfortable line lengths.
+* Clear paragraph spacing.
+* Proper heading hierarchy.
+* Readable font sizes.
+* Responsive images.
+* Good contrast.
+* Accessible links.
+* Mobile-friendly tables that do not break the screen.
+
+Avoid putting excessive product advertisements inside educational articles.
+
+Where relevant, include a natural call to action such as:
+
+“Ready to compare available devices? Explore products on UrPlug.”
+
+Link the call to action to the relevant marketplace category or product collection.
+
+Do not insert irrelevant product links simply to increase clicks.
+
+4. CONTENT STRATEGY: WRITE FOR REAL SEARCH INTENT
+
+Do not build this blog around generic technology news or articles written merely to fill the website.
+
+Build content around questions and problems that real buyers search for before purchasing technology.
+
+Understand Nigerian search language.
+
+Nigerians may search using phrases such as:
+
+* UK-used phone.
+* UK-used iPhone.
+* Fairly used phone.
+* Foreign-used phone.
+* Tokunbo phone.
+* Second-hand phone.
+* Pre-owned phone.
+* Used phone price in Nigeria.
+* Used laptop in Nigeria.
+* Fairly used laptop.
+* How to check a UK-used iPhone.
+* How to know if an iPhone is original.
+* iPhone battery health.
+* Best phone to buy with a particular budget.
+
+Use these phrases naturally where relevant.
+
+Do not force all these phrases into every article.
+
+UrPlug’s preferred marketplace terminology remains pre-owned. Use local search language when it accurately reflects the user’s search intent, while keeping UrPlug’s own product positioning clear and professional.
+
+Do not assume that all pre-owned devices are UK-used or that UK-used devices are automatically better than other devices.
+
+Explain the difference between:
+
+* Pre-owned.
+* Second-hand.
+* UK-used.
+* US-used.
+* Fairly used.
+* Refurbished.
+* Reconditioned.
+* Brand-new.
+
+Do not treat these descriptions as interchangeable.
+
+The article must explain that the condition, history, functionality and actual disclosures of a particular device matter more than the label attached to it.
+
+5. RESEARCH KEYWORDS BEFORE PUBLISHING
+
+Do not invent search volumes, keyword difficulty scores, traffic estimates or Google ranking data.
+
+Use reliable keyword research sources and tools where available, including:
+
+* Google Trends.
+* Google Keyword Planner.
+* Google Search Console after launch.
+* Google’s autocomplete suggestions.
+* Google’s People Also Ask results.
+* Related searches on Google.
+* Relevant customer questions and marketplace search behaviour.
+* Reputable technology publications and product documentation.
+
+Research Nigerian search intent first, while also considering relevant UK search intent and international users.
+
+Identify:
+
+* Primary keyword.
+* Secondary keywords.
+* Long-tail keywords.
+* Search intent.
+* Related questions.
+* Relevant product category.
+* Potential internal links.
+* Content opportunity.
+* Whether the topic is evergreen or time-sensitive.
+
+Separate verified search data from editorial assumptions.
+
+If actual search volume is unavailable, label the opportunity as a research hypothesis rather than pretending to know its search volume.
+
+Use Google Trends to compare interest in phrases such as “UK used iPhone”, “fairly used iPhone”, “used iPhone in Nigeria”, “pre-owned iPhone” and related variations.
+
+Do not assume that the phrase with the most obvious commercial appeal is the phrase with the highest search demand.
+
+Create a keyword map to prevent multiple articles competing for the same search intent.
+
+Do not publish several near-identical articles targeting slightly different versions of the same keyword.
+
+6. INITIAL EDITORIAL CONTENT PLAN
+
+Prepare a balanced launch content library across the marketplace’s product categories.
+
+These are suggested content opportunities. Research and validate them before publication.
+
+A. Phones and smartphones
+
+1. How to Check a UK-Used iPhone Before Buying in Nigeria.
+2. What to Check Before Buying a Fairly Used iPhone.
+3. How to Check iPhone Battery Health and What the Percentage Means.
+4. What Is iPhone Battery Cycle Count and Why Does It Matter?
+5. How to Check Whether an iPhone Is iCloud Locked.
+6. How to Identify an iPhone with Replaced Parts.
+7. What Does LL/A Mean on an iPhone? Understanding iPhone Regional Versions.
+8. US Version vs UK Version iPhone: What Nigerian Buyers Should Know.
+9. eSIM vs Physical SIM: What to Check Before Buying a Used iPhone.
+10. What to Check Before Buying a Used Samsung Galaxy Phone.
+11. Best Pre-Owned Smartphones to Consider at Different Budgets in Nigeria.
+12. iPhone Storage Explained: Is 64GB, 128GB or 256GB Enough?
+13. New vs Pre-Owned iPhone: Which Makes More Financial Sense?
+14. What Does “Fully Functional” Actually Mean When Buying a Used Phone?
+15. How to Compare Two Pre-Owned Phones Beyond Their Prices.
+
+B. Laptops and computers
+
+1. What to Check Before Buying a Used Laptop in Nigeria.
+2. How to Choose a Used Laptop for University Students.
+3. Best Pre-Owned Laptops for Remote Work.
+4. Intel Core i5 vs Core i7: What Should You Actually Consider?
+5. How Much RAM Do You Need for Everyday Work?
+6. SSD vs HDD: What Is the Difference?
+7. How to Check Laptop Battery Health Before Buying.
+8. What to Check When Buying a Used MacBook.
+9. MacBook Air vs MacBook Pro: Which One Should You Choose?
+10. What Laptop Specifications Matter for Programming, Design and Video Editing?
+
+C. Tablets
+
+1. What to Check Before Buying a Pre-Owned iPad.
+2. iPad Wi-Fi vs Cellular: Which Should You Buy?
+3. How Much Storage Do You Need on an iPad?
+4. Is a Pre-Owned Tablet Worth Buying for Students?
+5. iPad vs Android Tablet: Which Is Better for Your Needs?
+
+D. Smartwatches and wearables
+
+1. What to Check Before Buying a Used Apple Watch.
+2. GPS vs Cellular Apple Watch: What Is the Difference?
+3. How to Check Apple Watch Activation Lock.
+4. What to Know About Smartwatch Battery Health.
+5. Apple Watch vs Samsung Galaxy Watch: Which Should You Choose?
+
+E. Audio and headphones
+
+1. What to Check Before Buying Pre-Owned AirPods.
+2. How to Identify Common AirPods Issues.
+3. Noise Cancellation Explained: What Should You Look For?
+4. What to Check Before Buying a Used Bluetooth Speaker.
+5. Wired vs Wireless Headphones: Which Is Better for Your Use?
+
+F. Cameras and photography
+
+1. What to Check Before Buying a Used Camera.
+2. What Is Camera Shutter Count?
+3. DSLR vs Mirrorless Cameras: Which Should Beginners Choose?
+4. What to Check When Buying a Pre-Owned Camera Lens.
+5. Camera Sensor Problems Buyers Should Understand.
+
+G. Gaming and consoles
+
+1. What to Check Before Buying a Used PlayStation.
+2. PS4 vs PS5: Which One Makes Sense for Your Budget?
+3. Disc Edition vs Digital Edition: What Is the Difference?
+4. How to Check a Used PlayStation Controller.
+5. What Is Console Activation Lock and Why Does It Matter?
+
+H. Accessories
+
+1. How to Choose the Right Charger for Your Phone.
+2. What Do Charger Wattage and Charging Speed Mean?
+3. USB-C vs Lightning: Understanding Charging Compatibility.
+4. How to Choose a Power Bank.
+5. Tempered Glass vs Hydrogel Screen Protectors.
+6. How to Choose a Protective Phone Case.
+7. What to Check Before Buying a Used Power Bank.
+
+Do not attempt to publish every topic immediately.
+
+Start with a smaller, high-quality group of approximately 12–18 articles distributed across the most commercially relevant categories.
+
+Prioritise the strongest search opportunities and the questions most closely connected to actual marketplace purchases.
+
+7. CREATE CONTENT THAT HELPS PEOPLE MAKE DECISIONS
+
+Every article must have a clear purpose.
+
+Use the following editorial principles:
+
+Why: Explain why the subject matters to the buyer.
+
+What: Explain the technology, product, problem or decision in simple language.
+
+How: Give practical steps, examples, comparisons or checks that readers can actually use.
+
+Next step: Where appropriate, explain how the reader can use UrPlug to compare relevant products and make a more informed purchase.
+
+Write in straightforward, natural English.
+
+Use Nigerian examples where they help readers understand the subject.
+
+Do not assume every reader is a technology expert.
+
+Explain technical terms in plain language.
+
+For example, when explaining battery cycle count, use a simple everyday example to show how charging cycles differ from battery health percentages.
+
+Articles should be useful even if the reader never buys from UrPlug.
+
+Do not write thin, repetitive or keyword-stuffed content.
+
+Do not copy competitor articles or rewrite their content with superficial changes.
+
+Do not invent device specifications, prices, warranty terms, testing results or product availability.
+
+Where an article discusses current prices:
+
+* Clearly state the date of the price research.
+* Use verified data.
+* Explain that prices can change.
+* Distinguish asking prices from completed transaction prices.
+* Do not present outdated figures as current market prices.
+
+Where an article discusses a particular device:
+
+* Verify information against reliable manufacturer documentation where possible.
+* Explain model and regional differences accurately.
+* Include sources for technical claims.
+* Avoid universal statements where functionality varies by model or region.
+
+8. EDITORIAL TRUST AND ACCURACY
+
+UrPlug is a marketplace built around transparency.
+
+The editorial platform must follow the same standard.
+
+Never claim that UrPlug independently inspects, tests, certifies or guarantees a device unless that specific service exists and has actually been performed.
+
+Do not describe vendor-provided disclosures as independent UrPlug verification.
+
+Clearly distinguish:
+
+* Manufacturer specifications.
+* Vendor-provided information.
+* Independently verified facts.
+* Editorial explanations.
+* Personal opinions or recommendations.
+
+For technical articles, use reliable primary sources such as manufacturer support pages, product manuals and official technical documentation.
+
+For market research, cite credible sources and show the date of research.
+
+Do not fabricate sources, quotes, expert opinions or statistics.
+
+Do not publish AI-generated articles automatically without editorial review.
+
+The content management system must support review, editing and approval before publication.
+
+9. CONTENT MANAGEMENT SYSTEM FOR URPLUG ADMIN
+
+Create a practical editorial management area inside the existing admin dashboard.
+
+Do not create an unrelated administration system.
+
+Reuse the existing authentication and role permissions.
+
+The content management area should support:
+
+* Create article.
+* Edit article.
+* Save draft.
+* Preview article.
+* Submit for review where applicable.
+* Publish article.
+* Unpublish article.
+* Schedule publication if scheduling is supported reliably.
+* Delete or archive article with appropriate safeguards.
+* Manage categories.
+* Manage authors.
+* Upload featured images.
+* Set image alt text.
+* Edit SEO title and meta description.
+* Edit URL slug.
+* Add internal links.
+* Add external references.
+* Set featured article.
+* Select homepage articles.
+* Reorder homepage articles.
+* Set publication date.
+* Set last updated date.
+* View publication status.
+
+Use appropriate permission checks.
+
+Only authorised administrators should publish or modify editorial content.
+
+Use a clear article status system:
+
+* Draft.
+* In Review.
+* Published.
+* Archived.
+
+Do not allow unpublished articles to appear in public search results or the homepage.
+
+Add confirmation before destructive actions.
+
+10. DATABASE AND BACKEND DESIGN
+
+Inspect the existing database before adding new tables.
+
+Use Drizzle ORM migrations.
+
+Create a maintainable editorial data model. It may include:
+
+* articles.
+* article_categories.
+* article_authors.
+* article_tags, if genuinely necessary.
+* article_references, if needed.
+* article-related product/category associations, if needed.
+
+Avoid unnecessary tables and overengineering.
+
+Article records should support:
+
+* Unique slug.
+* Title.
+* Excerpt.
+* Rich content.
+* SEO title.
+* Meta description.
+* Featured image.
+* Alt text.
+* Author reference.
+* Category reference.
+* Status.
+* Published timestamp.
+* Updated timestamp.
+* Reading time.
+* Featured flag.
+* Homepage display flag.
+* Optional canonical URL.
+* Structured content blocks where appropriate.
+
+Use proper relationships, validation, indexes and database constraints.
+
+Create secure admin APIs for article management.
+
+Public APIs should return only published articles.
+
+Implement pagination, search, filtering and sorting on the backend where appropriate.
+
+Validate slugs and prevent duplicate URLs.
+
+Sanitise rich text and prevent stored cross-site scripting.
+
+Protect file uploads by validating file types, file size and image content.
+
+Do not expose internal admin information or unpublished content through public API responses.
+
+11. TECHNICAL SEO IMPLEMENTATION
+
+Technical SEO is essential. Do not build a visually attractive blog that Google cannot properly crawl or index.
+
+Inspect the existing application architecture and determine the best implementation approach without replacing the current stack.
+
+Ensure every published article has:
+
+* A unique, descriptive URL.
+* A unique SEO title.
+* A meaningful meta description.
+* A canonical URL.
+* Indexable server-rendered or reliably prerendered article content.
+* Correct heading hierarchy.
+* Descriptive image alt text.
+* Open Graph metadata.
+* Appropriate social sharing metadata.
+* Breadcrumb navigation.
+* Relevant internal links.
+
+Do not rely entirely on client-side JavaScript to insert article content and metadata after the initial page load if this prevents reliable indexing.
+
+Use server-side rendering or a reliable prerendering strategy compatible with the existing application.
+
+Create or update:
+
+* XML sitemap.
+* robots.txt.
+* Canonical URL handling.
+* Article metadata.
+* Category metadata.
+* Breadcrumbs.
+* Structured data.
+
+Use appropriate Schema.org structured data where the content qualifies, including:
+
+* Article or BlogPosting.
+* BreadcrumbList.
+* Organization.
+
+Use Product structured data only on actual product pages with accurate product data. Do not add fake prices, reviews, ratings or availability to article pages.
+
+Ensure the sitemap contains published, indexable article URLs and excludes drafts, archived content and duplicate URLs.
+
+Ensure canonical URLs are consistent with the official UrPlug domain.
+
+Do not create duplicate indexable routes for the same article.
+
+Handle pagination and category URLs correctly.
+
+Create useful 404 handling for deleted or invalid article URLs.
+
+If an established article URL changes, use a proper permanent redirect where appropriate.
+
+Do not redirect unrelated pages to the homepage.
+
+12. INTERNAL LINKING AND MARKETPLACE INTEGRATION
+
+The blog must support the marketplace rather than behave like a disconnected publication.
+
+Create relevant internal links between:
+
+* Articles.
+* Article categories.
+* Marketplace categories.
+* Relevant live products.
+* Relevant product collections.
+
+For example:
+
+An article about buying a pre-owned MacBook should link to the laptop marketplace category.
+
+An article about used PlayStation consoles should link to the gaming category.
+
+An article about choosing a charger should link to the relevant accessories category.
+
+Only display links to categories and products that actually exist.
+
+Do not invent products or display unavailable inventory as if it were available.
+
+Where product links are generated dynamically, handle unavailable or deleted products gracefully.
+
+Do not automatically insert dozens of product links into every article.
+
+Keep links relevant and useful.
+
+13. DESIGN AND USER EXPERIENCE
+
+The editorial section must look like a natural part of UrPlug.
+
+Use the official UrPlug brand:
+
+* Primary purple: #A981FF.
+* Secondary purple: #B796FE.
+* Light purple: #D0BCFC.
+* Off-white: #FAF8F4.
+* White: #FFFFFF.
+* Dark charcoal: #24212B.
+
+Maintain the existing premium, clean and mobile-first design.
+
+The content experience should feel like a trustworthy technology publication, not a generic AI-generated blog template.
+
+Avoid:
+
+* Excessive cards.
+* Too many gradients.
+* Unnecessary animations.
+* Oversized headlines.
+* Cluttered category menus.
+* Unnecessary navigation bars.
+* Pop-ups that interrupt reading.
+* Auto-playing videos.
+* Distracting advertisements.
+
+On mobile:
+
+* Keep article text comfortable to read.
+* Make images responsive.
+* Prevent horizontal overflow.
+* Keep tables usable.
+* Make links and buttons easy to tap.
+* Ensure search and filters work properly.
+* Preserve accessible font sizing and browser zoom.
+* Avoid the iPhone input zoom problem identified in the existing application.
+
+Do not disturb existing marketplace layouts, product pages, checkout, account pages or vendor dashboards.
+
+14. PERFORMANCE AND SECURITY
+
+The new resource centre must not make the marketplace slower.
+
+Implement:
+
+* Optimised images.
+* Responsive image sizes.
+* Lazy loading for below-the-fold images.
+* Appropriate caching.
+* Efficient article queries.
+* Pagination.
+* Database indexes.
+* Secure rich-text rendering.
+* Input validation.
+* Admin authorisation.
+* Rate limiting where appropriate.
+
+Do not load the entire article library on the homepage.
+
+Do not load every article image before the visitor reaches it.
+
+Ensure the content system does not expose unpublished drafts or private admin information.
+
+15. MEASUREMENT AND SEO IMPROVEMENT
+
+Prepare the editorial system for measurement.
+
+Where existing analytics integrations are available, reuse them.
+
+Track useful events such as:
+
+* Article views.
+* Article search.
+* Category selection.
+* Article engagement.
+* Clicks from articles to product categories.
+* Clicks from articles to product pages.
+* Newsletter or subscription actions only if an actual subscription feature is implemented.
+
+Prepare the site for:
+
+* Google Search Console.
+* Google Analytics 4, if already configured.
+* XML sitemap submission.
+* Organic landing-page monitoring.
+
+Do not invent analytics data.
+
+Create a simple way for the UrPlug team to review which articles generate organic visits and which articles send visitors towards marketplace products.
+
+Use Search Console data after launch to identify:
+
+* Search queries.
+* Impressions.
+* Click-through rate.
+* Average search position.
+* Pages gaining organic visibility.
+* Pages with impressions but poor click-through rate.
+* Relevant new content opportunities.
+
+Do not promise first-page Google rankings or guaranteed organic traffic.
+
+16. CONTENT QUALITY CONTROL
+
+Before an article can be published, validate:
+
+* A clear reader problem or search intent.
+* A useful and original explanation.
+* Accurate technical information.
+* Appropriate sources.
+* A unique SEO title.
+* A meaningful meta description.
+* A clean URL slug.
+* A suitable featured image.
+* Image alt text.
+* Proper headings.
+* Relevant internal links.
+* No fabricated prices or statistics.
+* No misleading UrPlug service claims.
+* No keyword stuffing.
+* No duplicated content.
+
+For time-sensitive articles, show the research date and review the article periodically.
+
+For evergreen articles, update them when important product information or advice changes.
+
+Do not automatically change the original publication date whenever an article is edited. Keep publication and update dates distinct.
+
+17. IMPLEMENTATION AND QA REQUIREMENTS
+
+Implement the complete editorial experience, not just a homepage mockup.
+
+Test all of the following:
+
+1. Homepage editorial section appears correctly.
+2. Homepage section disappears when no articles are published or selected.
+3. Homepage article links open the correct article.
+4. Resource centre loads correctly.
+5. Category filters work.
+6. Article search works.
+7. Pagination works.
+8. Individual article URLs work after direct browser refresh.
+9. Article metadata is present in the initial HTML or reliably prerendered output.
+10. Published articles are included in the sitemap.
+11. Draft and archived articles are excluded from public results and sitemap.
+12. Canonical URLs are correct.
+13. Structured data is valid.
+14. Featured images load correctly.
+15. Images have meaningful alt text.
+16. Internal links work.
+17. Invalid article slugs return appropriate responses.
+18. Admin permissions are enforced.
+19. Rich text cannot inject malicious scripts.
+20. Mobile layouts work on common screen sizes.
+21. Existing marketplace routes still work.
+22. Existing checkout and payments remain unaffected.
+23. Existing product and category pages remain unaffected.
+24. Existing vendor and customer dashboards remain unaffected.
+25. Performance has not materially degraded.
+
+Run the available application build, lint, type checks, migrations and relevant automated tests.
+
+Do not claim an SEO improvement has already happened simply because the technical features have been implemented.
+
+18. FINAL DELIVERY REQUIREMENTS
+
+Before completing the work:
+
+* Inspect the existing codebase.
+* Plan the smallest safe implementation.
+* Reuse existing architecture and components.
+* Implement the database and backend.
+* Implement the public resource centre.
+* Implement the homepage editorial section.
+* Implement the article pages.
+* Implement the admin content management area.
+* Implement technical SEO.
+* Add the initial editorial content only when it has been researched and reviewed.
+* Test the full experience.
+
+Do not replace the existing homepage or redesign unrelated parts of UrPlug.
+
+Do not add a new main navigation bar.
+
+Do not put the blog in the main hero carousel.
+
+Do not publish placeholder articles.
+
+Do not fabricate search-volume data.
+
+Do not claim that Google indexing or ranking has happened without verification.
+
+At the end, provide a concise implementation report showing:
+
+1. What was built.
+2. Which existing files and routes were changed.
+3. Database migrations added.
+4. SEO features implemented.
+5. Admin publishing workflow.
+6. Articles created and their review status.
+7. Tests completed and their results.
+8. Any outstanding issues or launch blockers.
+
+If a feature cannot be implemented safely within the existing architecture, explain the limitation instead of pretending it works.
+
+The final result should be a clean, fast, useful editorial platform that supports UrPlug’s marketplace, attracts relevant search traffic over time and helps customers make better technology purchasing decisions.

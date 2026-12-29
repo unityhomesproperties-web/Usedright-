@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Pre-owned gaming console verification diagram for PlayStation, Xbox, and Nintendo Switch checking online bans, HDMI ports, thermals, and controller drift">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="150" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="139" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">CONSOLE CHECKS</text>
+  <text x="232" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Pre-Owned PS5, Xbox &amp; Switch Verification</text>
+  <text x="232" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Rule out hardware network bans, stressed HDMI pins, overheating &amp; controller drift</text>
+
+  <!-- 2x2 Clear Inspection Tiles -->
+  <rect x="44" y="124" width="344" height="120" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <rect x="64" y="142" width="142" height="26" rx="6" fill="#24212B"/>
+  <text x="135" y="159" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">1. ACCOUNT SIGN-IN</text>
+  <text x="220" y="160" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">No Hardware Ban</text>
+  <text x="64" y="190" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Connect Wi-Fi/Ethernet and sign into your own</text>
+  <text x="64" y="209" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">PSN, Xbox Live, or Nintendo profile — confirm online</text>
+  <text x="64" y="228" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">store access with zero ban error codes.</text>
+
+  <rect x="412" y="124" width="344" height="120" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="432" y="142" width="132" height="26" rx="6" fill="#D0BCFC"/>
+  <text x="498" y="159" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#30102F">2. HDMI &amp; PINS</text>
+  <text x="576" y="160" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">Tight Video Port</text>
+  <text x="432" y="190" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Inspect inside the HDMI socket for bent pins or</text>
+  <text x="432" y="209" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">wobble. Confirm flicker-free 4K/60Hz+ output</text>
+  <text x="432" y="228" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">without signal dropouts when gently nudged.</text>
+
+  <rect x="44" y="260" width="344" height="120" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="278" width="132" height="26" rx="6" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="130" y="295" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#166534">3. THERMALS &amp; DISC</text>
+  <text x="208" y="296" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">15-Min Load Run</text>
+  <text x="64" y="326" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Run a demanding 3D title for 15–20 minutes to</text>
+  <text x="64" y="345" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">ensure steady fan acoustics (no thermal shutoff)</text>
+  <text x="64" y="364" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">and test optical disc intake if disc-edition.</text>
+
+  <rect x="412" y="260" width="344" height="120" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="432" y="278" width="132" height="26" rx="6" fill="#FFF8EB" stroke="#FCD34D"/>
+  <text x="498" y="295" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#92400E">4. CONTROLLERS</text>
+  <text x="576" y="296" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">Zero Stick Drift</text>
+  <text x="432" y="326" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Open system calibration to verify DualSense,</text>
+  <text x="432" y="345" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Xbox, or Joy-Con analog sticks rest cleanly</text>
+  <text x="432" y="364" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">at dead center without phantom cursor movement.</text>
+
+  <!-- Bottom Warning -->
+  <rect x="44" y="396" width="712" height="66" rx="16" fill="#FFF5F5" stroke="#FECACA" stroke-width="1.5"/>
+  <text x="68" y="424" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#C53030">Never Value a Console on Pre-Installed Digital Games</text>
+  <text x="68" y="445" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#7F1D1D">Original owners can revoke game-sharing anytime. Always factory-reset and sign in with your personal account.</text>
+</svg>

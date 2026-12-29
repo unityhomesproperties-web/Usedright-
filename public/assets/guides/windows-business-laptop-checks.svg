@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Windows business laptop verification checklist covering BIOS locks, NVMe SSD SMART status, battery wear, and charger wattage">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="166" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="147" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">BUSINESS LAPTOPS</text>
+  <text x="248" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">ThinkPad, Dell Latitude &amp; HP EliteBook Checks</text>
+  <text x="248" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Essential pre-acceptance verification for enterprise-grade Windows notebooks</text>
+
+  <!-- 4 Pillar Grid -->
+  <!-- Pillar 1 -->
+  <rect x="44" y="124" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <rect x="64" y="142" width="128" height="28" rx="7" fill="#24212B"/>
+  <text x="128" y="160" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" font-weight="700" fill="#FFFFFF">F1 · F2 · F10</text>
+  <text x="204" y="161" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">BIOS &amp; Asset Locks</text>
+  <text x="64" y="194" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#4A4356">Reboot into firmware setup at startup:</text>
+  <text x="64" y="216" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• No Supervisor / Admin BIOS password prompt</text>
+  <text x="64" y="236" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Computrace / Absolute Persistence not locked</text>
+  <rect x="64" y="248" width="304" height="24" rx="6" fill="#F5F0FF"/>
+  <text x="74" y="264" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#30102F">F1 (Lenovo) · F2 (Dell) · F10 (HP)</text>
+
+  <!-- Pillar 2 -->
+  <rect x="412" y="124" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="432" y="142" width="128" height="28" rx="7" fill="#D0BCFC"/>
+  <text x="496" y="160" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#30102F">BATTERY REPORT</text>
+  <text x="572" y="161" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">Wear &amp; Capacity</text>
+  <rect x="432" y="184" width="304" height="32" rx="8" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="444" y="204" font-family="ui-monospace, monospace" font-size="12" font-weight="600" fill="#24212B">cmd &gt; powercfg /batteryreport</text>
+  <text x="432" y="238" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Compare Design Capacity vs. Full Charge Capacity</text>
+  <text x="432" y="258" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">and inspect historical discharge stability.</text>
+
+  <!-- Pillar 3 -->
+  <rect x="44" y="302" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="320" width="114" height="28" rx="7" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="121" y="338" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#166534">NVMe SMART</text>
+  <text x="190" y="339" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">SSD Drive Health</text>
+  <text x="64" y="372" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Open Settings &gt; System &gt; Storage &gt; Disks:</text>
+  <text x="64" y="394" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Verify drive reports Healthy status</text>
+  <text x="64" y="414" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Zero critical reliability or spare-block warnings</text>
+  <text x="64" y="438" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#238653">Tip: Most ThinkPad/Latitude SSDs remain user-upgradable</text>
+
+  <!-- Pillar 4 -->
+  <rect x="412" y="302" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="432" y="320" width="114" height="28" rx="7" fill="#FFF8EB" stroke="#FCD34D"/>
+  <text x="489" y="338" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#92400E">POWER &amp; I/O</text>
+  <text x="558" y="339" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">Charger &amp; Hardware</text>
+  <text x="432" y="372" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Supplied adapter matches 45W / 65W+ rating</text>
+  <text x="432" y="394" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Test all keyboard keys, backlight &amp; privacy shutter</text>
+  <text x="432" y="414" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Confirm Wi-Fi, Bluetooth &amp; USB-C charging ports</text>
+  <text x="432" y="438" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#4A4356">Underpowered bricks trigger slow-charge warnings</text>
+</svg>

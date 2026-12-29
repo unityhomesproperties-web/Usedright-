@@ -9,7 +9,7 @@ import {
   isDemoModeAllowed,
   isDemoIsolationViolation,
   getEnvironmentReadinessSummary,
-  inspectPaystackConfiguration,
+  inspectBachsConfiguration,
   inspectOtpHmacConfig,
   getOtpHmacSecret,
   hashDeliveryPinHmac,
@@ -127,7 +127,7 @@ test('governance privacy sanitizers hide vendor socialLinks, mask KYC/bank secre
   assert.equal(staffListing.imeiOrSerial, '358881112229944');
 });
 
-test('commercial checkout rules clamp Service fee <= 0.5%, vendor fee <= 1.0%, and cap customer delivery at ₦5,000', () => {
+test('commercial checkout rules clamp Service fee <= 0.3% (min ₦500, max ₦1,200), vendor fee <= 0.5% (min ₦500, max ₦1,800), and cap customer delivery at ₦3,500', () => {
   const state = createInitialMarketplaceState();
   const distinctVendorIds = Array.from(new Set(state.listings.map((l) => l.sellerId)));
   assert.ok(distinctVendorIds.length >= 2, 'Expected at least 2 distinct vendors in seed catalog');
@@ -135,7 +135,7 @@ test('commercial checkout rules clamp Service fee <= 0.5%, vendor fee <= 1.0%, a
   const itemA = state.listings.find((l) => l.sellerId === distinctVendorIds[0])!;
   const itemB = state.listings.find((l) => l.sellerId === distinctVendorIds[1])!;
 
-  // Attempt to pass inflated rates (e.g. 0.9% customer / 1.5% vendor) -> must clamp to 0.5% and 1.0%
+  // Attempt to pass inflated rates (e.g. 0.9% customer / 1.5% vendor) -> must clamp to 0.3% and 0.5%
   const quote = calculateMultiVendorCheckoutQuote({
     cartItems: [
       { id: 'ci-a', listing: itemA, quantity: 1 },
@@ -156,13 +156,17 @@ test('commercial checkout rules clamp Service fee <= 0.5%, vendor fee <= 1.0%, a
   });
 
   assert.equal(quote.customerFeeRate, MAX_CUSTOMER_FEE_RATE);
-  assert.equal(quote.customer_platform_service_fee, Math.round(quote.subtotal * 0.005));
+  assert.equal(
+    quote.customer_platform_service_fee,
+    Math.min(Math.max(Math.round(quote.subtotal * 0.003), 500), 1200)
+  );
   for (const grp of quote.vendorGroups) {
     assert.ok(grp.vendorFeeRate <= MAX_VENDOR_FEE_RATE);
+    assert.ok(grp.vendor_platform_service_fee >= 500 && grp.vendor_platform_service_fee <= 1800);
   }
   assert.equal(quote.actualDeliveryCostTotal, 6000);
   assert.equal(quote.deliveryFeeTotal, MAX_CHECKOUT_DELIVERY_FEE);
-  assert.equal(quote.deliverySubsidyTotal, 1000);
+  assert.equal(quote.deliverySubsidyTotal, 2500);
   assert.equal(quote.subsidyPayer, 'platform');
   assert.equal(quote.deliveryCapApplied, true);
   assert.equal(
@@ -278,50 +282,50 @@ test('PostgresJobQueueDriver enforces idempotency, FOR UPDATE SKIP LOCKED lockin
   }
 });
 
-test('Paystack validation rejects random/placeholder strings, blocks sk_live in dev/staging, and isolates demo traffic', () => {
+test('Bachs validation rejects random/placeholder strings, blocks sk_live in dev/staging, and isolates demo traffic', () => {
   const prevAppEnv = process.env.APP_ENV;
   const prevAllowDemo = process.env.ALLOW_DEMO_MODE;
-  const prevPaystack = process.env.PAYSTACK_SECRET_KEY;
+  const prevBachs = process.env.BACHS_API_KEY;
 
   try {
     process.env.APP_ENV = 'development';
     delete process.env.ALLOW_DEMO_MODE;
 
-    // 1. Random placeholder string must NOT report paystackConfigured: true
-    process.env.PAYSTACK_SECRET_KEY = 'random-placeholder-value-12345';
-    const invalidRes = inspectPaystackConfiguration();
+    // 1. Random placeholder string must NOT report bachsConfigured: true
+    process.env.BACHS_API_KEY = 'random-placeholder-value-12345';
+    const invalidRes = inspectBachsConfiguration();
     assert.equal(invalidRes.isSet, true);
     assert.equal(invalidRes.keyMode, 'invalid_format');
     assert.equal(invalidRes.formatValid, false);
     assert.equal(invalidRes.usableForCurrentEnvironment, false);
-    assert.equal(getEnvironmentReadinessSummary().paystackConfigured, false);
+    assert.equal(getEnvironmentReadinessSummary().bachsConfigured, false);
 
     // 2. Public key must be rejected
-    process.env.PAYSTACK_SECRET_KEY = 'pk_test_1234567890abcdef1234567890';
-    const pubRes = inspectPaystackConfiguration();
+    process.env.BACHS_API_KEY = 'pk_sandbox_1234567890abcdef1234567890';
+    const pubRes = inspectBachsConfiguration();
     assert.equal(pubRes.keyMode, 'wrong_public_key');
     assert.equal(pubRes.usableForCurrentEnvironment, false);
 
     // 3. Live key must be strictly blocked in development & staging
-    process.env.PAYSTACK_SECRET_KEY = ['sk', 'live', '1234567890abcdef1234567890abcdef'].join('_');
-    const liveInDev = inspectPaystackConfiguration();
+    process.env.BACHS_API_KEY = ['sk', 'live', '1234567890abcdef1234567890abcdef'].join('_');
+    const liveInDev = inspectBachsConfiguration();
     assert.equal(liveInDev.keyMode, 'live');
     assert.equal(liveInDev.formatValid, true);
     assert.equal(liveInDev.environmentPolicyValid, false);
     assert.equal(liveInDev.usableForCurrentEnvironment, false);
 
     process.env.APP_ENV = 'staging';
-    const liveInStaging = inspectPaystackConfiguration();
+    const liveInStaging = inspectBachsConfiguration();
     assert.equal(liveInStaging.environmentPolicyValid, false);
     assert.equal(liveInStaging.usableForCurrentEnvironment, false);
 
-    // 4. Valid test key format works in development/staging, but demo users/transactions stay isolated
+    // 4. Valid sandbox key format works in development/staging, but demo users/transactions stay isolated
     process.env.APP_ENV = 'development';
-    process.env.PAYSTACK_SECRET_KEY = ['sk', 'test', '1234567890abcdef1234567890abcdef'].join('_');
-    const testInDev = inspectPaystackConfiguration();
-    assert.equal(testInDev.keyMode, 'test');
-    assert.equal(testInDev.usableForCurrentEnvironment, true);
-    assert.equal(getEnvironmentReadinessSummary().paystackConfigured, true);
+    process.env.BACHS_API_KEY = ['sk', 'sandbox', '1234567890abcdef1234567890abcdef'].join('_');
+    const sandboxInDev = inspectBachsConfiguration();
+    assert.equal(sandboxInDev.keyMode, 'sandbox');
+    assert.equal(sandboxInDev.usableForCurrentEnvironment, true);
+    assert.equal(getEnvironmentReadinessSummary().bachsConfigured, true);
 
     assert.equal(
       assertExternalPaymentAllowed({ isDemoUser: true }).allowRealGateway,
@@ -349,20 +353,20 @@ test('Paystack validation rejects random/placeholder strings, blocks sk_live in 
       false
     );
 
-    // 5. Production blocks sk_test_ and allows sk_live_ only when demo mode is off
+    // 5. Production blocks sk_sandbox_ and allows sk_live_ only when demo mode is off
     process.env.APP_ENV = 'production';
     delete process.env.ALLOW_DEMO_MODE;
-    assert.equal(inspectPaystackConfiguration().usableForCurrentEnvironment, false);
+    assert.equal(inspectBachsConfiguration().usableForCurrentEnvironment, false);
 
-    process.env.PAYSTACK_SECRET_KEY = ['sk', 'live', '1234567890abcdef1234567890abcdef'].join('_');
-    assert.equal(inspectPaystackConfiguration().usableForCurrentEnvironment, true);
+    process.env.BACHS_API_KEY = ['sk', 'live', '1234567890abcdef1234567890abcdef'].join('_');
+    assert.equal(inspectBachsConfiguration().usableForCurrentEnvironment, true);
   } finally {
     if (prevAppEnv === undefined) delete process.env.APP_ENV;
     else process.env.APP_ENV = prevAppEnv;
     if (prevAllowDemo === undefined) delete process.env.ALLOW_DEMO_MODE;
     else process.env.ALLOW_DEMO_MODE = prevAllowDemo;
-    if (prevPaystack === undefined) delete process.env.PAYSTACK_SECRET_KEY;
-    else process.env.PAYSTACK_SECRET_KEY = prevPaystack;
+    if (prevBachs === undefined) delete process.env.BACHS_API_KEY;
+    else process.env.BACHS_API_KEY = prevBachs;
   }
 });
 

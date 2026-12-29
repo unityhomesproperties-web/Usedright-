@@ -44,7 +44,9 @@ import {
   upsertBirthdayRewardCampaign,
   upsertBirthdayTemplate,
 } from '../birthdayEngine.ts';
-import { assertExternalNotificationAllowed, inspectPaystackConfiguration, isDemoAccountEmail } from '../environment.ts';
+import { assertExternalNotificationAllowed, inspectBachsConfiguration, isDemoAccountEmail } from '../environment.ts';
+import { retrieveBachsCheckoutSession, retrieveBachsPayment } from '../bachsClient.ts';
+import { getDoubleEntryReconciliationStatus } from '../accounting.ts';
 import { recordFileAccessLog } from '../fileStorage.ts';
 import {
   canApproveVendorApplications,
@@ -80,7 +82,14 @@ import {
   resolveVendorOwnerUidFromState,
   upsertListingRecord,
   upsertVendorRecord,
+  upsertVendorSocialVerifications,
 } from '../repository.ts';
+import {
+  classifyLegacySocialRecord,
+  evaluateApplicationSocialCompliance,
+  normalizeSocialAccountStatus,
+  normalizeSocialPlatformName,
+} from '../../utils/socialVerification.ts';
 import { insertNotificationIdempotent } from '../wishlistNotifications.ts';
 import type { VendorStorefront } from '../../types/marketplace.ts';
 
@@ -114,9 +123,10 @@ function resolvePeriodCutoff(periodRaw: unknown): { period: OverviewPeriod; cuto
   const val = String(periodRaw || 'all').trim().toLowerCase();
   const now = Date.now();
   if (val === 'today') {
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    return { period: 'today', cutoffMs: startOfToday.getTime() };
+    const lagos = getLagosDateParts(new Date(now));
+    // Africa/Lagos (WAT) is UTC+1 year-round with no DST
+    const startOfLagosDay = new Date(`${lagos.isoDate}T00:00:00+01:00`);
+    return { period: 'today', cutoffMs: startOfLagosDay.getTime() };
   }
   if (val === '7d') return { period: '7d', cutoffMs: now - 7 * 24 * 60 * 60 * 1000 };
   if (val === '30d') return { period: '30d', cutoffMs: now - 30 * 24 * 60 * 60 * 1000 };
@@ -149,11 +159,11 @@ adminControlCentreRouter.get(
         jobMetrics,
       ] = await Promise.all([
         db.select().from(users),
-        db.select().from(investigationCases).orderBy(desc(investigationCases.createdAt)).limit(50),
+        db.select().from(investigationCases).orderBy(desc(investigationCases.createdAt)),
         listMakerCheckerApprovals('pending'),
         db.select().from(immutableAuditLogs).orderBy(desc(immutableAuditLogs.createdAt)).limit(20),
         db.select().from(paymentSessions),
-        db.select().from(paymentWebhookEvents).orderBy(desc(paymentWebhookEvents.receivedAt)).limit(100),
+        db.select().from(paymentWebhookEvents).orderBy(desc(paymentWebhookEvents.receivedAt)).limit(200),
         db.select().from(campaignsTable),
         jobQueue.getMetrics(),
       ]);
@@ -189,19 +199,37 @@ adminControlCentreRouter.get(
       const vendorEarningsNaira = filteredHolds
         .filter((h) => h.status !== 'Refunded')
         .reduce((sum, h) => sum + Number(h.netVendorPayout || 0), 0);
-      const platformFeesNaira = filteredOrders.reduce(
-        (sum, o) =>
-          sum +
-          Number(o.customer_platform_service_fee ?? o.buyerServiceCharge ?? 0) +
-          Number(o.vendor_platform_service_fee ?? 0),
-        0
-      );
+      const platformFeesNaira = filteredOrders
+        .filter(
+          (o) =>
+            o.paymentStatus !== 'Failed' &&
+            o.paymentStatus !== 'Pending' &&
+            String(o.fulfillmentStatus) !== 'Cancelled'
+        )
+        .reduce(
+          (sum, o) =>
+            sum +
+            Number(o.customer_platform_service_fee ?? o.buyerServiceCharge ?? 0) +
+            Number(o.vendor_platform_service_fee ?? 0),
+          0
+        );
 
-      const failedWebhooksCount = webhookRows.filter((w) => w.processingStatus === 'failed').length;
+      const failedWebhookRows = webhookRows.filter((w) => w.processingStatus === 'failed');
+      const invalidSignatureWebhookCount = failedWebhookRows.filter(
+        (w) => w.signatureValid === false || w.eventType === 'invalid_signature'
+      ).length;
+      const actionableFailedWebhooksCount = failedWebhookRows.length - invalidSignatureWebhookCount;
+      const failedWebhooksCount = failedWebhookRows.length;
       const openDisputesList = state.disputes.filter((d) => d.status !== 'Resolved' && d.status !== 'Closed');
       const openCasesList = openCases.filter((c) => c.status !== 'closed');
+      const manualCameraRequestsCount = openCasesList.filter(
+        (c) =>
+          c.caseType === 'manual_verification' ||
+          c.title.startsWith('Camera unavailable manual verification request')
+      ).length;
+      const activeFraudInvestigationsCount = openCasesList.length - manualCameraRequestsCount;
       const activeCampaignsCount = campaignRows.filter((c) => c.status === 'active').length;
-      const paystackInfo = inspectPaystackConfiguration();
+      const bachsInfo = inspectBachsConfiguration();
 
       const needsAttention: Array<{
         id: string;
@@ -250,16 +278,27 @@ adminControlCentreRouter.get(
           recordId: openDisputesList[0]?.id,
         });
       }
-      if (openCasesList.length > 0) {
+      if (activeFraudInvestigationsCount > 0) {
         needsAttention.push({
           id: 'attn-investigations',
           severity: openCasesList.some((c) => c.severity === 'high' || c.severity === 'critical') ? 'high' : 'medium',
-          title: `${openCasesList.length} Open Investigation Case${openCasesList.length === 1 ? '' : 's'}`,
+          title: `${activeFraudInvestigationsCount} Open Risk / Investigation Case${activeFraudInvestigationsCount === 1 ? '' : 's'}`,
           detail: 'Duplicate NIN alerts, risk flags, and audited evidence reviews.',
-          count: openCasesList.length,
+          count: activeFraudInvestigationsCount,
           targetGroup: 'trust_safety',
           targetSection: 'investigations',
           recordId: openCasesList[0]?.id,
+        });
+      }
+      if (manualCameraRequestsCount > 0) {
+        needsAttention.push({
+          id: 'attn-manual-verifications',
+          severity: 'info',
+          title: `${manualCameraRequestsCount} Manual Verification Queue Item${manualCameraRequestsCount === 1 ? '' : 's'}`,
+          detail: 'Camera-unavailable manual identity reviews (separate from fraud investigations).',
+          count: manualCameraRequestsCount,
+          targetGroup: 'trust_safety',
+          targetSection: 'verifications',
         });
       }
       if (eligibleHolds.length > 0) {
@@ -274,13 +313,13 @@ adminControlCentreRouter.get(
           targetSubTab: 'operations',
         });
       }
-      if (failedWebhooksCount > 0 || jobMetrics.failed > 0 || jobMetrics.deadLetter > 0) {
-        const totalIssues = failedWebhooksCount + jobMetrics.failed + jobMetrics.deadLetter;
+      if (actionableFailedWebhooksCount > 0 || jobMetrics.failed > 0 || jobMetrics.deadLetter > 0) {
+        const totalIssues = actionableFailedWebhooksCount + jobMetrics.failed + jobMetrics.deadLetter;
         needsAttention.push({
           id: 'attn-system-failures',
-          severity: 'high',
-          title: `${totalIssues} Failed Webhook / Job Queue Item${totalIssues === 1 ? '' : 's'}`,
-          detail: 'Inspect failed Paystack webhooks or retry background jobs.',
+          severity: jobMetrics.failed > 0 || actionableFailedWebhooksCount > 0 ? 'high' : 'medium',
+          title: `${totalIssues} Actionable Job / Webhook Issue${totalIssues === 1 ? '' : 's'}`,
+          detail: `${jobMetrics.deadLetter} dead-letter jobs · ${jobMetrics.failed} failed jobs · ${actionableFailedWebhooksCount} processing errors (${invalidSignatureWebhookCount} invalid-signature probes blocked).`,
           count: totalIssues,
           targetGroup: 'system_governance',
           targetSection: 'tech_policies',
@@ -290,6 +329,8 @@ adminControlCentreRouter.get(
       res.json({
         ok: true,
         period,
+        timezone: 'Africa/Lagos',
+        computedAt: new Date().toISOString(),
         rolePreset: inferRolePresetFromProfile(req.auth!.staffProfile),
         isReadOnlyAuditor: isReadOnlyAuditor(req.auth!.staffProfile),
         allowedSections: getAdminAllowedSections(req.auth!.staffProfile),
@@ -320,14 +361,16 @@ adminControlCentreRouter.get(
             (w) => w.status !== 'Resolved' && w.status !== 'Rejected'
           ).length,
           pendingApprovalsCount: pendingApprovals.length,
-          openInvestigationsCount: openCasesList.length,
+          openInvestigationsCount: activeFraudInvestigationsCount,
+          manualCameraRequestsCount,
           activeCampaignsCount,
         },
         systemHealth: {
           dbOk: true,
-          paystackConfigured: paystackInfo.isSet && paystackInfo.usableForCurrentEnvironment,
-          paystackMode: paystackInfo.isSet
-            ? `${paystackInfo.keyMode.toUpperCase()} (${paystackInfo.usableForCurrentEnvironment ? 'Active' : 'Policy Blocked'})`
+          bachsConfigured: bachsInfo.isSet && bachsInfo.usableForCurrentEnvironment,
+          bachsWebhookSecretConfigured: bachsInfo.webhookSecretConfigured,
+          bachsMode: bachsInfo.isSet
+            ? `${bachsInfo.keyMode.toUpperCase()} (${bachsInfo.usableForCurrentEnvironment ? 'Active' : 'Policy Blocked'})`
             : 'Not Configured',
           websocketConnections: getRealtimeConnectedCount(),
           queuedJobsCount: jobMetrics.pending,
@@ -335,6 +378,8 @@ adminControlCentreRouter.get(
           failedJobsCount: jobMetrics.failed,
           deadLetterJobsCount: jobMetrics.deadLetter,
           failedWebhooksCount,
+          invalidSignatureWebhookCount,
+          actionableFailedWebhooksCount,
         },
         needsAttention,
         openModerationFlags: (state.moderationFlags || []).filter((f) => f.status !== 'Dismissed'),
@@ -591,7 +636,13 @@ adminControlCentreRouter.post(
 
       await insertNotificationIdempotent({
         recipientUid: target.uid,
-        recipientRole: target.role === 'vendor' ? 'vendor' : 'buyer',
+        recipientRole:
+          target.role === 'vendor' ||
+          target.role === 'seller' ||
+          target.role === 'seller_approved' ||
+          target.role === 'seller_pending'
+            ? 'vendor'
+            : 'buyer',
         title:
           parsed.data.status === 'active'
             ? 'Account restriction lifted'
@@ -870,6 +921,31 @@ adminControlCentreRouter.get(
 );
 
 function serializeAdminVendorApplication(app: typeof vendorApplications.$inferSelect) {
+  const compliance = evaluateApplicationSocialCompliance(app.socialLinks as any);
+  const legacy = classifyLegacySocialRecord(
+    app.socialLinks as any,
+    app.internalInstagramPrimary,
+    app.internalInstagramSecondary
+  );
+  const normalizedSocialLinks = (Array.isArray(app.socialLinks) ? app.socialLinks : []).map((raw: any, idx: number) => {
+    const status = normalizeSocialAccountStatus(
+      raw?.verificationStatus ?? raw?.verifiedStatus,
+      Boolean(raw?.verified)
+    );
+    return {
+      ...raw,
+      id: raw?.id || `soc-legacy-${idx + 1}`,
+      platform: normalizeSocialPlatformName(raw?.platform) || String(raw?.platform || 'Instagram'),
+      url: String(raw?.normalizedUrl || raw?.url || '').trim(),
+      handle: String(raw?.handle || raw?.handleOrUrl || raw?.url || '').trim(),
+      verificationStatus: status,
+      verifiedStatus: status,
+      verified: status === 'verified',
+      verifiedByUid: raw?.verifiedByUid ?? null,
+      verifiedAt: raw?.verifiedAt ?? null,
+      reviewNote: raw?.reviewNote ?? null,
+    };
+  });
   return {
     ...app,
     ownerUid: app.userUid,
@@ -881,6 +957,11 @@ function serializeAdminVendorApplication(app: typeof vendorApplications.$inferSe
     lastVendorUpdateNote: app.vendorResponseNotes ?? null,
     reviewedByUid: app.reviewerUid ?? null,
     reviewedAt: app.reviewedAt ? app.reviewedAt.toISOString() : null,
+    socialLinks: normalizedSocialLinks,
+    socialCompliance: {
+      ...compliance,
+      legacyCategory: legacy.category,
+    },
     createdAt: app.createdAt.toISOString(),
     updatedAt: app.updatedAt.toISOString(),
   };
@@ -894,16 +975,43 @@ adminControlCentreRouter.get(
       await ensureDatabaseSeeded();
       const q = String(req.query.q || '').trim().toLowerCase();
       const statusFilter = String(req.query.status || '').trim();
+      const operatingModelFilter = String(req.query.operatingModel || '').trim();
+      const countryFilter = String(req.query.country || '').trim().toLowerCase();
       const [appRows, manualRows, docRows] = await Promise.all([
         db.select().from(vendorApplications).orderBy(desc(vendorApplications.updatedAt)),
         db.select().from(manualVerificationRecords).orderBy(desc(manualVerificationRecords.createdAt)),
         db.select().from(vendorKycDocuments).orderBy(desc(vendorKycDocuments.createdAt)),
       ]);
 
+      const legacySocialAudit = {
+        total: appRows.length,
+        compliantTwoDistinct: 0,
+        legacySingleAccount: 0,
+        legacyDuplicatePlatform: 0,
+        legacyNoAccounts: 0,
+        approvedLegacyNonCompliant: 0,
+      };
+      for (const app of appRows) {
+        const cls = classifyLegacySocialRecord(
+          app.socialLinks as any,
+          app.internalInstagramPrimary,
+          app.internalInstagramSecondary
+        );
+        if (cls.category === 'compliant_two_distinct') legacySocialAudit.compliantTwoDistinct += 1;
+        else if (cls.category === 'legacy_single_account') legacySocialAudit.legacySingleAccount += 1;
+        else if (cls.category === 'legacy_duplicate_platform') legacySocialAudit.legacyDuplicatePlatform += 1;
+        else legacySocialAudit.legacyNoAccounts += 1;
+        if (app.status === 'approved' && cls.category !== 'compliant_two_distinct') {
+          legacySocialAudit.approvedLegacyNonCompliant += 1;
+        }
+      }
+
       const filtered = appRows.filter((app) => {
         if (statusFilter && app.status !== statusFilter) return false;
+        if (operatingModelFilter && app.operatingModel !== operatingModelFilter) return false;
+        if (countryFilter && !String(app.country || 'nigeria').toLowerCase().includes(countryFilter)) return false;
         if (q) {
-          const hay = `${app.registeredBusinessName} ${app.storeName} ${app.cacNumber} ${app.businessEmail} ${app.applicantLegalName} ${app.businessState}`.toLowerCase();
+          const hay = `${app.registeredBusinessName} ${app.storeName} ${app.cacNumber} ${app.businessEmail} ${app.applicantLegalName} ${app.businessState} ${app.country || ''} ${app.operatingModel || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -911,6 +1019,7 @@ adminControlCentreRouter.get(
 
       res.json({
         ok: true,
+        legacySocialAudit,
         applications: filtered.map((app) => {
           const checks = manualRows.filter(
             (m) => m.applicationId === app.id || (app.vendorId && m.vendorId === app.vendorId)
@@ -921,6 +1030,10 @@ adminControlCentreRouter.get(
           return {
             ...serializeAdminVendorApplication(app),
             socialLinks: undefined, // Retrieved in single-application audited detail view
+            internalInstagramPrimary: undefined, // Private onboarding handle: dossier detail only
+            internalInstagramSecondary: undefined,
+            internalInstagramHandlesCount:
+              (app.internalInstagramPrimary ? 1 : 0) + (app.internalInstagramSecondary ? 1 : 0),
             socialLinksCount: Array.isArray(app.socialLinks) ? app.socialLinks.length : 0,
             documentsCount: docs.length,
             latestCacResult: latestCacCheck?.result || 'pending',
@@ -1093,14 +1206,31 @@ adminControlCentreRouter.post(
       }
 
       const schema = z.object({
-        result: z.enum(['verified', 'discrepancy', 'needs_info', 'pending']),
+        result: z.enum(['verified', 'discrepancy', 'needs_info', 'pending']).optional(),
         checklist: z.record(z.string(), z.boolean()).default({}),
         discrepancies: z.string().max(600).optional(),
-        notes: z.string().min(4).max(1000),
+        notes: z.string().max(1000).optional().default(''),
+        accountReviews: z
+          .array(
+            z.object({
+              id: z.string().max(120).optional(),
+              platform: z.string().min(1).max(60),
+              url: z.string().max(300).optional(),
+              status: z.enum(['pending', 'verified', 'unable_to_verify']),
+              note: z.string().max(600).optional(),
+            })
+          )
+          .max(10)
+          .optional(),
       });
       const parsed = schema.safeParse(req.body || {});
       if (!parsed.success) {
-        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Provide manual social checklist & notes.' });
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Provide valid social verification review details.' });
+        return;
+      }
+
+      if (!parsed.data.accountReviews?.length && (!parsed.data.notes || parsed.data.notes.trim().length < 4)) {
+        res.status(400).json({ error: 'Provide either per-account reviews or review notes (at least 4 characters).' });
         return;
       }
 
@@ -1115,26 +1245,111 @@ adminControlCentreRouter.post(
         return;
       }
 
-      const linkStatus =
-        parsed.data.result === 'verified'
+      const nowIso = new Date().toISOString();
+      const reviewerUid = req.auth!.user.uid;
+      let updatedLinks: Array<Record<string, any>> = Array.isArray(app.socialLinks)
+        ? (app.socialLinks as Array<Record<string, any>>).map((l, idx) => ({
+            ...l,
+            id: l.id || `soc-legacy-${idx + 1}`,
+          }))
+        : [];
+
+      if (parsed.data.accountReviews && parsed.data.accountReviews.length > 0) {
+        updatedLinks = updatedLinks.map((existingLink) => {
+          const existingNormPlatform = normalizeSocialPlatformName(existingLink.platform) || String(existingLink.platform || '');
+          const match = parsed.data.accountReviews!.find((rev) => {
+            if (rev.id && existingLink.id && rev.id === existingLink.id) return true;
+            if (rev.url && existingLink.url && rev.url.toLowerCase() === String(existingLink.url).toLowerCase()) return true;
+            const revNormPlatform = normalizeSocialPlatformName(rev.platform) || rev.platform;
+            return revNormPlatform.toLowerCase() === existingNormPlatform.toLowerCase();
+          });
+          if (!match) return existingLink;
+          return {
+            ...existingLink,
+            verificationStatus: match.status,
+            verifiedStatus: match.status,
+            verified: match.status === 'verified',
+            verifiedByUid: reviewerUid,
+            verifiedAt: nowIso,
+            reviewNote: (match.note || '').trim() || existingLink.reviewNote || null,
+          };
+        });
+      } else {
+        const linkStatus =
+          parsed.data.result === 'verified'
+            ? 'verified'
+            : parsed.data.result === 'discrepancy'
+            ? 'unable_to_verify'
+            : 'pending';
+        updatedLinks = updatedLinks.map((l) => ({
+          ...l,
+          verificationStatus: linkStatus,
+          verifiedStatus: linkStatus,
+          verified: linkStatus === 'verified',
+          verifiedByUid: reviewerUid,
+          verifiedAt: nowIso,
+          reviewNote: parsed.data.notes?.trim() || l.reviewNote || null,
+        }));
+      }
+
+      const compliance = evaluateApplicationSocialCompliance(updatedLinks);
+      const legacy = classifyLegacySocialRecord(
+        updatedLinks,
+        app.internalInstagramPrimary,
+        app.internalInstagramSecondary
+      );
+      const derivedOverallResult = parsed.data.accountReviews?.length
+        ? compliance.canApprove
           ? 'verified'
-          : parsed.data.result === 'discrepancy'
-          ? 'flagged'
-          : 'pending';
-      const updatedLinks = (app.socialLinks || []).map((l) => ({
-        ...l,
-        verifiedStatus: linkStatus as 'pending' | 'verified' | 'flagged',
-      }));
+          : compliance.unableToVerifyCount > 0
+          ? 'discrepancy'
+          : 'pending'
+        : parsed.data.result || 'pending';
 
       await db
         .update(vendorApplications)
-        .set({ socialLinks: updatedLinks as Array<{ platform: string; url: string; handle?: string }>, updatedAt: new Date() })
+        .set({
+          socialLinks: updatedLinks as Array<{ platform: string; url: string; handle?: string }>,
+          updatedAt: new Date(),
+        })
         .where(eq(vendorApplications.id, app.id));
 
+      if (app.vendorId) {
+        await upsertVendorSocialVerifications(
+          app.vendorId,
+          updatedLinks.map((l) => ({
+            platform: l.platform,
+            url: l.url,
+            handle: l.handle,
+            verified: l.verificationStatus === 'verified',
+            verificationStatus: l.verificationStatus,
+            verifiedByUid: reviewerUid,
+            verifiedAt: nowIso,
+            notes: l.reviewNote || (l.verificationStatus === 'unable_to_verify' ? '[status:unable_to_verify]' : undefined),
+          }))
+        );
+        const stateSnap = await loadFullMarketplaceState();
+        const linkedVendor = stateSnap.vendors.find((v) => v.id === app.vendorId);
+        if (linkedVendor) {
+          await upsertVendorRecord({
+            ...linkedVendor,
+            socialLinks: updatedLinks as any,
+            socialVerificationStatus: compliance.canApprove
+              ? 'Approved'
+              : compliance.unableToVerifyCount > 0
+              ? 'Needs Info'
+              : 'Under Review',
+          });
+        }
+      }
+
+      const summaryNote =
+        parsed.data.notes?.trim() ||
+        `Per-account social verification updated (${compliance.verifiedDistinctCount}/2 verified).`;
       const recordId = `mvr-soc-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
       const combinedNotes = parsed.data.discrepancies
-        ? `${parsed.data.notes}\nDiscrepancies: ${parsed.data.discrepancies}`
-        : parsed.data.notes;
+        ? `${summaryNote}\nDiscrepancies: ${parsed.data.discrepancies}`
+        : summaryNote;
       const [inserted] = await db
         .insert(manualVerificationRecords)
         .values({
@@ -1144,29 +1359,38 @@ adminControlCentreRouter.post(
           userUid: app.userUid,
           verificationType: 'social_manual',
           verificationSource: 'Private Business Social Channels Review',
-          result: parsed.data.result,
+          result: derivedOverallResult,
           checklist: parsed.data.checklist,
           notes: combinedNotes,
-          reviewerUid: req.auth!.user.uid,
+          reviewerUid,
           isDemo: app.isDemo,
         })
         .returning();
 
       await appendImmutableAuditLog({
-        actorId: req.auth!.user.uid,
+        actorId: reviewerUid,
         actorRole: staff?.hierarchyRole || 'department_staff',
         actorType: 'staff',
         department: 'vendor_marketplace',
         action: 'vendor_manual_social_checked',
         targetType: 'vendor_application',
         targetId: app.id,
-        afterState: { result: parsed.data.result },
-        reason: parsed.data.notes,
+        afterState: {
+          result: derivedOverallResult,
+          verifiedDistinctCount: compliance.verifiedDistinctCount,
+          accountStatuses: updatedLinks.map((l) => ({
+            platform: l.platform,
+            status: l.verificationStatus,
+          })),
+        },
+        reason: summaryNote,
       });
 
       res.status(201).json({
         ok: true,
         record: { ...inserted, checkType: inserted.verificationType, createdAt: inserted.createdAt.toISOString() },
+        socialLinks: updatedLinks,
+        socialCompliance: { ...compliance, legacyCategory: legacy.category },
       });
     } catch (err) {
       console.error('Manual social review error:', err);
@@ -1197,6 +1421,8 @@ adminControlCentreRouter.post(
           'reopen',
         ]),
         notes: z.string().min(4).max(1000),
+        enablePreorder: z.boolean().optional(),
+        preorderMaxExposureNaira: z.number().int().min(0).max(500_000_000).optional(),
       });
       const parsed = schema.safeParse(req.body || {});
       if (!parsed.success) {
@@ -1227,6 +1453,17 @@ adminControlCentreRouter.post(
       const vendor = state.vendors.find((v) => v.id === app.vendorId);
 
       const nextAppStatus = parsed.data.decision === 'reopen' ? 'under_review' : parsed.data.decision;
+      if (nextAppStatus === 'approved') {
+        const socialCompliance = evaluateApplicationSocialCompliance(app.socialLinks as any);
+        if (!socialCompliance.canApprove) {
+          res.status(400).json({
+            error:
+              socialCompliance.blockerReason ||
+              'Approval blocked: both mandatory social media accounts on different platforms must be verified first.',
+          });
+          return;
+        }
+      }
       if (
         nextAppStatus === 'approved' &&
         !app.returnPolicy30DayAccepted &&
@@ -1308,6 +1545,53 @@ adminControlCentreRouter.post(
               : 'Under Review',
         };
         await upsertVendorRecord(updatedVendor);
+
+        // Sync operating model & optional unified preorder capability approval in the same review decision
+        const canEnablePreorder =
+          nextAppStatus === 'approved' &&
+          parsed.data.enablePreorder === true &&
+          (app.operatingModel === 'preorder_sourcing' || app.operatingModel === 'hybrid');
+        await db
+          .update(vendorsTable)
+          .set({
+            operatingModel: app.operatingModel || 'available_for_delivery',
+            country: app.country || 'Nigeria',
+            jurisdictionType:
+              String(app.country || 'Nigeria').trim().toLowerCase() === 'nigeria'
+                ? 'local_nigeria'
+                : 'international',
+            sourcingRegions: Array.isArray(app.sourcingRegions) ? app.sourcingRegions : [],
+            nigerianPartnerName: app.nigerianPartnerName || null,
+            ...(nextAppStatus === 'approved' && parsed.data.enablePreorder !== undefined
+              ? {
+                  preorderEnabled: canEnablePreorder,
+                  ...(canEnablePreorder
+                    ? {
+                        preorderApprovedAt: now,
+                        preorderApprovedByUid: req.auth!.user.uid,
+                        preorderMaxExposureNaira: parsed.data.preorderMaxExposureNaira ?? 5_000_000,
+                      }
+                    : {}),
+                }
+              : {}),
+            updatedAt: now,
+          })
+          .where(eq(vendorsTable.id, vendor.id));
+
+        const { emitRealtimeEvent } = await import('../realtimeHub.ts');
+        emitRealtimeEvent({
+          eventType: 'verification.updated',
+          adminStaff: true,
+          vendorIds: [vendor.id],
+          recipientUids: app.userUid ? [app.userUid] : [],
+          payload: {
+            applicationId: app.id,
+            vendorId: vendor.id,
+            status: nextAppStatus,
+            operatingModel: app.operatingModel || 'available_for_delivery',
+            preorderEnabled: canEnablePreorder,
+          },
+        });
 
         for (const l of state.listings.filter((item) => item.sellerId === vendor.id)) {
           await upsertListingRecord({
@@ -2018,6 +2302,7 @@ adminControlCentreRouter.post(
           'flash_sale',
           'product_discount',
           'free_delivery',
+          'discounted_delivery',
           'combo_deal',
           'buy_more_save_more',
           'cashback',
@@ -2239,6 +2524,7 @@ adminControlCentreRouter.post('/vendor/promotions', requireAuth(), async (req, r
         'black_friday',
         'starter_pack',
         'free_delivery',
+        'discounted_delivery',
         'combo_deal',
         'free_gift_accessory',
         'buy_more_save_more',
@@ -2267,12 +2553,12 @@ adminControlCentreRouter.post('/vendor/promotions', requireAuth(), async (req, r
       return;
     }
 
-    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile);
+    const state = await loadFullMarketplaceState();
+    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
     if (!vendorScope) {
       res.status(403).json({ error: 'Forbidden: Verified vendor storefront required.' });
       return;
     }
-    const state = await loadFullMarketplaceState();
     const vendor = state.vendors.find((v) => v.id === vendorScope);
     if (!vendor) {
       res.status(404).json({ error: 'Vendor storefront not found.' });
@@ -2418,7 +2704,7 @@ adminControlCentreRouter.post(
   }
 );
 
-// ========== 9. FINANCE LEDGER, WEBHOOKS & PAYSTACK RECONCILIATION ==========
+// ========== 9. FINANCE LEDGER, WEBHOOKS & BACHS RECONCILIATION ==========
 
 adminControlCentreRouter.get(
   '/admin/finance/ledger',
@@ -2427,10 +2713,18 @@ adminControlCentreRouter.get(
     try {
       await ensureDatabaseSeeded();
       const { page, pageSize } = parsePagination(req.query);
-      const [accounts, entries, state] = await Promise.all([
+      const includeDemo = req.query.includeDemo === 'true';
+      const [accounts, entries, state, reconciliation] = await Promise.all([
         db.select().from(ledgerAccounts),
-        db.select().from(ledgerEntries).orderBy(desc(ledgerEntries.createdAt)),
+        includeDemo
+          ? db.select().from(ledgerEntries).orderBy(desc(ledgerEntries.createdAt))
+          : db
+              .select()
+              .from(ledgerEntries)
+              .where(eq(ledgerEntries.isDemo, false))
+              .orderBy(desc(ledgerEntries.createdAt)),
         loadFullMarketplaceState(),
+        getDoubleEntryReconciliationStatus(includeDemo),
       ]);
 
       const pagedEntries = paginateSlice(
@@ -2440,12 +2734,19 @@ adminControlCentreRouter.get(
       );
       res.json({
         ok: true,
+        includeDemo,
+        reconciliation,
         accounts: accounts.map((a) => ({
           ...a,
           createdAt: a.createdAt.toISOString(),
           updatedAt: a.updatedAt.toISOString(),
         })),
-        paymentHolds: state.paymentHolds,
+        paymentHolds: includeDemo
+          ? state.paymentHolds
+          : state.paymentHolds.filter((h) => {
+              const ord = state.orders.find((o) => o.id === h.orderId);
+              return !ord?.isDemoTransaction;
+            }),
         entries: pagedEntries,
       });
     } catch (err) {
@@ -2517,30 +2818,31 @@ adminControlCentreRouter.post(
           reference: session.reference,
           localStatus: session.status,
           reconciled: true,
-          message: 'Isolated demo session inspected locally; real Paystack API was not called.',
+          message: 'Isolated demo session inspected locally; live Bachs API was not called.',
         });
         return;
       }
 
-      const paystack = inspectPaystackConfiguration();
-      const secret = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
-      if (!paystack.usableForCurrentEnvironment || !secret) {
-        res.status(503).json({ error: paystack.reason || 'Paystack key not usable for reconciliation.' });
+      const bachs = inspectBachsConfiguration();
+      if (!bachs.usableForCurrentEnvironment) {
+        res.status(503).json({ error: bachs.reason || 'Bachs API key not usable for reconciliation.' });
         return;
       }
 
-      const verifyRes = await fetch(
-        `https://api.paystack.co/transaction/verify/${encodeURIComponent(session.reference)}`,
-        {
-          headers: { Authorization: `Bearer ${secret}` },
-          signal: AbortSignal.timeout(8000),
-        }
-      );
-      const body = (await verifyRes.json().catch(() => ({}))) as {
-        status?: boolean;
-        message?: string;
-        data?: { status?: string; amount?: number; currency?: string };
-      };
+      let bachsStatus = 'unknown';
+      let bachsAmountNaira: number | null = null;
+      let bachsCurrency = 'NGN';
+      if (session.bachsCheckoutId) {
+        const checkout = await retrieveBachsCheckoutSession(session.bachsCheckoutId);
+        bachsStatus = String(checkout.payment_status || checkout.status || 'unknown');
+        bachsAmountNaira = checkout.amount !== undefined ? Number(checkout.amount) : null;
+        bachsCurrency = String(checkout.currency || 'NGN');
+      } else if (session.bachsPaymentId) {
+        const payment = await retrieveBachsPayment(session.bachsPaymentId);
+        bachsStatus = String(payment.status || 'unknown');
+        bachsAmountNaira = payment.amount !== undefined ? Number(payment.amount) : null;
+        bachsCurrency = String(payment.currency || 'NGN');
+      }
 
       await appendImmutableAuditLog({
         actorId: req.auth!.user.uid,
@@ -2552,10 +2854,11 @@ adminControlCentreRouter.post(
         targetId: session.reference,
         afterState: {
           localStatus: session.status,
-          paystackStatus: body.data?.status || 'unknown',
-          httpStatus: verifyRes.status,
+          bachsStatus,
+          bachsCheckoutId: session.bachsCheckoutId || null,
+          bachsPaymentId: session.bachsPaymentId || null,
         },
-        reason: 'Manual finance reconciliation check against Paystack.',
+        reason: 'Manual finance reconciliation check against Bachs.',
       });
 
       res.json({
@@ -2563,9 +2866,11 @@ adminControlCentreRouter.post(
         reference: session.reference,
         localStatus: session.status,
         localAmountNaira: session.amount,
-        paystackStatus: body.data?.status || 'unknown',
-        paystackAmountKobo: body.data?.amount ?? null,
-        paystackCurrency: body.data?.currency || 'NGN',
+        bachsStatus,
+        bachsAmountNaira,
+        bachsCurrency,
+        bachsCheckoutId: session.bachsCheckoutId || null,
+        bachsPaymentId: session.bachsPaymentId || null,
       });
     } catch (err) {
       console.error('Reconcile reference error:', err);
@@ -2825,13 +3130,19 @@ adminControlCentreRouter.post(
         )
       );
 
+      const isVendorRole = (role: string) =>
+        role === 'seller' ||
+        role === 'vendor' ||
+        role === 'seller_approved' ||
+        role === 'seller_pending';
+
       const targets = allUsers.filter((u) => {
         if (u.isSuspended || u.restrictionStatus === 'suspended') return false;
         if (parsed.data.audience === 'all_buyers') return u.role === 'buyer';
-        if (parsed.data.audience === 'all_vendors') return u.role === 'seller' || u.role === 'vendor';
+        if (parsed.data.audience === 'all_vendors') return isVendorRole(u.role);
         if (parsed.data.audience === 'verified_vendors') {
           return (
-            (u.role === 'seller' || u.role === 'vendor') &&
+            isVendorRole(u.role) &&
             (verifiedOwnerUids.has(u.uid) || verifiedVendorIds.has(u.uid))
           );
         }

@@ -38,19 +38,88 @@ export function selectPopularDevices(
   activeListings: DeviceListing[],
   limit: number = 8
 ): DeviceListing[] {
-  const scored = [...activeListings].sort((a, b) => {
-    const scoreA =
-      (a.views || 0) +
-      (a.modelReviewCount || 0) * 4 +
-      (a.sellerSalesCount || 0);
-    const scoreB =
-      (b.views || 0) +
-      (b.modelReviewCount || 0) * 4 +
-      (b.sellerSalesCount || 0);
-    if (scoreB !== scoreA) return scoreB - scoreA;
+  const targetLimit = Math.max(0, limit);
+  if (targetLimit === 0 || activeListings.length === 0) return [];
+
+  const getScore = (item: DeviceListing) =>
+    (item.views || 0) + (item.modelReviewCount || 0) * 4 + (item.sellerSalesCount || 0);
+
+  const byScore = (a: DeviceListing, b: DeviceListing) => {
+    const diff = getScore(b) - getScore(a);
+    if (diff !== 0) return diff;
     return a.id.localeCompare(b.id);
-  });
-  return scored.slice(0, Math.max(0, limit));
+  };
+
+  const preorderPool = activeListings
+    .filter((l) => (l as { availabilityType?: string }).availabilityType === 'preorder')
+    .sort(byScore);
+  const readyPool = activeListings
+    .filter((l) => (l as { availabilityType?: string }).availabilityType !== 'preorder')
+    .sort(byScore);
+
+  const takeNextDiverse = (
+    pool: DeviceListing[],
+    pickedIds: Set<string>,
+    vendorCounts: Map<string, number>
+  ): DeviceListing | undefined => {
+    const remaining = pool.filter((item) => !pickedIds.has(item.id));
+    if (remaining.length === 0) return undefined;
+    // Prefer a vendor with the fewest picks so far while preserving real popularity order within ties
+    const minCount = Math.min(
+      ...remaining.map((item) => vendorCounts.get(item.sellerId || item.sellerName) || 0)
+    );
+    return remaining.find(
+      (item) => (vendorCounts.get(item.sellerId || item.sellerName) || 0) === minCount
+    );
+  };
+
+  const selected: DeviceListing[] = [];
+  const pickedIds = new Set<string>();
+  const vendorCounts = new Map<string, number>();
+
+  const pushItem = (item: DeviceListing | undefined) => {
+    if (!item || pickedIds.has(item.id)) return false;
+    pickedIds.add(item.id);
+    const vKey = item.sellerId || item.sellerName;
+    vendorCounts.set(vKey, (vendorCounts.get(vKey) || 0) + 1);
+    selected.push(item);
+    return true;
+  };
+
+  // Interleave ready-stock and pre-order listings so both fulfilment models have fair visibility
+  const desiredPreorderShare =
+    preorderPool.length > 0 && readyPool.length > 0
+      ? Math.min(preorderPool.length, Math.max(1, Math.floor(targetLimit / 3)))
+      : preorderPool.length;
+  let preorderPicked = 0;
+
+  while (selected.length < targetLimit) {
+    const shouldTryPreorder =
+      preorderPool.length > 0 &&
+      preorderPicked < desiredPreorderShare &&
+      (selected.length % 3 === 1 || readyPool.every((r) => pickedIds.has(r.id)));
+
+    if (shouldTryPreorder) {
+      const nextPre = takeNextDiverse(preorderPool, pickedIds, vendorCounts);
+      if (pushItem(nextPre)) {
+        preorderPicked += 1;
+        continue;
+      }
+    }
+
+    const nextReady = takeNextDiverse(readyPool, pickedIds, vendorCounts);
+    if (pushItem(nextReady)) continue;
+
+    const fallbackPre = takeNextDiverse(preorderPool, pickedIds, vendorCounts);
+    if (pushItem(fallbackPre)) {
+      preorderPicked += 1;
+      continue;
+    }
+
+    break;
+  }
+
+  return selected.slice(0, targetLimit);
 }
 
 export interface CardReviewDisplay {

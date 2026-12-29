@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import { returnCaseEvents, returnCases } from '../../db/schema.ts';
@@ -10,22 +10,35 @@ import {
   requireStaffScope,
   resolveVendorOwnerIdForUser,
 } from '../../middleware/auth.ts';
-import { isDemoAccountEmail } from '../environment.ts';
-import { hasStaffPermission, isSuperAdminOrOwner } from '../governance.ts';
+import { MAX_CHECKOUT_DELIVERY_FEE, calculateRefundFeeAdjustment } from '../../utils/marketplace.ts';
+import { isDemoAccountEmail, isDemoModeAllowed } from '../environment.ts';
+import { hasStaffPermission, isSuperAdminOrOwner, requiresMakerChecker } from '../governance.ts';
+import { reverseOrderCampaignEffects } from '../campaignEngine.ts';
+import { recordNegativeLiabilityForRefund } from '../payoutEngine.ts';
 import { emitRealtimeEvent } from '../realtimeHub.ts';
 import {
   appendImmutableAuditLog,
+  createMakerCheckerApproval,
+  getMakerCheckerThresholds,
   loadFullMarketplaceState,
   resolveVendorOwnerUidFromState,
   upsertOrderRecord,
   upsertPaymentHoldRecord,
 } from '../repository.ts';
-import { insertNotificationIdempotent } from '../wishlistNotifications.ts';
+import { formatNairaServer, insertNotificationIdempotent } from '../wishlistNotifications.ts';
 import { recordSettlementOrRefundLedgerEntry } from './paymentsFinance.ts';
 
 export const returnsRouter = Router();
 
 const RETURN_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const ACTIVE_RETURN_STATUSES = ['requested', 'vendor_responded', 'approved', 'escalated'] as const;
+
+const MAX_RETURN_DELIVERY_COST_NAIRA = MAX_CHECKOUT_DELIVERY_FEE * 2;
+const TERMINAL_OR_ESCALATED_VENDOR_LOCK_STATUSES = new Set([
+  'refunded',
+  'closed',
+  'escalated',
+]);
 
 function isReturnCaseOwner(
   buyerId: string,
@@ -34,7 +47,13 @@ function isReturnCaseOwner(
   isDemoUser?: boolean
 ): boolean {
   if (buyerId === userUid) return true;
-  if (isDemoUser && isDemoAccountEmail(userEmail) && userEmail === 'customer@usedright.demo' && buyerId === 'buyer-user-1') {
+  if (
+    isDemoModeAllowed() &&
+    isDemoUser &&
+    isDemoAccountEmail(userEmail) &&
+    userEmail === 'customer@usedright.demo' &&
+    buyerId === 'buyer-user-1'
+  ) {
     return true;
   }
   return false;
@@ -103,7 +122,13 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
       ]),
       description: z.string().trim().min(10).max(2000),
       evidenceFileIds: z.array(z.string().min(1).max(200)).max(10).optional().default([]),
-      returnDeliveryCostNaira: z.number().int().min(0).max(50000).optional().default(3000),
+      returnDeliveryCostNaira: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_RETURN_DELIVERY_COST_NAIRA)
+        .optional()
+        .default(3000),
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) {
@@ -130,6 +155,28 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
       return;
     }
 
+    if (order.paymentStatus === 'Refunded' || order.fulfillmentStatus === 'Refunded') {
+      res.status(409).json({ error: 'This order has already been refunded.' });
+      return;
+    }
+
+    const existingActiveReturn = await db
+      .select({ id: returnCases.id, status: returnCases.status })
+      .from(returnCases)
+      .where(
+        and(
+          eq(returnCases.orderId, order.id),
+          inArray(returnCases.status, [...ACTIVE_RETURN_STATUSES])
+        )
+      )
+      .limit(1);
+    if (existingActiveReturn[0]) {
+      res.status(409).json({
+        error: `An active return request already exists for this order (status: ${existingActiveReturn[0].status}).`,
+      });
+      return;
+    }
+
     if (!order.deliveredAt) {
       res.status(400).json({
         error:
@@ -150,7 +197,10 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
 
     const vendorId = order.vendorId || order.listing.sellerId;
     const isVoluntaryGoodwill = parsed.data.reason === 'goodwill_change_of_mind';
-    const deliveryCost = Math.max(0, Math.round(parsed.data.returnDeliveryCostNaira || 3000));
+    const deliveryCost = Math.min(
+      MAX_RETURN_DELIVERY_COST_NAIRA,
+      Math.max(0, Math.round(parsed.data.returnDeliveryCostNaira || 3000))
+    );
     const vendorDeliveryShareNaira = isVoluntaryGoodwill
       ? Math.round(deliveryCost * 0.5)
       : deliveryCost;
@@ -184,13 +234,28 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
       })
       .returning();
 
+    // Freeze escrow / settlement while the 30-day return case is active
+    await upsertOrderRecord({
+      ...order,
+      disputePaused: true,
+    });
+    const hold = state.paymentHolds.find((h) => h.orderId === order.id);
+    if (hold && hold.status !== 'Settled' && hold.status !== 'Refunded') {
+      await upsertPaymentHoldRecord({
+        ...hold,
+        isDisputed: true,
+        disputeReason: `30-day return case ${caseNumber} (${parsed.data.reason})`,
+        status: hold.status === 'Payout Processing' ? hold.status : 'Dispute Opened',
+      });
+    }
+
     await db.insert(returnCaseEvents).values({
       id: `retev-${caseId}-1`,
       returnCaseId: caseId,
       actorUid: req.auth!.user.uid,
       actorRole: 'buyer',
       eventType: 'return_requested',
-      message: `Buyer requested a 30-day return (${parsed.data.reason}). Evidence preserved immutably.`,
+      message: `Buyer requested a 30-day return (${parsed.data.reason}). Settlement paused and evidence preserved immutably.`,
       metadata: {
         isVoluntaryGoodwill,
         vendorDeliveryShareNaira,
@@ -213,6 +278,7 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
         isVoluntaryGoodwill,
         vendorDeliveryShareNaira,
         buyerDeliveryShareNaira,
+        settlementPaused: true,
       },
       reason: 'Customer opened mandatory 30-day eligible return case.',
     });
@@ -235,7 +301,7 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
       recipientUids: [req.auth!.user.uid, vendorUid],
       vendorIds: [vendorId],
       adminStaff: true,
-      payload: { returnCaseId: caseId, orderId: order.id, status: 'requested' },
+      payload: { returnCaseId: caseId, orderId: order.id, status: 'requested', disputePaused: true },
     });
 
     res.status(201).json({
@@ -288,9 +354,17 @@ returnsRouter.post('/returns/:id/respond', requireAuth(), async (req, res) => {
       return;
     }
 
+    if (TERMINAL_OR_ESCALATED_VENDOR_LOCK_STATUSES.has(existing.status)) {
+      res.status(409).json({
+        error: `Cannot update return case while status is "${existing.status}".`,
+      });
+      return;
+    }
+
+    // Only platform staff may adjust return delivery cost; vendors cannot unilaterally shift delivery charges
     const nextCost =
-      parsed.data.returnDeliveryCostNaira !== undefined
-        ? parsed.data.returnDeliveryCostNaira
+      isStaff && parsed.data.returnDeliveryCostNaira !== undefined
+        ? Math.min(MAX_RETURN_DELIVERY_COST_NAIRA, Math.max(0, parsed.data.returnDeliveryCostNaira))
         : existing.returnDeliveryCostNaira;
     const vendorShare = existing.isVoluntaryGoodwill
       ? Math.round(nextCost * 0.5)
@@ -454,6 +528,7 @@ returnsRouter.post(
 
       const state = await loadFullMarketplaceState();
       const order = state.orders.find((o) => o.id === existing.orderId);
+      const hold = order ? state.paymentHolds.find((h) => h.orderId === order.id) : undefined;
       const maxRefund = Math.round(order?.totalAmount || existing.refundAmountNaira || 0);
       const refundAmount =
         parsed.data.refundAmountNaira !== undefined
@@ -466,14 +541,125 @@ returnsRouter.post(
         return;
       }
 
+      if (
+        parsed.data.status === 'refunded' &&
+        (existing.status === 'refunded' || order?.paymentStatus === 'Refunded')
+      ) {
+        res.status(409).json({ error: 'This return or order has already been refunded. Duplicate refund blocked.' });
+        return;
+      }
+
+      if (parsed.data.status === 'refunded' && order) {
+        const thresholds = await getMakerCheckerThresholds();
+        const mc = requiresMakerChecker({
+          actionType: 'refund_issue',
+          amountNaira: refundAmount,
+          thresholds,
+        });
+
+        if (mc.required) {
+          const approval = await createMakerCheckerApproval({
+            actionType: 'refund_issue',
+            department: 'finance_payments',
+            targetType: 'order',
+            targetId: order.id,
+            makerUid: req.auth!.user.uid,
+            makerName: req.auth!.user.name,
+            makerRole: req.auth!.staffProfile?.hierarchyRole || 'department_staff',
+            amountNaira: refundAmount,
+            beforeState: {
+              orderNumber: order.orderNumber,
+              paymentStatus: order.paymentStatus,
+              fulfillmentStatus: order.fulfillmentStatus,
+              returnCaseId: existing.id,
+            },
+            afterState: {
+              orderNumber: order.orderNumber,
+              paymentStatus: 'Refunded',
+              fulfillmentStatus: 'Refunded',
+              refundedAmount: refundAmount,
+              returnCaseId: existing.id,
+            },
+            reason: `${parsed.data.adminDecision} (Return ${existing.caseNumber})`,
+            supportingData: { triggerRule: mc.triggerRule, returnCaseNumber: existing.caseNumber },
+          });
+
+          await db
+            .update(returnCases)
+            .set({
+              status: 'approved',
+              adminDecision: `${parsed.data.adminDecision} [Refund queued for Maker-Checker review]`,
+              refundAmountNaira: refundAmount,
+              updatedAt: new Date(),
+            })
+            .where(eq(returnCases.id, existing.id));
+
+          res.status(202).json({
+            ok: true,
+            queuedForApproval: true,
+            approval,
+            message: 'Return approved; refund exceeds auto-approval threshold and was queued for Maker-Checker review.',
+          });
+          return;
+        }
+
+        if (
+          !isSuperAdminOrOwner(req.auth!.staffProfile) &&
+          !hasStaffPermission(req.auth!.staffProfile, 'finance_payments', 'approve')
+        ) {
+          res.status(403).json({
+            error:
+              'Forbidden: Finance Checker approval permission is required to directly issue refunds.',
+          });
+          return;
+        }
+      }
+
       let refundReference = existing.refundReference;
       if (parsed.data.status === 'refunded') {
         refundReference = refundReference || `UR-RFD-RET-${Date.now().toString().slice(-6)}`;
         if (order) {
-          await upsertOrderRecord({ ...order, paymentStatus: 'Refunded' });
-          const hold = state.paymentHolds.find((h) => h.orderId === order.id);
-          if (hold) {
-            await upsertPaymentHoldRecord({ ...hold, status: 'Refunded', isDisputed: false });
+          const snapshotEligibleSubtotal = Number(
+            order.eligibleSubtotalNaira ?? order.feeBaseAmount ?? order.itemPrice ?? 0
+          );
+          const snapshotCustomerFee = Number(
+            order.customer_platform_service_fee ?? order.buyerServiceCharge ?? hold?.platformFeeBuyer ?? 0
+          );
+          const snapshotVendorFee = Number(
+            order.vendor_platform_service_fee ?? hold?.platformFeeVendor ?? 0
+          );
+          const refundFeeAdj = calculateRefundFeeAdjustment({
+            originalEligibleSubtotal: snapshotEligibleSubtotal,
+            refundProductAmount: refundAmount,
+            customerFeeAmount: snapshotCustomerFee,
+            vendorFeeAmount: snapshotVendorFee,
+          });
+
+          await upsertOrderRecord({
+            ...order,
+            paymentStatus: 'Refunded',
+            fulfillmentStatus: 'Refunded',
+            disputePaused: false,
+          });
+          if (hold && hold.status !== 'Refunded') {
+            const wasSettled = hold.status === 'Settled';
+            await upsertPaymentHoldRecord({
+              ...hold,
+              status: 'Refunded',
+              isDisputed: false,
+              refundedAmount: refundAmount,
+              feeAdjustmentAmount: refundFeeAdj.customerFeeRefund + refundFeeAdj.vendorFeeCredit,
+              ...(wasSettled ? { negativeLiabilityNaira: refundAmount } : {}),
+            });
+            if (wasSettled) {
+              await recordNegativeLiabilityForRefund({
+                vendorId: hold.vendorId,
+                orderId: order.id,
+                amountNaira: refundAmount,
+                reason: `${parsed.data.adminDecision} (Return ${existing.caseNumber})`,
+                actorUid: req.auth!.user.uid,
+              });
+            }
           }
           await recordSettlementOrRefundLedgerEntry({
             id: `le-ret-rfd-${existing.id}`,
@@ -485,8 +671,65 @@ returnsRouter.post(
             category: 'refund',
             amountNaira: refundAmount,
             description: `Return case ${existing.caseNumber} refund tracked`,
+            metadata: {
+              returnCaseId: existing.id,
+              refundFeeAdjustmentCustomer: refundFeeAdj.customerFeeRefund,
+              refundFeeAdjustmentVendor: refundFeeAdj.vendorFeeCredit,
+              preservedFeeConfigVersion: order.feeConfigVersion,
+            },
             isDemo: existing.isDemo,
           });
+
+          await reverseOrderCampaignEffects({
+            orderId: order.id,
+            parentOrderId: order.parentOrderId,
+            reason: `${parsed.data.adminDecision} (Return ${existing.caseNumber})`,
+          });
+
+          await insertNotificationIdempotent({
+            recipientUid: order.buyerId,
+            recipientRole: 'buyer',
+            title: `Return refund processed (${order.orderNumber})`,
+            message: `A refund of ${formatNairaServer(refundAmount)} for return ${existing.caseNumber} has been processed.`,
+            type: 'dispute',
+            category: 'order',
+            orderId: order.id,
+            actionLabel: 'View Order',
+            dedupKey: `ret-rfd-${existing.id}`,
+          });
+
+          emitRealtimeEvent({
+            eventType: 'order.updated',
+            recipientUids: [order.orderOwnerId || order.buyerId],
+            vendorIds: [existing.vendorId],
+            adminStaff: true,
+            payload: { orderId: order.id, returnCaseId: existing.id, status: 'Refunded' },
+          });
+        }
+      } else if ((parsed.data.status === 'rejected' || parsed.data.status === 'closed') && order) {
+        const hasOpenDispute = state.disputes.some(
+          (d) =>
+            d.orderId === order.id &&
+            d.status !== 'Resolved' &&
+            !String(d.status).toLowerCase().includes('resolved')
+        );
+        if (!hasOpenDispute) {
+          await upsertOrderRecord({
+            ...order,
+            disputePaused: false,
+          });
+          if (hold && hold.status === 'Dispute Opened') {
+            const expMs = hold.inspectionExpiresAt ? new Date(hold.inspectionExpiresAt).getTime() : NaN;
+            const restoredStatus =
+              order.buyerConfirmedReceipt || (Number.isFinite(expMs) && expMs <= Date.now())
+                ? 'Payment Approved for Release'
+                : 'Inspection Period Active';
+            await upsertPaymentHoldRecord({
+              ...hold,
+              isDisputed: false,
+              status: restoredStatus,
+            });
+          }
         }
       }
 
@@ -532,3 +775,4 @@ returnsRouter.post(
     }
   }
 );
+

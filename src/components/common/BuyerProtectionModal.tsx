@@ -21,8 +21,6 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const pctDisplay = `${(customerFeeRate * 100).toFixed(1).replace(/\.0$/, '')}%`;
-
   return (
     <div
       role="dialog"
@@ -39,7 +37,7 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
                 Service Fee &amp; Buyer Protection
               </h2>
               <p className="text-xs text-[#716B7B]">
-                Up to 0.5% Service Fee (currently {pctDisplay}) · {inspectionHours}-hour assessment window
+                Transparent checkout service fee · {inspectionHours}-hour assessment window
               </p>
             </div>
           </div>
@@ -58,10 +56,10 @@ export const BuyerProtectionModal: React.FC<BuyerProtectionModalProps> = ({
             <TrustTileIcon variant="lock" size="sm" />
             <div className="space-y-1">
               <div className="font-semibold text-[#211B2B]">
-                How the Service Fee Works
+                About Service Fee
               </div>
               <p className="text-[#4A4356] leading-relaxed">
-                Calculated on eligible product value only (currently {pctDisplay}, capped at 0.5%). Delivery fees (capped at ₦5,000 per checkout) are excluded from all UrPlug platform service fees. {PLATFORM_FEE_REVENUE_DISCLOSURE}
+                Applied once per checkout order on eligible product value (delivery fees excluded). This supports secure payment processing, order coordination, buyer and vendor support, platform security, and marketplace operations.
               </p>
             </div>
           </div>

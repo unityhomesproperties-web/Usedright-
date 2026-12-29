@@ -129,7 +129,7 @@ async function sendEmailViaConfiguredProvider(params: {
 }): Promise<{ ok: boolean; error?: string }> {
   const sendgridKey = String(process.env.SENDGRID_API_KEY || '').trim();
   const resendKey = String(process.env.RESEND_API_KEY || '').trim();
-  const fromEmail = String(process.env.BIRTHDAY_FROM_EMAIL || process.env.MAIL_FROM || 'greetings@usedright.ng').trim();
+  const fromEmail = String(process.env.BIRTHDAY_FROM_EMAIL || process.env.MAIL_FROM || 'Support@urplug.app').trim();
 
   try {
     if (resendKey) {

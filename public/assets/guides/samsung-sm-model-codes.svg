@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Diagram decoding Samsung Galaxy SM model suffixes U1, U, B/DS, and N/0 plus S Pen and AMOLED checks">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="150" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="139" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">SAMSUNG CODES</text>
+  <text x="232" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Decoding Samsung SM-* Model Suffixes</text>
+  <text x="232" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Galaxy models encode regional chipset, SIM layout &amp; carrier firmware inside SM-* codes</text>
+
+  <!-- Anatomy Banner -->
+  <rect x="44" y="118" width="712" height="62" rx="14" fill="#24212B"/>
+  <text x="72" y="155" font-family="ui-monospace, monospace" font-size="22" font-weight="700" fill="#FFFFFF">SM-S928</text>
+  <rect x="176" y="131" width="68" height="34" rx="8" fill="#A981FF"/>
+  <text x="210" y="154" text-anchor="middle" font-family="ui-monospace, monospace" font-size="18" font-weight="700" fill="#FFFFFF">U1</text>
+  <text x="264" y="153" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#D0BCFC">← The trailing letters reveal market origin, firmware &amp; SIM slot hardware</text>
+
+  <!-- 4 Suffix Cards -->
+  <rect x="44" y="198" width="166" height="170" rx="14" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <rect x="60" y="214" width="54" height="28" rx="7" fill="#24212B"/>
+  <text x="87" y="233" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#FFFFFF">U1</text>
+  <text x="60" y="264" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">US Factory Unlocked</text>
+  <text x="60" y="286" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Snapdragon variant with</text>
+  <text x="60" y="303" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">zero carrier bloatware.</text>
+  <text x="60" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#238653">Clean US unlocked ROM</text>
+
+  <rect x="226" y="198" width="166" height="170" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="242" y="214" width="54" height="28" rx="7" fill="#FFF8EB" stroke="#FCD34D"/>
+  <text x="269" y="233" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#B45309">U</text>
+  <text x="242" y="264" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">US Carrier Model</text>
+  <text x="242" y="286" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Identical hardware to U1;</text>
+  <text x="242" y="303" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">confirm permanent network</text>
+  <text x="242" y="320" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">unlock with a Nigerian SIM.</text>
+  <text x="242" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#B45309">Verify unlock status</text>
+
+  <rect x="408" y="198" width="166" height="170" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="424" y="214" width="66" height="28" rx="7" fill="#D0BCFC"/>
+  <text x="457" y="233" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#30102F">B/DS</text>
+  <text x="424" y="264" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">Global Dual SIM</text>
+  <text x="424" y="286" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">International model with</text>
+  <text x="424" y="303" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Dual Physical SIM + eSIM</text>
+  <text x="424" y="320" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">and global OTA cadence.</text>
+  <text x="424" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#30102F">Broad NG band support</text>
+
+  <rect x="590" y="198" width="166" height="170" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="606" y="214" width="66" height="28" rx="7" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="639" y="233" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="700" fill="#24212B">N / 0</text>
+  <text x="606" y="264" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#24212B">Korea / HK-China</text>
+  <text x="606" y="286" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">N (Korea) often single-SIM;</text>
+  <text x="606" y="303" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">0 (HK/China) uses regional</text>
+  <text x="606" y="320" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">firmware rules.</text>
+  <text x="606" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#716B7B">Check SIM tray &amp; ROM</text>
+
+  <!-- Arrival Checks Bar -->
+  <rect x="44" y="386" width="712" height="78" rx="16" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="68" y="416" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#30102F">Ultra &amp; AMOLED Inspection Tips</text>
+  <text x="68" y="438" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#4A4356">Test full-screen S Pen drawing for dead zones (magnetic case interference) and check white/grey backgrounds for AMOLED burn-in.</text>
+</svg>

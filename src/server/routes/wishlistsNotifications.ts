@@ -8,6 +8,7 @@ import { ensureDatabaseSeeded } from '../../db/seed.ts';
 import { requireAuth, resolveVendorOwnerIdForUser } from '../../middleware/auth.ts';
 import type { DeviceListing } from '../../types/marketplace.ts';
 import { hasStaffPermission } from '../governance.ts';
+import { assertUploadedFileOwnership } from '../fileStorage.ts';
 import { jobQueue, processJobQueueTick } from '../jobQueue.ts';
 import {
   inferListingSubcategory,
@@ -22,6 +23,7 @@ import {
   appendImmutableAuditLog,
   insertNewListingRecord,
   loadFullMarketplaceState,
+  loadVendorScopeRecords,
   resolveUserVendorScope,
 } from '../repository.ts';
 import {
@@ -168,7 +170,8 @@ wishlistsNotificationsRouter.get('/notifications', requireAuth(), async (req, re
     await ensureDatabaseSeeded();
     const staff = req.auth!.staffProfile;
     const isAdminOrStaff = Boolean(staff && staff.isActive);
-    const vendorId = resolveUserVendorScope(req.auth!.user);
+    const vendorDirectory = await loadVendorScopeRecords();
+    const vendorId = resolveUserVendorScope(req.auth!.user, { vendors: vendorDirectory as any });
     const items = await listScopedNotificationsForViewer({
       uid: req.auth!.user.uid,
       email: req.auth!.user.email,
@@ -187,7 +190,8 @@ wishlistsNotificationsRouter.post('/notifications/:id/read', requireAuth(), asyn
     await ensureDatabaseSeeded();
     const staff = req.auth!.staffProfile;
     const isAdminOrStaff = Boolean(staff && staff.isActive);
-    const vendorId = resolveUserVendorScope(req.auth!.user);
+    const vendorDirectory = await loadVendorScopeRecords();
+    const vendorId = resolveUserVendorScope(req.auth!.user, { vendors: vendorDirectory as any });
     const ok = await markNotificationReadInPg({
       notificationId: req.params.id,
       uid: req.auth!.user.uid,
@@ -211,7 +215,8 @@ wishlistsNotificationsRouter.post('/notifications/read-all', requireAuth(), asyn
     await ensureDatabaseSeeded();
     const staff = req.auth!.staffProfile;
     const isAdminOrStaff = Boolean(staff && staff.isActive);
-    const vendorId = resolveUserVendorScope(req.auth!.user);
+    const vendorDirectory = await loadVendorScopeRecords();
+    const vendorId = resolveUserVendorScope(req.auth!.user, { vendors: vendorDirectory as any });
     const markedCount = await markAllNotificationsReadInPg({
       uid: req.auth!.user.uid,
       email: req.auth!.user.email,
@@ -382,7 +387,8 @@ const CreateListingSchema = z
 wishlistsNotificationsRouter.post('/vendor/listings', requireAuth(), async (req, res) => {
   try {
     await ensureDatabaseSeeded();
-    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile);
+    const state = await loadFullMarketplaceState();
+    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
     const isStaffManager = hasStaffPermission(req.auth!.staffProfile, 'vendor_marketplace', 'manage');
     const requestedSellerId = req.body?.sellerId ? String(req.body.sellerId).trim() : undefined;
 
@@ -411,7 +417,6 @@ wishlistsNotificationsRouter.post('/vendor/listings', requireAuth(), async (req,
 
     const data = parsed.data;
     const sellerId = isStaffManager ? requestedSellerId || vendorScope || '' : vendorScope!;
-    const state = await loadFullMarketplaceState();
     const vendorRecord = state.vendors.find((v) => v.id === sellerId);
     if (!vendorRecord) {
       res.status(403).json({
@@ -486,6 +491,33 @@ wishlistsNotificationsRouter.post('/vendor/listings', requireAuth(), async (req,
         });
         return;
       }
+    }
+
+    if (data.images.some((u) => String(u).trim().toLowerCase().startsWith('blob:'))) {
+      res.status(400).json({ error: 'Temporary blob image URLs cannot be saved. Upload product photos first.' });
+      return;
+    }
+
+    const imageEntriesToCheck: Array<{ url: string }> = [
+      ...data.images.map((url) => ({ url })),
+      ...(data.variations || []).flatMap((v) =>
+        (v.images || [])
+          .filter((u): u is string => Boolean(u))
+          .map((url) => ({ url }))
+      ),
+      ...Object.values(data.colorImages || {})
+        .flat()
+        .filter((u): u is string => Boolean(u))
+        .map((url) => ({ url })),
+    ];
+    const fileOwnership = await assertUploadedFileOwnership({
+      entries: imageEntriesToCheck,
+      actorUid: req.auth!.user.uid,
+      isStaffManager,
+    });
+    if (fileOwnership.ok === false) {
+      res.status(fileOwnership.status).json({ error: fileOwnership.error });
+      return;
     }
 
     const listingId = data.id ? data.id.trim() : `dev-${Date.now()}-${crypto.randomInt(100, 999)}`;

@@ -8,25 +8,41 @@ declare global {
 
 export const isDatabaseConfigured = (): boolean =>
   Boolean(
-    process.env.SQL_HOST &&
-      process.env.SQL_USER &&
-      process.env.SQL_PASSWORD &&
-      process.env.SQL_DB_NAME
+    process.env.DATABASE_URL ||
+      (process.env.SQL_HOST &&
+        process.env.SQL_USER &&
+        process.env.SQL_PASSWORD &&
+        process.env.SQL_DB_NAME)
   );
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
-      max: 10,
-      idleTimeoutMillis: 20000,
-      connectionTimeoutMillis: 30000,
-      keepAlive: true,
-      keepAliveInitialDelayMillis: 10000,
-    });
+    global._postgresPool = process.env.DATABASE_URL && !process.env.SQL_HOST
+      ? new Pool({
+          connectionString: process.env.DATABASE_URL,
+          ssl:
+            process.env.PGSSLMODE === 'disable'
+              ? false
+              : process.env.NODE_ENV === 'production'
+              ? { rejectUnauthorized: false }
+              : false,
+          max: 10,
+          idleTimeoutMillis: 20000,
+          connectionTimeoutMillis: 30000,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: 10000,
+        })
+      : new Pool({
+          host: process.env.SQL_HOST,
+          user: process.env.SQL_USER,
+          password: process.env.SQL_PASSWORD,
+          database: process.env.SQL_DB_NAME,
+          max: 10,
+          idleTimeoutMillis: 20000,
+          connectionTimeoutMillis: 30000,
+          keepAlive: true,
+          keepAliveInitialDelayMillis: 10000,
+        });
 
     global._postgresPool.on('error', (err) => {
       console.warn('Idle SQL pool client recycled after connection notice:', err?.message || err);

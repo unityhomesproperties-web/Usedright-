@@ -1,9 +1,18 @@
+import crypto from 'node:crypto';
 import type http from 'node:http';
 import type { IncomingMessage } from 'node:http';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { WebSocketServer, WebSocket } from 'ws';
-import { resolveSessionByToken } from '../db/users.ts';
+import { db } from '../db/index.ts';
+import { wsAuthTickets } from '../db/schema.ts';
+import {
+  getStaffProfileByUid,
+  getUserByUid,
+  resolveSessionByToken,
+  toUserRecordDto,
+} from '../db/users.ts';
 import { isDemoAccountEmail, isDemoModeAllowed } from './environment.ts';
-import { resolveUserVendorScope } from './repository.ts';
+import { loadVendorScopeRecords, resolveUserVendorScope } from './repository.ts';
 
 export type RealtimeEventType =
   | 'connection.ready'
@@ -12,6 +21,9 @@ export type RealtimeEventType =
   | 'listing.updated'
   | 'campaign.updated'
   | 'verification.updated'
+  | 'delivery_profile.updated'
+  | 'vendor_availability.updated'
+  | 'customer_location.updated'
   | 'message.created';
 
 export interface RealtimeBroadcastPayload {
@@ -20,6 +32,7 @@ export interface RealtimeBroadcastPayload {
   vendorIds?: string[];
   adminStaff?: boolean;
   broadcastAll?: boolean;
+  isDemo?: boolean;
   payload: Record<string, unknown>;
 }
 
@@ -39,21 +52,94 @@ let attachedServer: http.Server | null = null;
 let wssInstance: WebSocketServer | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
-function extractWsToken(req: IncomingMessage): string | null {
+function parseCookieValue(cookieHeader: string | undefined, cookieName: string): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === cookieName) {
+      try {
+        return decodeURIComponent(part.slice(eqIdx + 1).trim());
+      } catch {
+        return part.slice(eqIdx + 1).trim();
+      }
+    }
+  }
+  return null;
+}
+
+type WsAuthCandidate =
+  | { kind: 'session'; token: string }
+  | { kind: 'ticket'; ticket: string }
+  | { kind: 'forbidden_query_token' }
+  | { kind: 'none' };
+
+function extractWsAuthCandidate(req: IncomingMessage): WsAuthCandidate {
+  const cookieToken = parseCookieValue(req.headers.cookie, 'urplug_sid');
+  let qTicket: string | null = null;
+  let hasLegacyQueryToken = false;
   try {
     const rawUrl = req.url || '/';
     const parsed = new URL(rawUrl, 'http://localhost');
-    const qToken = parsed.searchParams.get('token')?.trim();
-    if (qToken) return qToken;
+    qTicket = parsed.searchParams.get('ticket')?.trim() || null;
+    if (parsed.searchParams.has('token')) {
+      hasLegacyQueryToken = true;
+    }
   } catch {
     // ignore malformed URL
+  }
+  if (qTicket && qTicket.startsWith('wst_')) {
+    return { kind: 'ticket', ticket: qTicket };
+  }
+  if (cookieToken && cookieToken.startsWith('ur_')) {
+    return { kind: 'session', token: cookieToken };
   }
   const authHeader = req.headers.authorization || '';
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     const token = authHeader.slice(7).trim();
-    if (token) return token;
+    if (token.startsWith('ur_')) {
+      return { kind: 'session', token };
+    }
   }
-  return null;
+  if (hasLegacyQueryToken) {
+    return { kind: 'forbidden_query_token' };
+  }
+  return { kind: 'none' };
+}
+
+async function consumeWsAuthTicket(rawTicket: string) {
+  const ticketHash = crypto.createHash('sha256').update(rawTicket).digest('hex');
+  const now = new Date();
+  const claimedRows = await db
+    .update(wsAuthTickets)
+    .set({ consumedAt: now })
+    .where(
+      and(
+        eq(wsAuthTickets.ticketHash, ticketHash),
+        isNull(wsAuthTickets.consumedAt),
+        gt(wsAuthTickets.expiresAt, now)
+      )
+    )
+    .returning();
+  const claimed = claimedRows[0];
+  if (!claimed) return null;
+
+  const userRow = await getUserByUid(claimed.userUid);
+  if (
+    !userRow ||
+    userRow.isSuspended ||
+    userRow.restrictionStatus === 'suspended' ||
+    userRow.sessionVersion !== claimed.sessionVersion
+  ) {
+    return null;
+  }
+  const staffProfile = await getStaffProfileByUid(userRow.uid);
+  return {
+    user: toUserRecordDto(userRow),
+    staffProfile,
+  };
 }
 
 export function attachRealtimeWebSocketServer(httpServer: http.Server): WebSocketServer {
@@ -78,22 +164,67 @@ export function attachRealtimeWebSocketServer(httpServer: http.Server): WebSocke
       return;
     }
 
+    // Validate Origin header on browser-initiated upgrades to prevent cross-site WebSocket hijacking
+    const originHeader = req.headers.origin;
+    if (typeof originHeader === 'string' && originHeader.trim()) {
+      let originAllowed = false;
+      try {
+        const originUrl = new URL(originHeader);
+        const reqHost = String(req.headers.host || '').toLowerCase();
+        const originHost = originUrl.host.toLowerCase();
+        const configuredOrigins = String(process.env.ALLOWED_WS_ORIGINS || process.env.APP_URL || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (originHost && reqHost && originHost === reqHost) {
+          originAllowed = true;
+        } else if (
+          isDemoModeAllowed() &&
+          (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1')
+        ) {
+          originAllowed = true;
+        } else if (
+          configuredOrigins.some((allowed) => {
+            try {
+              return new URL(allowed).origin === originUrl.origin;
+            } catch {
+              return allowed.replace(/\/+$/, '') === originUrl.origin;
+            }
+          })
+        ) {
+          originAllowed = true;
+        }
+      } catch {
+        originAllowed = false;
+      }
+      if (!originAllowed) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
     try {
-      const token = extractWsToken(req);
-      if (!token) {
+      const candidate = extractWsAuthCandidate(req);
+      if (candidate.kind === 'none' || candidate.kind === 'forbidden_query_token') {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }
 
-      const resolved = token.startsWith('ur_') ? await resolveSessionByToken(token) : null;
+      const resolved =
+        candidate.kind === 'ticket'
+          ? await consumeWsAuthTicket(candidate.ticket)
+          : await resolveSessionByToken(candidate.token);
+
       if (!resolved || resolved.user.isSuspended || resolved.user.restrictionStatus === 'suspended') {
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }
 
-      const vendorId = resolveUserVendorScope(resolved.user);
+      const vendorDirectory = await loadVendorScopeRecords();
+      const vendorId = resolveUserVendorScope(resolved.user, { vendors: vendorDirectory as any });
       const isAdminStaff = Boolean(resolved.staffProfile && resolved.staffProfile.isActive);
 
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -177,6 +308,32 @@ export function getRealtimeConnectedCount(): number {
   return clients.size;
 }
 
+export async function closeRealtimeWebSocketServer(): Promise<void> {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+  for (const client of clients) {
+    try {
+      client.ws.terminate();
+    } catch {
+      // ignore
+    }
+  }
+  clients.clear();
+  if (wssInstance) {
+    await new Promise<void>((resolve) => {
+      try {
+        wssInstance?.close(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+    wssInstance = null;
+    attachedServer = null;
+  }
+}
+
 export function emitRealtimeEvent(event: RealtimeBroadcastPayload): number {
   if (clients.size === 0) return 0;
 
@@ -191,6 +348,11 @@ export function emitRealtimeEvent(event: RealtimeBroadcastPayload): number {
   let delivered = 0;
   for (const client of clients) {
     if (client.ws.readyState !== WebSocket.OPEN) continue;
+
+    // Enforce demo vs non-demo isolation whenever caller flags the event scope
+    if (typeof event.isDemo === 'boolean' && !client.isAdminStaff && client.isDemo !== event.isDemo) {
+      continue;
+    }
 
     let match = Boolean(event.broadcastAll);
     if (!match && uidSet) {

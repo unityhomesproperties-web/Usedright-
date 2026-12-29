@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Comparison of Clear 9H Tempered Glass, Privacy Anti-Spy Glass, Matte Anti-Glare, and Flexible Hydrogel screen protectors">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="166" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="147" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">DISPLAY PROTECTION</text>
+  <text x="248" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Screen Protectors: Optical &amp; Impact Trade-Offs</text>
+  <text x="248" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Match glass type to OLED brightness, curved edges, Face ID &amp; fingerprint sensors</text>
+
+  <!-- 4 Cards -->
+  <!-- 1: Clear 9H -->
+  <rect x="44" y="124" width="166" height="252" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <rect x="78" y="146" width="98" height="68" rx="10" fill="#F5F0FF" stroke="#A981FF" stroke-width="2"/>
+  <line x1="94" y1="164" x2="122" y2="194" stroke="#A981FF" stroke-width="3" stroke-linecap="round"/>
+  <line x1="112" y1="160" x2="144" y2="192" stroke="#D0BCFC" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="127" y="240" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">Clear 9H Glass</text>
+  <text x="60" y="268" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• 100% display sharpness</text>
+  <text x="60" y="288" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Rigid drop shock cushion</text>
+  <text x="60" y="308" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Best on flat glass OLED</text>
+  <rect x="60" y="330" width="134" height="28" rx="7" fill="#ECFDF5"/>
+  <text x="127" y="348" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#166534">Max Clarity + Drop</text>
+
+  <!-- 2: Privacy -->
+  <rect x="226" y="124" width="166" height="252" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="260" y="146" width="98" height="68" rx="10" fill="#24212B"/>
+  <rect x="292" y="156" width="34" height="48" rx="4" fill="#A981FF"/>
+  <text x="309" y="185" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#FFFFFF">30°</text>
+  <text x="309" y="240" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">Privacy Anti-Spy</text>
+  <text x="242" y="268" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Darkens side angles (&gt;30°)</text>
+  <text x="242" y="288" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Slightly dims brightness</text>
+  <text x="242" y="308" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Keep Face ID zone clear</text>
+  <rect x="242" y="330" width="134" height="28" rx="7" fill="#D0BCFC"/>
+  <text x="309" y="348" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#30102F">Commute Privacy</text>
+
+  <!-- 3: Matte -->
+  <rect x="408" y="124" width="166" height="252" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="442" y="146" width="98" height="68" rx="10" fill="#FAF8F4" stroke="#EAE6F0" stroke-width="1.5"/>
+  <path d="M454 198l20-34 20 34 20-34 20 34" fill="none" stroke="#716B7B" stroke-width="2" stroke-linecap="round"/>
+  <text x="491" y="240" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">Matte Anti-Glare</text>
+  <text x="424" y="268" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Diffuses sun &amp; glare</text>
+  <text x="424" y="288" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Resists smudge prints</text>
+  <text x="424" y="308" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Smooth gaming glide</text>
+  <rect x="424" y="330" width="134" height="28" rx="7" fill="#FFF8EB"/>
+  <text x="491" y="348" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#92400E">Outdoor Readability</text>
+
+  <!-- 4: Hydrogel -->
+  <rect x="590" y="124" width="166" height="252" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <path d="M624 162c18-16 80-16 98 0v42c-18-12-80-12-98 0z" fill="#D0BCFC" stroke="#A981FF" stroke-width="2"/>
+  <text x="673" y="240" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">Flexible Hydrogel</text>
+  <text x="606" y="268" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Hugs curved-edge screens</text>
+  <text x="606" y="288" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Ultrasonic sensor safe</text>
+  <text x="606" y="308" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• Scratch film (less drop)</text>
+  <rect x="606" y="330" width="134" height="28" rx="7" fill="#F5F0FF"/>
+  <text x="673" y="348" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#30102F">Curved Displays</text>
+
+  <!-- Bottom Fit Tip -->
+  <rect x="44" y="394" width="712" height="68" rx="16" fill="#24212B"/>
+  <text x="72" y="423" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#FFFFFF">Always Match Exact Generation Size</text>
+  <text x="72" y="445" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#D0BCFC">Identical 6.1-inch phones can have different Dynamic Island, speaker slit, and corner curve radii across generations.</text>
+</svg>

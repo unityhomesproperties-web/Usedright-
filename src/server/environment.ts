@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 export type AppEnvironment = 'development' | 'staging' | 'production';
-export type PaystackKeyMode = 'test' | 'live' | 'wrong_public_key' | 'invalid_format' | 'unset';
+export type BachsKeyMode = 'sandbox' | 'live' | 'wrong_public_key' | 'invalid_format' | 'unset';
 
 export const DEMO_OTP_HMAC_FALLBACK = 'usedright-demo-otp-secret-2026';
 export const DEFAULT_DEMO_ADMIN_PASSCODE = 'ADMIN-DEMO-2026';
@@ -124,15 +124,17 @@ export function hashDeliveryPinHmac(orderId: string, code: string): string {
     .digest('hex');
 }
 
-export function inspectPaystackConfiguration(): {
+export function inspectBachsConfiguration(overrideKey?: string): {
   isSet: boolean;
-  keyMode: PaystackKeyMode;
+  keyMode: BachsKeyMode;
   formatValid: boolean;
   environmentPolicyValid: boolean;
   usableForCurrentEnvironment: boolean;
+  webhookSecretConfigured: boolean;
   reason: string;
 } {
-  const raw = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
+  const raw = String(overrideKey ?? process.env.BACHS_API_KEY ?? '').trim();
+  const webhookSecretConfigured = Boolean(String(process.env.BACHS_WEBHOOK_SECRET || '').trim());
   const environment = resolveAppEnvironment();
   const demoAllowed = isDemoModeAllowed();
 
@@ -143,29 +145,31 @@ export function inspectPaystackConfiguration(): {
       formatValid: false,
       environmentPolicyValid: true,
       usableForCurrentEnvironment: false,
-      reason: 'PAYSTACK_SECRET_KEY is not configured.',
+      webhookSecretConfigured,
+      reason: 'BACHS_API_KEY is not configured.',
     };
   }
 
-  let keyMode: PaystackKeyMode = 'invalid_format';
-  if (raw.startsWith('sk_test_')) keyMode = 'test';
+  let keyMode: BachsKeyMode = 'invalid_format';
+  if (raw.startsWith('sk_sandbox_')) keyMode = 'sandbox';
   else if (raw.startsWith('sk_live_')) keyMode = 'live';
   else if (raw.startsWith('pk_')) keyMode = 'wrong_public_key';
 
   const hasWhitespace = /\s/.test(raw);
-  const formatValid = (keyMode === 'test' || keyMode === 'live') && raw.length >= 24 && !hasWhitespace;
+  const formatValid = (keyMode === 'sandbox' || keyMode === 'live') && raw.length >= 24 && !hasWhitespace;
 
   if (!formatValid) {
     const reason =
       keyMode === 'wrong_public_key'
-        ? 'PAYSTACK_SECRET_KEY contains a public key (pk_*); a Paystack secret key (sk_test_* or sk_live_*) is required.'
-        : 'PAYSTACK_SECRET_KEY has an invalid or placeholder format (expected sk_test_... in dev/staging or sk_live_... in production).';
+        ? 'BACHS_API_KEY contains a public key (pk_*); a Bachs secret API key (sk_sandbox_* or sk_live_*) is required.'
+        : 'BACHS_API_KEY has an invalid or placeholder format (expected sk_sandbox_... in dev/staging or sk_live_... in production).';
     return {
       isSet: true,
       keyMode,
       formatValid: false,
       environmentPolicyValid: false,
       usableForCurrentEnvironment: false,
+      webhookSecretConfigured,
       reason,
     };
   }
@@ -177,19 +181,21 @@ export function inspectPaystackConfiguration(): {
       formatValid: true,
       environmentPolicyValid: false,
       usableForCurrentEnvironment: false,
+      webhookSecretConfigured,
       reason:
-        'Live Paystack secret key (sk_live_*) is strictly blocked in development/staging or while ALLOW_DEMO_MODE is active. Use sk_test_* instead.',
+        'Live Bachs secret key (sk_live_*) is strictly blocked in development/staging or while ALLOW_DEMO_MODE is active. Use sk_sandbox_* instead.',
     };
   }
 
-  if (keyMode === 'test' && environment === 'production' && !demoAllowed) {
+  if (keyMode === 'sandbox' && environment === 'production' && !demoAllowed) {
     return {
       isSet: true,
       keyMode,
       formatValid: true,
       environmentPolicyValid: false,
       usableForCurrentEnvironment: false,
-      reason: 'Paystack test key (sk_test_*) cannot be used for live production traffic.',
+      webhookSecretConfigured,
+      reason: 'Bachs sandbox key (sk_sandbox_*) cannot be used for live production traffic.',
     };
   }
 
@@ -199,70 +205,12 @@ export function inspectPaystackConfiguration(): {
     formatValid: true,
     environmentPolicyValid: true,
     usableForCurrentEnvironment: true,
+    webhookSecretConfigured,
     reason:
-      keyMode === 'test'
-        ? 'Valid Paystack test-mode secret key format (sk_test_*); run an actual test payment and verification to confirm API connectivity.'
-        : 'Valid Paystack live secret key format (sk_live_*) for production.',
+      keyMode === 'sandbox'
+        ? 'Valid Bachs sandbox secret key format (sk_sandbox_*); run credential verification and a sandbox checkout to confirm end-to-end.'
+        : 'Valid Bachs live secret key format (sk_live_*) for production.',
   };
-}
-
-export async function verifyPaystackSecretSafely(): Promise<{
-  checked: boolean;
-  verified: boolean;
-  statusCode?: number;
-  keyMode: PaystackKeyMode;
-  formatValid: boolean;
-  environmentPolicyValid: boolean;
-  usableForCurrentEnvironment: boolean;
-  message: string;
-}> {
-  const inspection = inspectPaystackConfiguration();
-  if (!inspection.usableForCurrentEnvironment) {
-    return {
-      checked: false,
-      verified: false,
-      keyMode: inspection.keyMode,
-      formatValid: inspection.formatValid,
-      environmentPolicyValid: inspection.environmentPolicyValid,
-      usableForCurrentEnvironment: false,
-      message: inspection.reason,
-    };
-  }
-
-  const secret = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
-  try {
-    const res = await fetch('https://api.paystack.co/bank?perPage=1', {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${secret}`,
-      },
-      signal: AbortSignal.timeout(8000),
-    });
-    const body = (await res.json().catch(() => ({}))) as { status?: boolean; message?: string };
-    const verified = res.ok && body.status === true;
-    return {
-      checked: true,
-      verified,
-      statusCode: res.status,
-      keyMode: inspection.keyMode,
-      formatValid: inspection.formatValid,
-      environmentPolicyValid: inspection.environmentPolicyValid,
-      usableForCurrentEnvironment: verified,
-      message: verified
-        ? `Paystack ${inspection.keyMode}-mode API authentication succeeded (HTTP ${res.status}). Complete an actual test payment and server-side verify to confirm checkout end-to-end.`
-        : `Paystack API rejected credentials (HTTP ${res.status}): ${body.message || 'Invalid key'}.`,
-    };
-  } catch (err) {
-    return {
-      checked: true,
-      verified: false,
-      keyMode: inspection.keyMode,
-      formatValid: inspection.formatValid,
-      environmentPolicyValid: inspection.environmentPolicyValid,
-      usableForCurrentEnvironment: false,
-      message: `Unable to reach Paystack API for credential check: ${(err as Error).message}`,
-    };
-  }
 }
 
 export function assertExternalPaymentAllowed(params: {
@@ -276,11 +224,11 @@ export function assertExternalPaymentAllowed(params: {
       reason: 'Demo accounts and demo checkout sessions are strictly isolated from real payment gateways.',
     };
   }
-  const paystack = inspectPaystackConfiguration();
-  if (!paystack.usableForCurrentEnvironment) {
+  const bachs = inspectBachsConfiguration();
+  if (!bachs.usableForCurrentEnvironment) {
     return {
       allowRealGateway: false,
-      reason: paystack.reason,
+      reason: bachs.reason,
     };
   }
   return { allowRealGateway: true };
@@ -303,27 +251,33 @@ export function assertExternalNotificationAllowed(params: {
 
 export function getEnvironmentReadinessSummary() {
   const environment = resolveAppEnvironment();
-  const paystack = inspectPaystackConfiguration();
+  const bachs = inspectBachsConfiguration();
   const otpHmac = inspectOtpHmacConfig();
   const adminPass = String(process.env.USEDRIGHT_ADMIN_PASSCODE || '').trim();
   const staffPass = String(process.env.USEDRIGHT_STAFF_DEMO_PASSCODE || '').trim();
+
+  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const geminiModel = String(process.env.GEMINI_DESCRIPTION_MODEL || 'gemini-4-hydrogen').trim() || 'gemini-4-hydrogen';
 
   return {
     environment,
     isProduction: environment === 'production',
     demoModeAllowed: isDemoModeAllowed(),
-    paystackConfigured: paystack.usableForCurrentEnvironment,
-    paystackStatus: paystack,
+    bachsConfigured: bachs.usableForCurrentEnvironment,
+    bachsWebhookSecretConfigured: bachs.webhookSecretConfigured,
+    bachsStatus: bachs,
     otpHmacCustomSecretConfigured: otpHmac.configured,
     otpHmacStatus: otpHmac,
     adminPasscodeCustomConfigured: Boolean(adminPass && adminPass !== DEFAULT_DEMO_ADMIN_PASSCODE),
     staffDemoPasscodeCustomConfigured: Boolean(staffPass && staffPass !== DEFAULT_DEMO_STAFF_PASSCODE),
+    geminiConfigured: Boolean(geminiKey),
+    geminiModel,
     databaseConfigured: Boolean(
       process.env.SQL_HOST &&
         process.env.SQL_USER &&
         process.env.SQL_PASSWORD &&
         process.env.SQL_DB_NAME
     ),
-    unusedTemplateVars: ['GEMINI_API_KEY'],
+    unusedTemplateVars: [],
   };
 }

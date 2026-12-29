@@ -11,6 +11,9 @@ export const CATEGORY_PHOTO_MAP: Record<Category, string> = {
   audio: '/assets/aistudio/IMG_2195_95a91caa.jpeg',
   gaming: '/assets/aistudio/IMG_2201_938a64c3.jpeg',
   cameras: '/assets/aistudio/IMG_2202_e77b45f7.jpeg',
+  monitors: '/assets/aistudio/IMG_2200_187e1578.jpeg',
+  networking: '/assets/images/laptop_sleeve_hub_studio_1794735000604.jpg',
+  storage: '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
   computer_accessories: '/assets/images/laptop_sleeve_hub_studio_1794735000604.jpg',
   accessories: '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
 };
@@ -62,6 +65,115 @@ const cleanLaptopReport = (cycles: number, batteryHealth: number): LaptopConditi
   otherRepairsNotes: 'Corporate US lease return. Zero board repairs.',
   knownFaults: [],
 });
+
+const IPHONE_16_DEMO_COLORS = [
+  { name: 'Black', slug: 'black', hex: '#1F2024' },
+  { name: 'White', slug: 'white', hex: '#F4F4F6' },
+  { name: 'Pink', slug: 'pink', hex: '#F2B5D4' },
+  { name: 'Teal', slug: 'teal', hex: '#2F8F8B' },
+  { name: 'Ultramarine', slug: 'ultramarine', hex: '#4B63D1' },
+] as const;
+
+const IPHONE_16_DEMO_PRICE_MATRIX: Record<
+  '128GB' | '256GB' | '512GB',
+  Record<'Grade A' | 'Grade B' | 'Grade C', number>
+> = {
+  '128GB': { 'Grade A': 500000, 'Grade B': 480000, 'Grade C': 455000 },
+  '256GB': { 'Grade A': 580000, 'Grade B': 555000, 'Grade C': 530000 },
+  '512GB': { 'Grade A': 680000, 'Grade B': 650000, 'Grade C': 620000 },
+};
+
+const IPHONE_16_DEMO_SOLD_OUT_KEYS = new Set([
+  'Black|128GB|Grade A',
+  'White|256GB|Grade C',
+  'Pink|512GB|Grade B',
+  'Teal|512GB|Grade A',
+  'Ultramarine|128GB|Grade B',
+]);
+
+function buildIphone16DemoColorImages(slug: string): string[] {
+  return [
+    `/assets/images/iphone_16_${slug}.jpg`,
+    `/assets/images/iphone_16_${slug}.jpg?view=camera`,
+    `/assets/images/iphone_16_${slug}.jpg?view=finish`,
+  ];
+}
+
+function buildIphone16DemoVariations() {
+  const storages = ['128GB', '256GB', '512GB'] as const;
+  const grades = ['Grade A', 'Grade B', 'Grade C'] as const;
+  const rows: NonNullable<DeviceListing['variations']> = [];
+  let unitIdx = 1;
+
+  for (let cIdx = 0; cIdx < IPHONE_16_DEMO_COLORS.length; cIdx++) {
+    const colorObj = IPHONE_16_DEMO_COLORS[cIdx];
+    const imgs = buildIphone16DemoColorImages(colorObj.slug);
+    for (let sIdx = 0; sIdx < storages.length; sIdx++) {
+      const storage = storages[sIdx];
+      for (let gIdx = 0; gIdx < grades.length; gIdx++) {
+        const grade = grades[gIdx];
+        const key = `${colorObj.name}|${storage}|${grade}`;
+        const isSoldOut = IPHONE_16_DEMO_SOLD_OUT_KEYS.has(key);
+        const stockQuantity = isSoldOut ? 0 : ((cIdx + sIdx + gIdx) % 3) + 1;
+        const price = IPHONE_16_DEMO_PRICE_MATRIX[storage][grade];
+        const isGood256 = grade === 'Grade C' && storage === '256GB';
+
+        const batteryHealth =
+          grade === 'Grade A'
+            ? 96 + ((cIdx + sIdx) % 4)
+            : grade === 'Grade B'
+            ? 89 + ((cIdx + sIdx) % 5)
+            : 83 + ((cIdx + sIdx) % 4);
+        const batteryCycles =
+          grade === 'Grade A'
+            ? 18 + (cIdx * 7 + sIdx * 9)
+            : grade === 'Grade B'
+            ? 125 + (cIdx * 11 + sIdx * 13)
+            : 230 + (cIdx * 14 + sIdx * 17);
+
+        const gradeSummary =
+          grade === 'Grade A'
+            ? `Excellent · Very clean physical appearance, minimal signs of previous use · ${batteryHealth}% battery health (${batteryCycles} cycles)`
+            : grade === 'Grade B'
+            ? `Very Good · Light scratches or minor cosmetic marks, no major cosmetic damage · ${batteryHealth}% battery health (${batteryCycles} cycles)`
+            : isGood256
+            ? `Good · Noticeable scratches/minor dents; Screen replaced (tested), Face ID Working · ${batteryHealth}% battery health (${batteryCycles} cycles)`
+            : `Good · Noticeable signs of previous use such as scratches or minor dents, all core functions tested · ${batteryHealth}% battery health (${batteryCycles} cycles)`;
+
+        const disclosedFaults =
+          grade === 'Grade A'
+            ? []
+            : grade === 'Grade B'
+            ? ['Light cosmetic marks on aluminum frame']
+            : isGood256
+            ? ['Screen replaced (tested)', 'Noticeable frame scuffs near USB-C port']
+            : ['Visible scratches and minor edge dents from prior use'];
+
+        rows.push({
+          id: `ip16-demo-${colorObj.slug}-${storage.toLowerCase()}-${grade.replace(/\s+/g, '').toLowerCase()}`,
+          unitLabel: `Demo Unit #${unitIdx++}`,
+          color: colorObj.name,
+          storage,
+          grade,
+          cosmeticGrade: grade,
+          price,
+          originalPrice: price + 65000,
+          stockQuantity,
+          isAvailable: stockQuantity > 0,
+          batteryHealth,
+          batteryCycles,
+          screenReplaced: isGood256,
+          faceIdStatus: 'Working',
+          simStatus: 'Unlocked (Physical + eSIM)',
+          conditionSummary: gradeSummary,
+          images: imgs,
+          disclosedFaults,
+        });
+      }
+    }
+  }
+  return rows;
+}
 
 export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
   {
@@ -130,6 +242,88 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
     views: 980,
     stockQuantity: 5,
     totalStock: 5,
+  },
+  {
+    id: 'ur-demo-iphone-16',
+    category: 'phones',
+    condition: 'Foreign-Used',
+    title: 'Apple iPhone 16 (Pre-Owned Demo)',
+    brand: 'Apple',
+    model: 'iPhone 16',
+    modelNumber: 'A3081',
+    hardwareModelNumber: 'A3081',
+    applePartNumber: 'LL/A',
+    regionalVersionLabel: 'US Version (LL/A)',
+    modelYear: 2024,
+    yearMade: 2024,
+    yearMadePrecision: 'known',
+    operatingSystem: 'iOS 18',
+    storage: '128GB',
+    color: 'Black',
+    processor: 'Apple A18',
+    screenSize: '6.1-inch Super Retina XDR',
+    connectivity: '5G · Unlocked (Physical + eSIM)',
+    price: 455000,
+    originalPrice: 565000,
+    priceHasStartingPrefix: true,
+    allowSoldOutSelection: true,
+    promoBadge: 'FEATURED DEMO',
+    modelRating: 4.92,
+    modelReviewCount: 68,
+    cosmeticGrade: 'Grade A',
+    cosmeticDescription:
+      'A pre-owned iPhone 16 available in different colours, storage capacities and cosmetic conditions.',
+    batteryHealth: 96,
+    batteryCycleCount: 28,
+    batteryCycleCountStatus: 'available',
+    batteryCycleCountSource: 'Demo seller diagnostic sample',
+    images: buildIphone16DemoColorImages('black'),
+    colorImages: {
+      Black: buildIphone16DemoColorImages('black'),
+      White: buildIphone16DemoColorImages('white'),
+      Pink: buildIphone16DemoColorImages('pink'),
+      Teal: buildIphone16DemoColorImages('teal'),
+      Ultramarine: buildIphone16DemoColorImages('ultramarine'),
+    },
+    colorSwatches: IPHONE_16_DEMO_COLORS.map((c) => ({
+      name: c.name,
+      hex: c.hex,
+      image: `/assets/images/iphone_16_${c.slug}.jpg`,
+    })),
+    variations: buildIphone16DemoVariations(),
+    sellerId: 'vendor-1',
+    sellerName: 'Prime Mobile',
+    sellerState: 'Lagos State',
+    sellerVerified: true,
+    sellerRating: 4.9,
+    sellerSalesCount: 342,
+    foreignUsedStatus: 'Verified Foreign-Used',
+    originEvidenceReviewed: true,
+    functionalTestStatus: 'Fully Functional',
+    sourceCountry: 'United States',
+    batchReference: 'US-DEMO-IP16-45',
+    simStatus: 'Unlocked (Physical + eSIM)',
+    faceIdStatus: 'Working',
+    imeiOrSerial: '358419204819284',
+    disclosedFaults: [],
+    disclosedFaultsList: [],
+    structuredDescription: {
+      overview:
+        'A pre-owned iPhone 16 available in different colours, storage capacities and cosmetic conditions. Featuring a 6.1-inch Super Retina XDR display, A18 chip, Camera Control, and unlocked dual-SIM support where applicable.',
+      specsSummary: '6.1-inch Super Retina XDR, Apple A18 chip, 128GB / 256GB / 512GB, Unlocked.',
+      includedItems: '',
+    },
+    conditionReport: cleanPhoneReport(96),
+    repairHistory: [],
+    warrantyDays: 30,
+    warrantyPolicyNotes: '30-day Prime Mobile demo hardware warranty.',
+    deliveryFee: 3500,
+    freeDeliveryEligible: true,
+    status: 'Active',
+    createdAt: '2026-11-15T09:00:00Z',
+    views: 1240,
+    stockQuantity: 40,
+    totalStock: 40,
   },
   {
     id: 'ur-deal-ip16e-128',
@@ -319,12 +513,56 @@ export const RICH_NIGERIAN_CATALOG_ITEMS: DeviceListing[] = [
         title: 'iPhone 15 Pro Max 256GB',
         image: '/assets/aistudio/IMG_2197_e7dddc99.jpeg',
         price: 940000,
+        category: 'phones',
+        brand: 'Apple',
+        model: 'iPhone 15 Pro Max',
+        specs: {
+          Model: 'iPhone 15 Pro Max (A2849)',
+          Display: '6.7-inch Super Retina XDR 120Hz',
+          Chip: 'Apple A17 Pro',
+          Storage: '256GB NVMe',
+          'Battery Health': '93% · Original Apple battery',
+          'SIM / Network': 'Unlocked (Physical + eSIM)',
+          'Face ID': 'Working',
+          'Masked IMEI': '35992019482****',
+        },
       },
       {
         listingId: 'ur-bundle-watch-ultra',
-        title: 'Apple Watch Ultra 2 + AirPods',
+        title: 'Apple Watch Ultra 2 (49mm)',
         image: '/assets/aistudio/IMG_2194_9ce02abd.jpeg',
-        price: 840000,
+        price: 560000,
+        category: 'smartwatches',
+        brand: 'Apple',
+        model: 'Apple Watch Ultra 2',
+        specs: {
+          Model: 'Apple Watch Ultra 2 (49mm Titanium)',
+          Display: 'Always-On Retina LTPO OLED (3000 nits)',
+          Chip: 'S9 SiP · 64GB',
+          Connectivity: 'GPS + Cellular · Dual-Frequency L1/L5',
+          'Case & Strap': '49mm Natural Titanium · Trail Loop',
+          'Battery Health': '97% · Up to 36h battery life',
+          'Water Resistance': '100m WR100 / EN13319',
+          Sensors: 'ECG, Blood Oxygen, Depth Gauge',
+        },
+      },
+      {
+        listingId: 'ur-bundle-airpods-pro2',
+        title: 'AirPods Pro (USB-C)',
+        image: '/assets/aistudio/IMG_2195_95a91caa.jpeg',
+        price: 280000,
+        category: 'audio',
+        brand: 'Apple',
+        model: 'AirPods Pro (2nd Gen · USB-C)',
+        specs: {
+          Model: 'AirPods Pro (2nd Gen · MagSafe USB-C)',
+          Chip: 'Apple H2 Headphone Chip',
+          'Active Noise Control': 'Active Noise Cancellation + Adaptive Transparency',
+          Connectivity: 'Bluetooth 5.3',
+          'Charging Case': 'MagSafe Charging Case (USB-C) with U1 Precision Finding',
+          'Battery Runtime': 'Up to 6h listening (30h with case)',
+          'Ear Tips': 'Silicone tips (XS, S, M, L) included',
+        },
       },
     ],
     modelRating: 4.94,

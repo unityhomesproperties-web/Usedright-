@@ -24,7 +24,10 @@ import {
   Video,
   Film,
   Maximize2,
+  Minimize2,
+  Info,
 } from 'lucide-react';
+import { useVisualViewport } from '../../hooks/useVisualViewport';
 import {
   ChatAttachmentRecord,
   ChatEvidenceTag,
@@ -40,6 +43,7 @@ import {
   WarrantyClaim,
 } from '../../types/marketplace';
 import {
+  calculateSellerNetPayout,
   checkBlockingRestriction,
   formatCountdown,
   formatNaira,
@@ -181,8 +185,62 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
     initialConversationId || conversations[0]?.id || ''
   );
   const [mobileShowThread, setMobileShowThread] = useState<boolean>(!!initialConversationId);
+  const [isFullScreenDesktop, setIsFullScreenDesktop] = useState<boolean>(false);
   const [panelExpanded, setPanelExpanded] = useState<boolean>(false);
   const [draftMessage, setDraftMessage] = useState('');
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
+
+  const messagesScrollRef = React.useRef<HTMLDivElement>(null);
+  const isNearBottomRef = React.useRef<boolean>(true);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncViewportFlag = () => setIsMobileViewport(window.innerWidth < 1024);
+    syncViewportFlag();
+    window.addEventListener('resize', syncViewportFlag);
+    return () => window.removeEventListener('resize', syncViewportFlag);
+  }, []);
+
+  const isOverlayActive = isFullScreenDesktop || (mobileShowThread && isMobileViewport);
+  const {
+    height: vvHeight,
+    offsetTop: vvOffsetTop,
+    isKeyboardOpen,
+  } = useVisualViewport(isOverlayActive);
+  const isCompactKeyboardMode = isMobileViewport && (isKeyboardOpen || isComposerFocused);
+
+  // Auto-collapse details drawer when the software keyboard opens so messages never collapse
+  useEffect(() => {
+    if (isKeyboardOpen && isMobileViewport) {
+      setPanelExpanded(false);
+    }
+  }, [isKeyboardOpen, isMobileViewport]);
+
+  // Keep message list scrolled to the latest message when keyboard opens, input focuses, or messages arrive
+  const scrollToLatestMessage = React.useCallback((behavior: ScrollBehavior = 'auto') => {
+    const el = messagesScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
+
+  useEffect(() => {
+    if (!isOverlayActive) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isFullScreenDesktop) {
+        setIsFullScreenDesktop(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOverlayActive, isFullScreenDesktop]);
 
   // Attachment & Evidence Room state
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -200,13 +258,20 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
   const [viewingAttachment, setViewingAttachment] = useState<ChatAttachmentRecord | null>(null);
   const [highRiskAlertSent, setHighRiskAlertSent] = useState(false);
 
-  // In-chat Report a Problem (Dispute) form
+  // Full-screen Report a Problem (Dispute) overlay state
+  const disputeFileInputRef = React.useRef<HTMLInputElement>(null);
   const [showDisputeForm, setShowDisputeForm] = useState<boolean>(initialOpenDisputeForm);
   const [disputeReason, setDisputeReason] = useState<DisputeReason>('Device not working as advertised');
   const [disputeDescription, setDisputeDescription] = useState('');
   const [disputeResolution, setDisputeResolution] =
     useState<DisputeResolutionType>('Full Refund to Customer');
   const [disputeEvidenceName, setDisputeEvidenceName] = useState('');
+  const [disputeEvidenceFile, setDisputeEvidenceFile] = useState<{
+    fileName: string;
+    mediaType: 'image' | 'video';
+    previewUrl: string;
+  } | null>(null);
+  const [disputeEvidenceError, setDisputeEvidenceError] = useState<string | null>(null);
   const [disputeError, setDisputeError] = useState<string | null>(null);
 
   // Admin inline controls inside chat
@@ -478,6 +543,39 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
     }
   };
 
+  const handleDisputeFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setDisputeEvidenceError(null);
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const check = validateAttachmentUpload({
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+    });
+    if (!check.valid || !check.mediaType) {
+      setDisputeEvidenceError(check.error || 'Unsupported photo or video file.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const resultStr = typeof reader.result === 'string' ? reader.result : '';
+      if (!resultStr) {
+        setDisputeEvidenceError('Could not read uploaded file.');
+        return;
+      }
+      setDisputeEvidenceFile({
+        fileName: file.name,
+        mediaType: check.mediaType!,
+        previewUrl: resultStr,
+      });
+      setDisputeEvidenceName(file.name);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleDisputeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeConv || !activeOrder) return;
@@ -486,24 +584,34 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
       return;
     }
     setDisputeError(null);
+    const resolvedFileName = disputeEvidenceFile?.fileName || disputeEvidenceName.trim();
+    const resolvedType: 'image' | 'video' =
+      disputeEvidenceFile?.mediaType ||
+      (resolvedFileName.toLowerCase().endsWith('.mp4') ||
+      resolvedFileName.toLowerCase().endsWith('.webm')
+        ? 'video'
+        : 'image');
+
     onOpenDispute({
       orderId: activeOrder.id,
       conversationId: activeConv.id,
       reason: disputeReason,
       description: disputeDescription.trim(),
       requestedResolution: disputeResolution,
-      evidenceFiles: disputeEvidenceName.trim()
+      evidenceFiles: resolvedFileName
         ? [
             {
-              fileName: disputeEvidenceName.trim(),
-              type: disputeEvidenceName.toLowerCase().endsWith('.mp4') ? 'video' : 'image',
-              caption: 'Uploaded via transaction chat',
+              fileName: resolvedFileName,
+              type: resolvedType,
+              caption: 'Uploaded via Report a Problem',
             },
           ]
         : [],
     });
     setDisputeDescription('');
     setDisputeEvidenceName('');
+    setDisputeEvidenceFile(null);
+    setDisputeEvidenceError(null);
     setShowDisputeForm(false);
   };
 
@@ -564,28 +672,67 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
     return 'Awaiting verified delivery & inspection';
   };
 
+  const activeConvMessageCount = activeConv?.messages.length || 0;
+  useEffect(() => {
+    if (isNearBottomRef.current) {
+      const raf = requestAnimationFrame(() => scrollToLatestMessage('auto'));
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [selectedConvId, activeConvMessageCount, scrollToLatestMessage]);
+
+  useEffect(() => {
+    if ((isKeyboardOpen || isComposerFocused) && isNearBottomRef.current) {
+      const timer = window.setTimeout(() => scrollToLatestMessage('smooth'), 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isKeyboardOpen, isComposerFocused, vvHeight, scrollToLatestMessage]);
+
+  const dynamicOverlayStyle: React.CSSProperties | undefined =
+    isOverlayActive && vvHeight
+      ? {
+          height: `${vvHeight}px`,
+          top: `${vvOffsetTop}px`,
+        }
+      : undefined;
+
   return (
-    <div className="bg-white rounded-2xl border border-[#EAE6F0] overflow-hidden grid grid-cols-1 lg:grid-cols-12 h-[calc(100dvh-11.25rem)] min-h-[520px] lg:h-[78vh] lg:min-h-[600px] lg:max-h-[820px]">
+    <div
+      data-testid="unified-chat-shell"
+      data-keyboard-open={isKeyboardOpen ? 'true' : 'false'}
+      style={dynamicOverlayStyle}
+      className={
+        isFullScreenDesktop
+          ? 'fixed inset-x-0 top-0 z-[75] grid grid-cols-1 lg:grid-cols-12 bg-white h-[100dvh] w-full overflow-hidden'
+          : `grid grid-cols-1 lg:grid-cols-12 lg:bg-white lg:rounded-2xl lg:border lg:border-[#EAE6F0] lg:overflow-hidden lg:h-[calc(100dvh-7.5rem)] lg:min-h-[640px] lg:shadow-xs ${
+              mobileShowThread
+                ? 'fixed inset-x-0 top-0 z-[75] bg-white h-[100dvh] w-full overflow-hidden lg:static lg:z-auto lg:rounded-2xl'
+                : 'bg-transparent border-0 rounded-none shadow-none h-auto'
+            }`
+      }
+    >
       {/* LEFT SIDEBAR: CONVERSATIONS & FILTERS */}
       <aside
-        className={`lg:col-span-4 border-r border-[#EAE6F0] flex flex-col bg-[#FAF9FC] min-h-0 ${
-          mobileShowThread ? 'hidden lg:flex' : 'flex'
+        data-testid="chat-thread-list-aside"
+        className={`lg:col-span-4 lg:border-r lg:border-[#EAE6F0] flex flex-col lg:bg-[#FAF8F4] min-h-0 ${
+          mobileShowThread ? 'hidden lg:flex' : 'flex pb-28 lg:pb-0'
         }`}
       >
-        <div className="p-3.5 border-b border-[#EAE6F0] bg-white space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#211B2B]">Transaction Messages</h2>
-            <span className="text-xs text-[#716B7B]">{roleFilteredConversations.length} threads</span>
+        <div className="px-0 pt-0 pb-4 lg:p-5 border-b border-[#EAE6F0] bg-transparent lg:bg-white space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-[#30102F]">Transaction Messages</h2>
+            <span className="text-xs font-medium text-[#716B7B] tabular-nums">
+              {roleFilteredConversations.length} threads
+            </span>
           </div>
           <div className="relative">
-            <Search className="w-4 h-4 text-[#716B7B] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#716B7B] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               aria-label="Search conversations"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search name, product, or UR-ORD..."
-              className="w-full pl-9 pr-3 py-2 text-base sm:text-xs rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] focus:outline-none focus:border-[#A981FF] focus:bg-white"
+              className="w-full pl-10 pr-3.5 py-2.5 min-h-[44px] text-base sm:text-xs rounded-xl border border-[#EAE6F0] bg-white lg:bg-[#FAF8F4] text-[#30102F] focus:outline-none focus:border-[#A981FF] focus:bg-white"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -602,10 +749,10 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterTab(tab.id as ThreadFilter)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors min-h-[34px] ${
                   filterTab === tab.id
                     ? 'bg-[#A981FF] text-white'
-                    : 'bg-[#FAF9FC] text-[#4A4356] border border-[#EAE6F0] hover:border-[#A981FF]'
+                    : 'bg-white lg:bg-[#FAF8F4] text-[#30102F] border border-[#EAE6F0] hover:border-[#A981FF]'
                 }`}
               >
                 {tab.label}
@@ -614,7 +761,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-[#EAE6F0]">
+        <div className="flex-1 lg:overflow-y-auto divide-y divide-[#EAE6F0] bg-transparent lg:bg-white">
           {roleFilteredConversations.length === 0 ? (
             <div className="p-8 text-center text-xs text-[#716B7B]">
               No matching conversations found.
@@ -703,8 +850,9 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
 
       {/* RIGHT WORKSPACE: PINNED TRANSACTION PANEL + MESSAGES + SHORTCUTS */}
       <section
-        className={`lg:col-span-8 flex flex-col bg-white min-h-0 ${
-          !mobileShowThread ? 'hidden lg:flex' : 'flex'
+        data-testid="chat-thread-workspace"
+        className={`lg:col-span-8 flex flex-col bg-white min-h-0 h-full overflow-hidden ${
+          !mobileShowThread ? 'hidden lg:flex' : 'flex pt-[env(safe-area-inset-top)] lg:pt-0'
         }`}
       >
         {!activeConv ? (
@@ -717,18 +865,21 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
           </div>
         ) : (
           <>
-            {/* Compact Sticky Header */}
-            <div className="px-3.5 sm:px-4 py-2.5 border-b border-[#EAE6F0] flex items-center justify-between gap-2 bg-white shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
+            {/* Compact Single-Row Sticky Header */}
+            <div
+              data-testid="chat-top-bar"
+              className="px-2.5 sm:px-4 h-13 min-h-[52px] border-b border-[#EAE6F0] flex items-center justify-between gap-2 bg-white shrink-0"
+            >
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={() => setMobileShowThread(false)}
-                  className="lg:hidden p-1.5 rounded-lg text-[#4A4356] hover:bg-[#FAF9FC] min-w-[40px] min-h-[40px] flex items-center justify-center"
+                  className="lg:hidden p-1.5 rounded-lg text-[#4A4356] hover:bg-[#FAF9FC] min-w-[38px] min-h-[38px] flex items-center justify-center shrink-0"
                   aria-label="Back to conversations"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-semibold text-[#211B2B] truncate">
                       {viewerRole === 'vendor'
@@ -743,11 +894,11 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                         className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#C53030] shrink-0"
                       >
                         <Lock className="w-3 h-3" />
-                        <span className="hidden sm:inline">Locked</span>
+                        <span className="hidden lg:inline">Locked</span>
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-[#4A4356] truncate">
+                  <div className="hidden lg:block text-xs text-[#4A4356] truncate">
                     {activeConv.listingTitle}
                     {activeConv.listingPrice ? ` · ${formatNaira(activeConv.listingPrice)}` : ''}
                   </div>
@@ -755,11 +906,28 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                {/* Mobile Single-Tap Details / Order Info Drawer Trigger */}
+                <button
+                  type="button"
+                  data-testid="chat-mobile-details-toggle"
+                  aria-expanded={panelExpanded}
+                  aria-label={panelExpanded ? 'Hide order details' : 'Show order details'}
+                  onClick={() => setPanelExpanded((p) => !p)}
+                  className={`lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium min-h-[36px] transition-colors ${
+                    panelExpanded
+                      ? 'bg-[#F5F0FF] border-[#A981FF] text-[#30102F]'
+                      : 'bg-white border-[#EAE6F0] text-[#4A4356] hover:border-[#A981FF]'
+                  }`}
+                >
+                  <Info className="w-3.5 h-3.5 text-[#7E4EF2] shrink-0" />
+                  <span>{panelExpanded ? 'Close' : 'Details'}</span>
+                </button>
+
                 {viewerRole === 'buyer' && onViewVendorStorefront && (
                   <button
                     type="button"
                     onClick={() => onViewVendorStorefront(activeConv.vendorId)}
-                    className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] text-xs font-medium text-[#4A4356] hover:border-[#A981FF] min-h-[36px]"
+                    className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] text-xs font-medium text-[#4A4356] hover:border-[#A981FF] min-h-[36px]"
                   >
                     <Store className="w-3.5 h-3.5 text-[#7E4EF2]" />
                     Store
@@ -778,29 +946,43 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                         setBlockNotice('Account blocked for future enquiries.');
                       }
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] text-xs font-medium text-[#4A4356] hover:border-[#D9534F] hover:text-[#D9534F] min-h-[36px]"
+                    className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] text-xs font-medium text-[#4A4356] hover:border-[#D9534F] hover:text-[#D9534F] min-h-[36px]"
                     title="Block user"
                   >
                     <Ban className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Block</span>
+                    <span>Block</span>
                   </button>
                 )}
                 {viewerRole !== 'admin' && onSubmitReport && (
                   <button
                     type="button"
                     onClick={() => setShowReportModal(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-xs font-medium text-[#C53030] min-h-[36px]"
+                    className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-xs font-medium text-[#C53030] min-h-[36px]"
                     title="Report account behaviour"
                   >
                     <Flag className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Report</span>
+                    <span>Report</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  data-testid="chat-fullscreen-toggle"
+                  onClick={() => setIsFullScreenDesktop((v) => !v)}
+                  className="hidden lg:inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] text-xs font-medium text-[#4A4356] hover:border-[#A981FF] hover:text-[#30102F] min-h-[36px]"
+                  title={isFullScreenDesktop ? 'Exit full screen' : 'Expand chat full screen'}
+                  aria-label={isFullScreenDesktop ? 'Exit full screen chat' : 'Expand chat full screen'}
+                >
+                  {isFullScreenDesktop ? (
+                    <Minimize2 className="w-3.5 h-3.5 text-[#7E4EF2]" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5 text-[#7E4EF2]" />
+                  )}
+                </button>
               </div>
             </div>
 
             {blockNotice && (
-              <div className="px-4 py-2 bg-[#FFF5F5] border-b border-[#FED7D7] text-xs text-[#C53030] flex items-center justify-between gap-2">
+              <div className="px-4 py-2 bg-[#FFF5F5] border-b border-[#FED7D7] text-xs text-[#C53030] flex items-center justify-between gap-2 shrink-0">
                 <span>{blockNotice}</span>
                 <button
                   type="button"
@@ -812,10 +994,12 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               </div>
             )}
 
-            {/* COMPACT PINNED TRANSACTION & PAYMENT-HOLD HEADER */}
+            {/* COLLAPSIBLE TRANSACTION & SAFETY DRAWER (Always visible on desktop, collapsed by default on mobile) */}
             <div
               data-testid="chat-order-header"
-              className="bg-[#FAF9FC] border-b border-[#EAE6F0] px-3 sm:px-4 py-2 shrink-0 space-y-1.5"
+              className={`bg-[#FAF9FC] border-b border-[#EAE6F0] px-3 sm:px-4 py-2.5 shrink-0 space-y-2 max-h-[45%] overflow-y-auto overscroll-contain ${
+                panelExpanded ? 'block' : 'hidden lg:block'
+              }`}
             >
               {activeOrder && orderSummary ? (
                 <>
@@ -863,8 +1047,12 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                     </button>
                   </div>
 
-                  {/* Compact Key Metrics Strip */}
-                  <div className="rounded-lg bg-white border border-[#EAE6F0] divide-x divide-[#EAE6F0] grid grid-cols-3 text-[11px] overflow-hidden">
+                  {/* Compact Key Metrics Strip (visible on desktop or when Details is expanded on mobile) */}
+                  <div
+                    className={`rounded-lg bg-white border border-[#EAE6F0] divide-x divide-[#EAE6F0] grid-cols-3 text-[11px] overflow-hidden ${
+                      panelExpanded ? 'grid' : 'hidden sm:grid'
+                    }`}
+                  >
                     <div className="px-2.5 py-1.5">
                       <span className="text-[10px] text-[#716B7B] block">
                         {viewerRole === 'vendor' ? 'Expected Payout' : 'Amount Paid'}
@@ -872,7 +1060,8 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                       <span className="font-semibold text-[#211B2B] tabular-nums">
                         {viewerRole === 'vendor'
                           ? formatNaira(
-                              activeHold?.netVendorPayout ?? Math.round(activeOrder.itemPrice * 0.99)
+                              activeHold?.netVendorPayout ??
+                                calculateSellerNetPayout(activeOrder.itemPrice)
                             )
                           : formatNaira(activeOrder.totalAmount)}
                       </span>
@@ -1093,7 +1282,63 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                           Open Dispute
                         </button>
                       )}
+
+                    {/* Mobile-only safety actions moved into collapsible drawer */}
+                    {viewerRole === 'buyer' && onViewVendorStorefront && (
+                      <button
+                        type="button"
+                        onClick={() => onViewVendorStorefront(activeConv.vendorId)}
+                        className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE6F0] text-xs font-medium text-[#4A4356]"
+                      >
+                        <Store className="w-3.5 h-3.5 text-[#7E4EF2]" />
+                        Store
+                      </button>
+                    )}
+                    {viewerRole !== 'admin' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (blockingCheck.isRestricted) {
+                            setBlockNotice(
+                              blockingCheck.reason ||
+                                'You cannot block this account while an active order or dispute is being handled by UrPlug.'
+                            );
+                          } else {
+                            setBlockNotice('Account blocked for future enquiries.');
+                          }
+                        }}
+                        className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#EAE6F0] text-xs font-medium text-[#4A4356]"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        Block
+                      </button>
+                    )}
+                    {viewerRole !== 'admin' && onSubmitReport && (
+                      <button
+                        type="button"
+                        onClick={() => setShowReportModal(true)}
+                        className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FFF5F5] border border-[#FED7D7] text-xs font-medium text-[#C53030]"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                        Report
+                      </button>
+                    )}
                   </div>
+                  {onOpenPolicyCentre && (
+                    <div className="lg:hidden flex items-center justify-between pt-1 border-t border-[#EAE6F0] text-[11px] text-[#4A4356]">
+                      <span className="inline-flex items-center gap-1">
+                        <Lock className="w-3 h-3 text-[#7E4EF2]" />
+                        Protected on UrPlug
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onOpenPolicyCentre}
+                        className="font-medium text-[#5E38C2] hover:underline"
+                      >
+                        Policies &amp; Guidelines
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 /* Pre-purchase Product Summary Card */
@@ -1140,102 +1385,338 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
               )}
             </div>
 
-            {/* IN-CHAT DISPUTE FORM ("REPORT A PROBLEM") */}
+            {/* FULL-SCREEN / FULL-HEIGHT "REPORT A PROBLEM" OVERLAY */}
             {showDisputeForm && activeOrder && (
-              <form
-                onSubmit={handleDisputeSubmit}
-                className="p-4 bg-[#FFF5F5] border-b border-[#FED7D7] space-y-3 shrink-0"
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Report a Problem on ${activeOrder.orderNumber}`}
+                data-testid="report-problem-modal"
+                className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs flex items-center justify-center sm:p-6"
               >
-                <div className="flex items-center justify-between">
-                  <div className="text-xs font-semibold text-[#C53030] flex items-center gap-1.5">
-                    <AlertOctagon className="w-4 h-4" />
-                    Report a Problem on {activeOrder.orderNumber} (Auto-attaches order details)
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowDisputeForm(false)}
-                    className="text-xs text-[#C53030] hover:underline"
-                  >
-                    Cancel
-                  </button>
-                </div>
-
-                {disputeError && (
-                  <p className="text-xs text-[#C53030] font-medium">{disputeError}</p>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <div>
-                    <label htmlFor="chat-dispute-reason" className="block font-medium text-[#211B2B] mb-1">Reason</label>
-                    <select
-                      id="chat-dispute-reason"
-                      value={disputeReason}
-                      onChange={(e) => setDisputeReason(e.target.value as DisputeReason)}
-                      className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
+                <form
+                  onSubmit={handleDisputeSubmit}
+                  className="bg-white w-full h-full sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-2xl border border-[#EAE6F0] shadow-2xl flex flex-col overflow-hidden"
+                >
+                  {/* Sticky Header */}
+                  <div className="px-5 sm:px-6 py-4 border-b border-[#EAE6F0] bg-[#FAF8F4] flex items-center justify-between gap-3 shrink-0">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-sm sm:text-base font-semibold text-[#30102F]">
+                        <AlertOctagon className="w-5 h-5 text-[#D9534F] shrink-0" />
+                        <span className="whitespace-nowrap">Report a Problem</span>
+                        <span className="px-2 py-0.5 rounded-lg bg-white border border-[#EAE6F0] font-mono text-xs text-[#30102F] tabular-nums whitespace-nowrap shrink-0">
+                          {activeOrder.subOrderNumber || activeOrder.orderNumber}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#716B7B] mt-0.5">
+                        Order details are attached automatically and payout stays paused during review.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDisputeForm(false)}
+                      aria-label="Close Report a Problem"
+                      className="min-w-[44px] min-h-[44px] rounded-xl border border-[#EAE6F0] bg-white hover:border-[#A981FF] text-[#30102F] flex items-center justify-center shrink-0"
                     >
-                      {DISPUTE_REASONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
+                      <X className="w-5 h-5" />
+                    </button>
                   </div>
-                  <div>
-                    <label htmlFor="chat-dispute-resolution" className="block font-medium text-[#211B2B] mb-1">Requested Resolution</label>
-                    <select
-                      id="chat-dispute-resolution"
-                      value={disputeResolution}
-                      onChange={(e) =>
-                        setDisputeResolution(e.target.value as DisputeResolutionType)
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs"
+
+                  {/* Spacious Scrollable Form Body */}
+                  <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-5 text-sm sm:text-xs">
+                    {/* Auto-attached Order Context Card */}
+                    <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-[#30102F] truncate">
+                          {activeOrder.listing.title}
+                        </div>
+                        <div className="text-xs text-[#716B7B] mt-0.5">
+                          Vendor: {activeOrder.vendorName || activeOrder.listing.sellerName}
+                        </div>
+                      </div>
+                      <div className="text-right tabular-nums">
+                        <div className="text-xs text-[#716B7B]">Protected Total</div>
+                        <div className="text-sm font-semibold text-[#30102F]">
+                          {formatNaira(activeOrder.totalAmount)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {disputeError && (
+                      <div className="p-3.5 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-xs text-[#C53030] font-medium">
+                        {disputeError}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="chat-dispute-reason"
+                          className="block font-semibold text-[#30102F] mb-1.5"
+                        >
+                          Problem Category
+                        </label>
+                        <select
+                          id="chat-dispute-reason"
+                          value={disputeReason}
+                          onChange={(e) => setDisputeReason(e.target.value as DisputeReason)}
+                          className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-[#EAE6F0] bg-white text-[#30102F] text-base sm:text-xs focus:outline-none focus:border-[#A981FF]"
+                        >
+                          {DISPUTE_REASONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="chat-dispute-resolution"
+                          className="block font-semibold text-[#30102F] mb-1.5"
+                        >
+                          Preferred Outcome
+                        </label>
+                        <select
+                          id="chat-dispute-resolution"
+                          value={disputeResolution}
+                          onChange={(e) =>
+                            setDisputeResolution(e.target.value as DisputeResolutionType)
+                          }
+                          className="w-full px-3.5 py-2.5 min-h-[44px] rounded-xl border border-[#EAE6F0] bg-white text-[#30102F] text-base sm:text-xs focus:outline-none focus:border-[#A981FF]"
+                        >
+                          {RESOLUTION_OPTIONS.map((res) => (
+                            <option key={res} value={res}>
+                              {res}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="chat-dispute-description"
+                        className="block font-semibold text-[#30102F] mb-1.5"
+                      >
+                        What went wrong?
+                      </label>
+                      <textarea
+                        id="chat-dispute-description"
+                        aria-label="Describe the issue"
+                        rows={4}
+                        required
+                        value={disputeDescription}
+                        onChange={(e) => setDisputeDescription(e.target.value)}
+                        placeholder="Describe clearly what is wrong with the device or delivery so UrPlug Support can review quickly..."
+                        className="w-full px-3.5 py-3 text-base sm:text-xs rounded-xl border border-[#EAE6F0] bg-white text-[#30102F] leading-relaxed focus:outline-none focus:border-[#A981FF]"
+                      />
+                    </div>
+
+                    {/* Evidence Upload + Live Preview */}
+                    <div className="space-y-3">
+                      <label className="block font-semibold text-[#30102F]">
+                        Supporting Photo or Video (Optional)
+                      </label>
+                      <input
+                        ref={disputeFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+                        onChange={handleDisputeFileSelected}
+                        data-testid="dispute-evidence-file-input"
+                        className="hidden"
+                      />
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => disputeFileInputRef.current?.click()}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl border-2 border-dashed border-[#D0BCFC] bg-[#FAF8F4] hover:border-[#A981FF] text-xs font-semibold text-[#30102F] shrink-0 transition-colors"
+                        >
+                          <FileUp className="w-4 h-4 text-[#7E4EF2]" />
+                          Upload Photo / Video
+                        </button>
+                        <input
+                          type="text"
+                          aria-label="Evidence attachment filename"
+                          value={disputeEvidenceName}
+                          onChange={(e) => setDisputeEvidenceName(e.target.value)}
+                          placeholder="Or enter evidence note/filename (e.g. battery_test.jpg)"
+                          className="flex-1 px-3.5 py-2.5 min-h-[44px] rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs text-[#30102F] focus:outline-none focus:border-[#A981FF]"
+                        />
+                      </div>
+
+                      {disputeEvidenceError && (
+                        <p className="text-xs text-[#C53030] font-medium">{disputeEvidenceError}</p>
+                      )}
+
+                      {disputeEvidenceFile && (
+                        <div
+                          data-testid="dispute-evidence-preview"
+                          className="p-3 rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            {disputeEvidenceFile.mediaType === 'image' ? (
+                              <img
+                                src={disputeEvidenceFile.previewUrl}
+                                alt={disputeEvidenceFile.fileName}
+                                className="w-16 h-16 rounded-lg object-cover border border-[#EAE6F0] shrink-0"
+                              />
+                            ) : (
+                              <video
+                                src={disputeEvidenceFile.previewUrl}
+                                className="w-16 h-16 rounded-lg object-cover border border-[#EAE6F0] bg-black shrink-0"
+                                muted
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-[#30102F] truncate">
+                                {disputeEvidenceFile.fileName}
+                              </div>
+                              <div className="text-[11px] text-[#716B7B] capitalize">
+                                {disputeEvidenceFile.mediaType} ready to attach
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDisputeEvidenceFile(null);
+                              setDisputeEvidenceName('');
+                            }}
+                            aria-label="Remove uploaded evidence"
+                            className="min-w-[44px] min-h-[44px] rounded-xl border border-[#EAE6F0] bg-white text-[#716B7B] hover:text-[#C53030] flex items-center justify-center shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Sticky Unclipped Footer */}
+                  <div className="px-5 sm:px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 border-t border-[#EAE6F0] bg-white flex flex-wrap items-center justify-end gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setShowDisputeForm(false)}
+                      className="px-5 py-2.5 min-h-[44px] rounded-xl border border-[#EAE6F0] bg-white text-xs font-semibold text-[#30102F] hover:border-[#A981FF]"
                     >
-                      {RESOLUTION_OPTIONS.map((res) => (
-                        <option key={res} value={res}>
-                          {res}
-                        </option>
-                      ))}
-                    </select>
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      data-testid="submit-dispute-btn"
+                      className="px-5 py-2.5 min-h-[44px] rounded-xl bg-[#D9534F] hover:bg-[#C53030] text-white text-xs font-semibold"
+                    >
+                      Submit Problem &amp; Pause Settlement
+                    </button>
                   </div>
-                </div>
-
-                <textarea
-                  aria-label="Describe the issue"
-                  rows={2}
-                  required
-                  value={disputeDescription}
-                  onChange={(e) => setDisputeDescription(e.target.value)}
-                  placeholder="Describe clearly what is wrong so UrPlug Support can review..."
-                  className="w-full px-3 py-2 text-base sm:text-xs rounded-lg border border-[#EAE6F0] bg-white"
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs min-w-0 flex-1">
-                    <FileUp className="w-4 h-4 text-[#716B7B] shrink-0" />
-                    <input
-                      type="text"
-                      aria-label="Evidence attachment filename"
-                      value={disputeEvidenceName}
-                      onChange={(e) => setDisputeEvidenceName(e.target.value)}
-                      placeholder="Attach photo/video filename (e.g. battery_test.jpg)"
-                      className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-base sm:text-xs w-full sm:w-64"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg bg-[#D9534F] text-white text-xs font-medium hover:bg-[#C53030] min-h-[40px]"
-                  >
-                    Submit Problem &amp; Pause Settlement
-                  </button>
-                </div>
-              </form>
+                </form>
+              </div>
             )}
 
             {/* MESSAGE TIMELINE */}
             <div
+              ref={messagesScrollRef}
               data-testid="chat-message-timeline"
-              className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 bg-[#FAF8F4]"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+              }}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-6 space-y-3 bg-[#FAF8F4]"
             >
+              {/* Scrollable Order Summary Card (Mobile only — scrolls naturally so it never steals keyboard height) */}
+              <div
+                data-testid="chat-inline-order-card"
+                className="lg:hidden rounded-xl bg-white border border-[#EAE6F0] p-3 space-y-2 text-[11px]"
+              >
+                {activeOrder && orderSummary ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-semibold font-mono text-[#211B2B]">
+                        {activeOrder.subOrderNumber || activeOrder.orderNumber}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-md bg-[#FAF8F4] border border-[#D0BCFC] font-medium text-[#30102F]">
+                          {orderSummary.orderStatusLabel}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-medium border ${
+                            orderSummary.paymentTone === 'paused' || orderSummary.paymentTone === 'refunded'
+                              ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                              : orderSummary.paymentTone === 'released'
+                              ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#238653]'
+                              : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#5E38C2]'
+                          }`}
+                        >
+                          {orderSummary.paymentStatusLabel}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="text-[#4A4356] truncate">
+                      {activeConv.listingTitle}
+                      {activeConv.listingPrice ? ` · ${formatNaira(activeConv.listingPrice)}` : ''}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {onViewOrder && (
+                        <button
+                          type="button"
+                          onClick={() => onViewOrder(activeOrder.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FAF8F4] border border-[#EAE6F0] text-[#211B2B] font-medium"
+                        >
+                          <ExternalLink className="w-3 h-3 text-[#7E4EF2]" />
+                          View Order
+                        </button>
+                      )}
+                      {viewerRole === 'buyer' &&
+                        activeOrder.fulfillmentStatus !== 'Completed' &&
+                        activeOrder.fulfillmentStatus !== 'Refunded' &&
+                        !activeDispute && (
+                          <button
+                            type="button"
+                            onClick={() => setShowDisputeForm(true)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] font-medium"
+                          >
+                            <AlertOctagon className="w-3 h-3" />
+                            Open Dispute
+                          </button>
+                        )}
+                      {viewerRole === 'vendor' &&
+                        activeOrder.fulfillmentStatus === 'Order placed' &&
+                        onUpdateOrderStatus && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateOrderStatus(activeOrder.id, 'Vendor Accepted Order')
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#A981FF] text-white font-medium"
+                          >
+                            Accept Order
+                          </button>
+                        )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-[#4A4356] truncate">
+                    {activeConv.listingTitle}
+                    {activeConv.listingPrice ? ` · ${formatNaira(activeConv.listingPrice)}` : ''}
+                  </div>
+                )}
+                <div className="pt-1.5 border-t border-[#EAE6F0] flex items-center justify-between gap-2 text-[10px] text-[#574D66]">
+                  <span className="inline-flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-[#7E4EF2] shrink-0" />
+                    Keep all chats &amp; payments on UrPlug.
+                  </span>
+                  {onOpenPolicyCentre && (
+                    <button
+                      type="button"
+                      onClick={onOpenPolicyCentre}
+                      className="font-medium text-[#5E38C2] hover:underline shrink-0"
+                    >
+                      Policies
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {activeConv.messages.map((m, idx) => {
                 const currentDate = m.dateLabel || 'Today';
                 const prevDate =
@@ -1459,8 +1940,13 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
 
             {/* MESSAGE INPUT BAR */}
             <form
+              data-testid="chat-composer-form"
               onSubmit={handleSend}
-              className="p-3 border-t border-[#EAE6F0] bg-[#FAF9FC] shrink-0 space-y-2"
+              className={`px-2.5 pt-2 lg:p-3 border-t border-[#EAE6F0] bg-[#FAF9FC] shrink-0 space-y-1.5 ${
+                isCompactKeyboardMode
+                  ? 'pb-2'
+                  : 'pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:pb-3'
+              }`}
             >
               {isMessagingRestricted && (
                 <div className="px-3 py-2 rounded-lg bg-[#FFF5F5] border border-[#FED7D7] text-xs text-[#C53030] font-medium">
@@ -1592,12 +2078,19 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                     setDraftMessage(e.target.value);
                     setHighRiskAlertSent(false);
                   }}
+                  onFocus={() => {
+                    setIsComposerFocused(true);
+                    window.setTimeout(() => {
+                      if (isNearBottomRef.current) scrollToLatestMessage('smooth');
+                    }, 80);
+                  }}
+                  onBlur={() => setIsComposerFocused(false)}
                   placeholder={
                     viewerRole === 'admin'
-                      ? 'Send an official URPLUG SUPPORT message...'
-                      : 'Ask a question, upload packaging/unboxing proof, or post update...'
+                      ? 'Official support message...'
+                      : 'Write a message...'
                   }
-                  className="flex-1 min-w-0 px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF] disabled:bg-[#FAF9FC]"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-[#EAE6F0] bg-white text-[#24212B] placeholder:text-[#716B7B] focus:outline-none focus:border-[#A981FF] disabled:bg-[#FAF9FC]"
                 />
                 <button
                   type="submit"
@@ -1607,7 +2100,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                     (!draftMessage.trim() && !pendingUploadFile) ||
                     safetyScan.shouldBlock
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-xs font-medium min-h-[44px]"
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-xs font-medium min-h-[44px] shrink-0"
                 >
                   <Send className="w-4 h-4" />
                   <span className="hidden sm:inline">
@@ -1615,21 +2108,26 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
                   </span>
                 </button>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A4356]">
-                <span className="flex items-center gap-1">
-                  <Lock className="w-3 h-3 text-[#7E4EF2]" />
-                  Protected on UrPlug — Keep all chats &amp; payments on UrPlug.
-                </span>
-                {onOpenPolicyCentre && (
-                  <button
-                    type="button"
-                    onClick={onOpenPolicyCentre}
-                    className="text-[11px] font-medium text-[#5E38C2] hover:underline"
-                  >
-                    Policies &amp; Guidelines
-                  </button>
-                )}
-              </div>
+              {!isCompactKeyboardMode && (
+                <div
+                  data-testid="chat-composer-safety-footer"
+                  className="hidden lg:flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A4356]"
+                >
+                  <span className="flex items-center gap-1">
+                    <Lock className="w-3 h-3 text-[#7E4EF2]" />
+                    Protected on UrPlug — Keep all chats &amp; payments on UrPlug.
+                  </span>
+                  {onOpenPolicyCentre && (
+                    <button
+                      type="button"
+                      onClick={onOpenPolicyCentre}
+                      className="text-[11px] font-medium text-[#5E38C2] hover:underline"
+                    >
+                      Policies &amp; Guidelines
+                    </button>
+                  )}
+                </div>
+              )}
             </form>
           </>
         )}
@@ -1641,7 +2139,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Attachment preview lightbox"
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/80 flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden border border-[#EAE6F0] shadow-2xl">
             <div className="px-4 py-3 border-b border-[#EAE6F0] flex items-center justify-between">
@@ -1688,7 +2186,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleReportSubmit}
@@ -1764,7 +2262,7 @@ export const UnifiedTransactionChat: React.FC<UnifiedTransactionChatProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Confirm device receipt in chat"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-2xl max-w-md w-full p-5 border border-[#EAE6F0] space-y-3 shadow-xl max-h-[92dvh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between">

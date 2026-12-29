@@ -1,0 +1,788 @@
+URPLUG VENDOR PRODUCT UPLOAD OVERHAUL
+
+Product Architecture, Category-Specific Listing, Catalogue Management and Image Upload Improvements
+
+Act as a senior full-stack software engineer, senior product designer, marketplace product architect and QA engineer.
+
+Your task is to thoroughly inspect, redesign and implement improvements to the existing UrPlug vendor product-upload experience.
+
+This is an existing marketplace. You must work inside the current UrPlug codebase. Do not build a separate website, replace the application or create a disconnected prototype.
+
+The objective is to make uploading products exceptionally straightforward for vendors selling phones, laptops, tablets, cameras, smartwatches, audio equipment, gaming devices and accessories.
+
+The phone upload experience is currently more developed than the other categories. Bring the other categories up to the same standard of usability, while giving each category the fields and options relevant to the products being sold.
+
+This is an implementation task, not a request for recommendations alone. Inspect the existing system, identify the root causes, implement the corrections, and test the completed workflows.
+
+PART 1: REPRODUCE AND FIX THE ACTUAL PROBLEM
+
+I recorded a vendor attempting to upload a camera.
+
+The current workflow is:
+
+1. Vendor opens Add Pre-Owned Product.
+2. Vendor sees the four-stage guided upload:
+    * Choose Product.
+    * Available Options.
+    * Actual Devices & Photos.
+    * Description & Publish.
+3. Vendor opens Stage 1: Choose a Product Model.
+4. Vendor clicks Request Missing Product Model.
+5. Vendor selects Cameras.
+6. Vendor enters Canon as the brand.
+7. Vendor enters Eis60 as the model name, as displayed in the recording.
+8. The year field is already populated with 2024.
+9. Key variants are optional.
+10. Vendor clicks Submit Model Request.
+
+The system responds:
+
+“Model request submitted for UrPlug Admin approval. You will be notified once active.”
+
+Under Your Catalogue Model Requests, the entry appears as:
+
+“Canon Eis60 · Pending”
+
+The vendor cannot simply continue to create their store listing using that missing model.
+
+Investigate the exact frontend and backend implementation responsible for this behaviour.
+
+Determine:
+
+* Why this request is stored as Pending.
+* Which database table or model records the request.
+* Whether a missing product model must receive administrator approval before a vendor can continue.
+* Whether the cameras, smartwatches, audio and gaming categories have incomplete or empty product catalogues.
+* Whether product search is incorrectly restricted to phone-centric model data.
+* Whether a category mismatch or catalogue validation problem causes otherwise valid products to become unavailable.
+* Whether the year field is mandatory in frontend validation, backend validation or database constraints.
+* Whether all non-phone categories are using the wrong product form.
+
+Do not simply remove the word Pending. Correct the workflow itself.
+
+PART 2: CREATE A NON-BLOCKING MISSING-MODEL WORKFLOW
+
+The central catalogue should help vendors find standard product models. It must not become an unnecessary barrier to selling legitimate products.
+
+Implement two clear paths:
+
+Path A: Select an existing model
+
+The vendor searches for the product, finds an existing catalogue model and selects it.
+
+The application continues to the available options and listing steps.
+
+Path B: Add a model that is missing
+
+When a vendor cannot find a product model, show:
+
+“Can’t find your product? Add its details to continue.”
+
+Allow the vendor to enter the essential information and immediately continue creating the listing.
+
+Do not make the vendor wait for an administrator to approve the catalogue model before they can complete the listing.
+
+Use a safe provisional or vendor-submitted product-model record where appropriate.
+
+The new model can enter a separate administrator catalogue-review queue. However, catalogue review must not automatically block the vendor’s ability to complete their product listing.
+
+Keep these two processes separate:
+
+* Catalogue model review.
+* Product listing creation and any existing listing moderation.
+
+If an existing security or listing-moderation policy requires review, preserve that policy. Do not bypass legitimate safeguards. The important correction is that a missing catalogue model must not unnecessarily trap a vendor at Stage 1.
+
+Administrators should still be able to:
+
+* Review vendor-submitted models.
+* Approve a model into the central catalogue.
+* Correct or merge duplicate model records.
+* Reject invalid model submissions with a recorded reason.
+* View which vendor submitted a model.
+* See associated listings.
+* Maintain a reliable audit history.
+
+If a model is rejected, do not silently delete the vendor’s existing product listing. Give the vendor a clear explanation and an appropriate correction path.
+
+PART 3: REMOVE UNNECESSARY YEAR REQUIREMENTS
+
+The current request form automatically displays 2024 in the year field.
+
+This is poor product design.
+
+A vendor selling an older camera, smartwatch, speaker or gaming device may not know its exact release year.
+
+Implement the following:
+
+* Year must be optional.
+* Never prefill a year with an arbitrary value such as 2024.
+* Do not reject a valid product because its year is unknown.
+* Store an unknown year as null or the appropriate optional database value.
+* Do not display an invented release year on customer-facing listings.
+* Only show the field when it provides useful category-specific information.
+* Do not force vendors to supply product specifications they cannot reasonably know.
+
+Do not break compatibility with existing records or database migrations.
+
+PART 4: BUILD CATEGORY-SPECIFIC PRODUCT-UPLOAD EXPERIENCES
+
+Do not use one generic form for every product category.
+
+When a vendor chooses a category, dynamically show the appropriate product fields.
+
+Keep the form simple. Only make essential information mandatory. Additional specifications should be optional and progressively revealed.
+
+A. CAMERAS
+
+Build a proper camera product-upload experience.
+
+Support camera types such as:
+
+* DSLR cameras.
+* Mirrorless cameras.
+* Compact cameras.
+* Point-and-shoot cameras.
+* Action cameras.
+* Instant cameras.
+* Camcorders.
+* Cinema and professional video cameras.
+* Other camera types.
+
+Essential information:
+
+* Camera type.
+* Brand.
+* Model name.
+* Product title.
+* Price.
+* Available quantity.
+* Product condition.
+* Actual product photographs.
+
+Optional information where applicable:
+
+* Model release year.
+* Lens included.
+* Lens model.
+* Lens mount or compatibility.
+* Megapixels.
+* Video capabilities.
+* Sensor information.
+* Shutter count, where known.
+* Battery and charger availability.
+* Included accessories.
+* Known faults.
+* Replaced components.
+* Additional disclosures.
+
+Do not force every camera vendor to complete every specification.
+
+If a camera is sold with a lens, let the vendor describe the included lens. If it is sold without a lens, that must be clear too.
+
+The vendor must be able to create a camera listing even when the exact camera model is missing from the central catalogue.
+
+B. SMARTWATCHES
+
+Create a dedicated smartwatch upload form.
+
+Support:
+
+* Apple Watch.
+* Samsung Galaxy Watch.
+* Google Pixel Watch.
+* Huawei watches.
+* Garmin watches.
+* Other compatible smartwatch brands.
+
+Fields should include:
+
+* Brand.
+* Model.
+* Watch type.
+* Case size, where applicable.
+* Colour.
+* Connectivity: Bluetooth, GPS or cellular/LTE, where applicable.
+* Compatibility with Android, iOS or both, where applicable.
+* Strap information.
+* Condition.
+* Price.
+* Quantity.
+* Product images.
+
+Optional fields may include battery information, included straps, charging accessories and known faults.
+
+Do not force vendors to enter phone-specific information such as phone storage or phone battery cycle count.
+
+C. AUDIO EQUIPMENT
+
+Create a category-aware audio listing flow.
+
+Support:
+
+* Wireless earbuds.
+* Wired earphones.
+* Over-ear headphones.
+* Bluetooth speakers.
+* Portable speakers.
+* Soundbars.
+* Home audio systems.
+* Microphones.
+* Studio and recording equipment.
+* Other audio products.
+
+Fields should adapt to the selected audio type.
+
+Useful fields include:
+
+* Product type.
+* Brand.
+* Model.
+* Connectivity.
+* Wired or wireless.
+* Noise cancellation, where applicable.
+* Colour.
+* Included accessories.
+* Condition.
+* Price.
+* Quantity.
+
+Do not show irrelevant fields for products that do not use them.
+
+D. GAMING
+
+Build a dedicated gaming product-upload experience.
+
+Support:
+
+* Gaming consoles.
+* Handheld gaming devices.
+* Gaming controllers.
+* Gaming accessories.
+* Physical video games.
+* Other gaming equipment.
+
+Allow vendors to identify the relevant platform, brand and model.
+
+For consoles, relevant fields may include:
+
+* Storage capacity.
+* Edition or model version.
+* Disc or digital version, where applicable.
+* Included controllers.
+* Included games.
+* Network and power accessories.
+* Condition.
+* Known faults.
+
+For controllers and accessories, show only the relevant compatibility and product information.
+
+Do not force console-specific fields onto a controller or game listing.
+
+E. LAPTOPS
+
+Review and improve the existing laptop upload experience where necessary.
+
+Ensure that it properly supports:
+
+* Brand.
+* Model.
+* Processor.
+* RAM.
+* Storage.
+* Screen size, where applicable.
+* Graphics information, where applicable.
+* Colour.
+* Condition.
+* Battery information where known.
+* Replaced components.
+* Price.
+* Quantity.
+* Actual product photographs.
+
+Do not make optional specifications mandatory unnecessarily.
+
+F. TABLETS
+
+Build a dedicated tablet listing experience.
+
+Support:
+
+* Brand.
+* Model.
+* Storage.
+* Colour.
+* Screen size, where applicable.
+* Wi-Fi or cellular connectivity.
+* Network/SIM status, where applicable.
+* Condition.
+* Accessories.
+* Price.
+* Quantity.
+* Actual product photographs.
+
+Preserve the useful parts of the existing phone upload workflow without forcing phone-only fields on tablets.
+
+G. PHONES
+
+Do not break or downgrade the current phone-upload experience.
+
+Retain its existing useful features, including:
+
+* Brand and model selection.
+* Storage options.
+* Colour selection.
+* Condition grading.
+* Battery health.
+* Battery cycle count.
+* Region and model version.
+* Replaced components.
+* Actual device information.
+* Variant-specific availability and prices.
+
+Use the same improved usability principles across all other product categories.
+
+PART 5: ACCESSORIES AND GADGET ACCESSORIES
+
+This is another important issue.
+
+In the current vendor dashboard, the accessory-upload experience appears to restrict the vendor to uploading only one photograph.
+
+That is insufficient.
+
+A vendor selling a phone pouch, screen guard, laptop bag, charger, adapter, cable, power bank or other accessory should be able to show customers different views of the product.
+
+Inspect both:
+
+* The main guided product-upload workflow.
+* The Accessories & Gadgets (Bulk Upload) workflow.
+
+Do not confuse uploading several photographs for one product with bulk-uploading several different products. They are separate requirements.
+
+Implement the following accessory support:
+
+Product categories:
+
+* Phone cases and pouches.
+* Screen guards and protectors.
+* Phone chargers.
+* Charging cables.
+* Power banks.
+* Wireless chargers.
+* Earphone accessories.
+* Laptop bags and sleeves.
+* Laptop chargers.
+* Laptop adapters and hubs.
+* Keyboards.
+* Mice.
+* Storage devices.
+* Memory cards.
+* Stands and holders.
+* Other compatible gadget accessories.
+
+Accessory listing fields:
+
+* Product name.
+* Accessory category.
+* Brand, where applicable.
+* Compatible device or model.
+* Product description.
+* Colour.
+* Size or connector type, where applicable.
+* Condition or product type, as supported by UrPlug’s existing policies.
+* Price.
+* Quantity.
+* Availability.
+* Actual product photographs.
+
+Compatibility must be easy to specify.
+
+For example, someone selling an iPhone 16 pouch should be able to identify the compatible phone model. Someone selling a laptop charger should be able to specify the supported laptop brand or models.
+
+Do not require irrelevant technical specifications for ordinary accessories.
+
+PART 6: MULTIPLE PRODUCT IMAGE UPLOADS
+
+Implement proper multiple-image uploads for accessories and all other relevant product categories.
+
+A vendor must be able to upload:
+
+* One image.
+* Two images.
+* Three images.
+
+The interface must support up to three product photographs per listing, with at least one photograph required where product-image policy applies.
+
+Do not force vendors to upload all three.
+
+Build an intuitive image interface:
+
+* Main product image.
+* Second image.
+* Third image.
+* Clear Add Photo controls.
+* Image previews.
+* Remove image option.
+* Replace image option.
+* Change image order where supported.
+* Clearly identify the cover image.
+* Display upload progress.
+* Show understandable errors when an upload fails.
+
+The customer should see the uploaded photographs in a proper product gallery.
+
+Images must remain attached to the correct product listing after saving, refreshing, signing out and signing back in.
+
+Technical requirements:
+
+* Validate file types.
+* Apply reasonable image-size limits.
+* Compress large images appropriately.
+* Preserve acceptable image quality.
+* Prevent duplicate or broken image references.
+* Use the existing secure file-storage architecture.
+* Persist image metadata and associations reliably.
+* Validate uploads on the server, not just in React.
+* Support safe retry when an upload fails.
+* Prevent one vendor from attaching another vendor’s private files.
+
+Do not store huge raw image files as unnecessary database blobs or expose public unauthorised file paths.
+
+If the existing upload service supports more than three images safely, do not unnecessarily damage its architecture. At minimum, the vendor interface must allow three images for a product.
+
+PART 7: REBUILD THE VENDOR UPLOAD EXPERIENCE
+
+The current four-stage upload structure may be retained if it remains easy to use. Improve it where necessary.
+
+Create a clean, mobile-first experience.
+
+Suggested flow:
+
+STEP 1: Select product category
+
+The vendor selects:
+
+* Phones.
+* Laptops.
+* Tablets.
+* Smartwatches.
+* Audio.
+* Gaming.
+* Cameras.
+* Accessories.
+
+STEP 2: Find or enter product
+
+Search the existing catalogue.
+
+If the product is available, select it.
+
+If the product is missing, allow the vendor to add the model details and continue without waiting for catalogue approval.
+
+STEP 3: Enter product options
+
+Display relevant category-specific attributes, variants, prices and available quantities.
+
+Examples:
+
+* Phone: colour and storage.
+* Laptop: RAM and storage configurations.
+* Camera: body or included lens options, where applicable.
+* Smartwatch: colour, case size and connectivity, where applicable.
+* Audio: relevant product type and model configurations.
+* Accessories: compatible device, colour, size and connector type, where applicable.
+
+Only show variants that make sense for that category.
+
+Do not force every vendor to create variants when they are selling only one product configuration.
+
+STEP 4: Add actual product photographs
+
+Allow up to three images at minimum, with at least one required.
+
+STEP 5: Product condition and disclosures
+
+Allow the vendor to provide relevant condition, known faults, replaced components, included accessories and important disclosures.
+
+STEP 6: Product description and pricing
+
+Allow the vendor to write or review a simple description, set pricing and enter available quantity.
+
+Use existing backend pricing and inventory validation.
+
+STEP 7: Preview and publish
+
+Show the vendor exactly how the listing will appear to customers.
+
+Allow them to edit any section before submission.
+
+After successful publication, show a truthful confirmation and the product’s actual listing status.
+
+If the product is saved as a draft, label it as a draft. If it is genuinely awaiting listing moderation, say so and explain why.
+
+Do not display a catalogue-model Pending status as though the vendor’s product listing has already been submitted.
+
+PART 8: IMPROVE THE SEARCH AND CATALOGUE EXPERIENCE
+
+The central catalogue must support different categories properly.
+
+Inspect catalogue seeds, category relationships, model search and product configuration.
+
+Requirements:
+
+* Search must be category-aware.
+* Brand and model search must work across all supported categories.
+* Handle reasonable differences in capitalisation and spacing.
+* Show useful matching suggestions.
+* Avoid duplicate product models.
+* Allow vendors to continue with a custom model if no suitable match exists.
+* Preserve category-specific model relationships.
+* Do not mix camera models with audio models or phone models.
+* Do not invent manufacturer specifications to fill missing catalogue information.
+
+Do not attempt to hardcode every gadget model in existence. The marketplace needs an extensible catalogue and a sensible custom-model fallback.
+
+PART 9: PRODUCT VARIANTS, INVENTORY AND PRICING
+
+Make product variants category-aware and reliable.
+
+Use structured variant attributes rather than asking vendors to enter all options as one unstructured text string.
+
+For example:
+
+* Phones: storage and colour.
+* Tablets: storage, colour and connectivity.
+* Laptops: RAM, storage and other meaningful configurations.
+* Smartwatches: case size, colour and connectivity.
+* Accessories: compatible device, colour, size and connector type.
+
+Maintain the following rules:
+
+* Each actual available combination must have the correct stock quantity.
+* Price must correspond to the selected option where pricing varies.
+* Sold-out combinations must be disabled where applicable.
+* Adding one variant to the cart must not silently replace it with another.
+* Inventory must remain accurate after checkout.
+* Do not overcomplicate products that have no variants.
+
+Preserve existing order and inventory architecture.
+
+PART 10: VENDOR EXPERIENCE AND DESIGN QUALITY
+
+Think about the vendor as a person trying to list a product quickly, possibly using a mobile phone.
+
+The process should feel straightforward.
+
+Use:
+
+* Clear labels.
+* Helpful examples inside fields.
+* Short explanations.
+* Category-specific forms.
+* Sensible defaults only where reliable.
+* Inline validation.
+* Clear progress indicators.
+* Save-draft functionality where supported.
+* Mobile-friendly image selection.
+* Easy navigation between steps.
+* Preservation of form data when navigating backwards.
+* Helpful empty states.
+
+Avoid:
+
+* Long forms containing irrelevant questions.
+* Mandatory fields that sellers may not reasonably know.
+* Repeated information requests.
+* Confusing administrative approval processes.
+* Excessive dropdowns.
+* Generic error messages.
+* Buttons that do not perform real actions.
+* Forms that reset when vendors move between stages.
+
+Use the established UrPlug design system, brand identity and component architecture.
+
+Do not invent a new logo or unrelated visual identity.
+
+PART 11: ADMIN DASHBOARD AND CATALOGUE GOVERNANCE
+
+Update the administrative catalogue-management experience to support vendor-submitted models.
+
+Administrators should have a proper view of:
+
+* New model submissions.
+* Category.
+* Brand.
+* Model.
+* Submitting vendor.
+* Submission date.
+* Associated product listings.
+* Review status.
+* Review history.
+
+Provide actions to:
+
+* Approve.
+* Reject with a reason.
+* Merge duplicates.
+* Correct standard catalogue information where authorised.
+
+An administrator approving a model should not accidentally create duplicate vendor product listings.
+
+If a vendor has already listed a product using a provisional model, catalogue approval should link or reconcile the model correctly without losing listing images, stock, pricing, orders or sales history.
+
+Maintain permission controls and immutable audit records.
+
+PART 12: BACKEND AND DATABASE IMPLEMENTATION
+
+Do not implement this as a frontend-only redesign.
+
+Inspect and update the necessary parts of:
+
+* Product catalogue models.
+* Category taxonomy.
+* Product configuration.
+* Vendor catalogue routes.
+* Product listing creation.
+* Variant and inventory persistence.
+* Image-upload routes.
+* File-storage services.
+* Model request records.
+* Administrative catalogue review.
+* Product database relations.
+* API validation.
+* Frontend API clients.
+* Vendor dashboard components.
+
+The existing project uses an Express, Drizzle and PostgreSQL architecture. Preserve the existing architecture unless there is a documented technical reason to change it.
+
+Do not rely on localStorage as the source of truth for product listings.
+
+All product creation, variants, stock, images and listing statuses must persist correctly through the backend.
+
+Use safe database migrations. Preserve existing vendor listings, catalogue records, historical orders and image associations.
+
+Do not silently delete existing pending model requests.
+
+PART 13: TEST EVERYTHING BEFORE DECLARING IT COMPLETE
+
+Create and execute automated and integration tests for all supported listing flows.
+
+At minimum, test these scenarios:
+
+Camera test
+
+* Vendor selects Cameras.
+* Searches for a camera model.
+* Cannot find the model.
+* Enters brand and model.
+* Leaves year blank.
+* Continues the listing.
+* Adds price and stock.
+* Uploads one, two or three photographs.
+* Saves and publishes the listing successfully, subject to existing listing moderation rules.
+* Refreshes the page and confirms the listing remains correct.
+
+Smartwatch test
+
+* Vendor selects Smartwatches.
+* Enters a brand and model.
+* Selects relevant connectivity and size options.
+* Adds photographs.
+* Saves the listing.
+
+Audio test
+
+* Vendor selects Audio.
+* Chooses an audio product type.
+* Enters brand and model.
+* Adds appropriate specifications.
+* Uploads multiple images.
+* Completes the listing.
+
+Gaming test
+
+* Vendor selects Gaming.
+* Creates a console listing.
+* Creates a controller or accessory listing.
+* Verify each type displays the correct fields.
+
+Laptop and tablet tests
+
+* Complete listings with appropriate configurations.
+* Confirm optional information can be left blank.
+
+Accessories test
+
+* Upload a phone pouch with one image.
+* Upload a screen guard with two images.
+* Upload a laptop accessory with three images.
+* Confirm all photographs appear correctly to customers.
+* Confirm compatible device information is saved.
+* Confirm image data survives a refresh.
+
+Existing phone regression test
+
+* Confirm the current phone upload flow still works.
+* Confirm storage, colours, condition, prices and inventory remain correct.
+
+Also test:
+
+* Invalid forms.
+* Invalid image types.
+* Oversized files.
+* Failed image uploads.
+* Duplicate catalogue submissions.
+* Multiple vendors submitting the same model.
+* Unauthorised product edits.
+* Cross-vendor image access.
+* Stock updates.
+* Sold-out variants.
+* Mobile layout.
+* Page refresh.
+* Navigation between stages.
+* Database persistence.
+
+Do not weaken existing tests or remove validation just to get a passing result.
+
+PART 14: FINAL ACCEPTANCE REQUIREMENTS
+
+The work is not complete until all the following are true:
+
+1. A vendor can upload a camera without being trapped by a catalogue-model approval request.
+2. A vendor can upload a smartwatch without using a phone-specific product form.
+3. A vendor can upload audio equipment through a relevant listing experience.
+4. A vendor can upload gaming products through the correct product form.
+5. Laptop and tablet uploads remain straightforward and functional.
+6. Accessories can be uploaded with one, two or three photographs.
+7. All supported products retain their images after saving and refreshing.
+8. Year is optional and is not arbitrarily prefilled with 2024.
+9. Missing catalogue models do not unnecessarily prevent listing creation.
+10. Variants, inventory, prices and sold-out options behave correctly.
+11. Product listings persist in PostgreSQL.
+12. Customers see correct product information and photographs.
+13. Administrators can review and manage new catalogue models without breaking existing listings.
+14. Existing phone upload functionality remains intact.
+15. No existing marketplace, payment or order functionality is broken.
+
+REQUIRED FINAL REPORT
+
+After implementation, report:
+
+* The root cause of the original Pending issue.
+* Why the vendor could not proceed.
+* Which category-specific upload experiences were improved.
+* How year requirements were corrected.
+* How the missing-model process now works.
+* How multi-image uploads work.
+* Which backend and database files changed.
+* Which migrations were created.
+* Which automated and integration tests were added.
+* Actual test results.
+* Screenshots or a walkthrough of the new vendor experience.
+* Any remaining limitations.
+
+Do not declare this completed just because the frontend looks better.
+
+I want a working vendor product-upload system, with real backend persistence, correct catalogue behaviour, image handling and category-specific validation.
+
+Prioritise simplicity for vendors without sacrificing data quality, inventory accuracy, security or marketplace accountability. Implement the complete solution and verify it.

@@ -4,6 +4,7 @@ import { createInitialMarketplaceState } from '../data/marketplaceCatalog.ts';
 import { db, withDbRetry } from './index.ts';
 import {
   backgroundJobs,
+  catalogueModels,
   categories,
   conversations,
   customiseServices,
@@ -44,7 +45,10 @@ import {
 } from './schema.ts';
 import { ensureAdminControlCentreSchema } from './schemaSync.ts';
 import { inferListingSubcategory } from '../utils/taxonomyAndCompatibility.ts';
+import { CENTRAL_PARENT_MODELS } from '../utils/vendorBulk.ts';
 import { ensureLegalDocumentsSeeded } from '../server/legalDocuments.ts';
+import { ensureProductUpgradeSeeded } from '../server/routes/productUpgrade.ts';
+import { ensureEditorialSeeded, sanitizeExistingEditorialBrandCopy } from './editorialSeed.ts';
 import { syncAppNotificationsToPg } from '../server/wishlistNotifications.ts';
 import { hashPasswordScrypt } from './users.ts';
 import {
@@ -76,9 +80,13 @@ export async function ensureDatabaseSeeded(): Promise<void> {
     try {
       await ensureAdminControlCentreSchema();
       await withDbRetry(() => ensureLegalDocumentsSeeded());
+      await withDbRetry(() => ensureProductUpgradeSeeded());
       const existing = await withDbRetry(() => db.select({ total: count() }).from(listings));
       if ((existing[0]?.total ?? 0) > 0) {
         await withDbRetry(() => syncUrPlugBrandCopyIfNeeded());
+        await withDbRetry(() => syncCatalogueModelsIfNeeded());
+        await withDbRetry(() => ensureEditorialSeeded());
+        await withDbRetry(() => sanitizeExistingEditorialBrandCopy());
         if (!isProductionEnvironment() && isDemoModeAllowed()) {
           await withDbRetry(() => syncAdminControlCentreDemoExtras());
           await withDbRetry(() => syncCategoryVariationsCatalogIfNeeded());
@@ -145,6 +153,21 @@ async function seedProductionBaselineOnly(): Promise<void> {
   ]) {
     await db.insert(ledgerAccounts).values(acct).onConflictDoNothing();
   }
+  await db
+    .insert(platformSettings)
+    .values({ key: 'fee_config', value: (initial.feeConfig || {}) as unknown as Record<string, unknown>, updatedBy: 'system' })
+    .onConflictDoNothing();
+  await db
+    .insert(platformSettings)
+    .values({
+      key: 'nin_threshold_config',
+      value: (initial.ninThresholdConfig || { thresholdNaira: 1_000_000, enabled: true }) as unknown as Record<string, unknown>,
+      updatedBy: 'system',
+    })
+    .onConflictDoNothing();
+  await syncCatalogueModelsIfNeeded();
+  await ensureEditorialSeeded();
+  await sanitizeExistingEditorialBrandCopy();
 }
 
 async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boolean }): Promise<void> {
@@ -300,6 +323,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
       passwordHash: hashPasswordScrypt(userDemoPass),
       mfaEnabled: false,
       emailVerified: true,
+      phoneVerified: true,
     },
     {
       uid: 'vendor-prime-uid',
@@ -329,7 +353,13 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
     const isDemoUser = u.email !== PLATFORM_OWNER_EMAIL && isDemoAccountEmail(u.email);
     await db
       .insert(users)
-      .values({ ...u, isDemo: isDemoUser, environment: appEnv, emailVerified: true })
+      .values({
+        ...u,
+        isDemo: isDemoUser,
+        environment: appEnv,
+        emailVerified: true,
+        phoneVerified: Boolean((u as { phoneVerified?: boolean }).phoneVerified),
+      })
       .onConflictDoUpdate({
         target: users.uid,
         set: {
@@ -339,6 +369,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
           isDemo: isDemoUser,
           environment: appEnv,
           emailVerified: true,
+          ...((u as { phoneVerified?: boolean }).phoneVerified ? { phoneVerified: true } : {}),
           updatedAt: new Date(),
         },
       });
@@ -552,7 +583,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
         suspended: Boolean(v.isSuspended),
         returnPolicy30DayAccepted: true,
         returnPolicyConfirmedAt: new Date(),
-        additionalWarrantyMonths: v.id === 'vendor-1' ? 6 : 3,
+        additionalWarrantyMonths: 3,
         warrantyCoverage: 'Hardware motherboard, display touch response, charging circuit, and battery stability.',
         warrantyExclusions: 'Liquid ingress, cracked screen impact after delivery, and unauthorised third-party board work.',
         warrantyClaimProcess: 'Submit claim from your UrPlug Order screen with photos or video; vendor responds within 48 hours.',
@@ -569,7 +600,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
           bankVerificationStatus: payoutBank.verified ? 'verified' : 'unverified',
           payoutBankAccount: payoutBank,
           returnPolicy30DayAccepted: true,
-          additionalWarrantyMonths: v.id === 'vendor-1' ? 6 : 3,
+          additionalWarrantyMonths: 3,
         } as unknown as Record<string, unknown>,
       })
       .onConflictDoNothing();
@@ -695,6 +726,15 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
       .onConflictDoNothing();
   }
 
+  // 3b. Seed serialized device_units for flagship & inventory-tracked listings
+  const { syncDeviceUnitsForListing } = await import('../server/repository.ts');
+  for (const flagshipId of ['dev-phone-ip15-promax', 'dev-phone-ip15-pro', 'dev-phone-ip13-demo']) {
+    const flagshipItem = initial.listings.find((l) => l.id === flagshipId);
+    if (flagshipItem) {
+      await syncDeviceUnitsForListing(flagshipItem).catch(() => {});
+    }
+  }
+
   // 4. Seed Parent Orders & Orders
   for (const p of initial.parentOrders || []) {
     await db
@@ -705,7 +745,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
         buyerUid: p.buyerId,
         idempotencyKey: p.idempotencyKey || `seed-${p.id}`,
         subtotalAmount: Math.round(p.subtotalAmount),
-        customerFeeRate: String(p.customerFeeRate ?? 0.005),
+        customerFeeRate: String(p.customerFeeRate ?? 0.003),
         customerServiceFee: Math.round(p.customer_platform_service_fee ?? 0),
         actualDeliveryCost: Math.round(p.actualDeliveryCostTotal ?? p.deliveryFeeTotal ?? 0),
         customerDeliveryCharge: Math.round(p.deliveryFeeTotal ?? 0),
@@ -874,6 +914,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
   const settingsBuckets: Array<{ key: string; value: Record<string, unknown> }> = [
     { key: 'platform_config', value: initial.platformConfig as unknown as Record<string, unknown> },
     { key: 'fee_config', value: (initial.feeConfig || {}) as unknown as Record<string, unknown> },
+    { key: 'nin_threshold_config', value: (initial.ninThresholdConfig || { thresholdNaira: 1_000_000, enabled: true }) as unknown as Record<string, unknown> },
     { key: 'fee_audit_log', value: { items: initial.feeAuditLog || [] } },
     { key: 'delivery_config', value: (initial.deliveryConfig || {}) as unknown as Record<string, unknown> },
     { key: 'warranty_config', value: (initial.warrantyConfig || {}) as unknown as Record<string, unknown> },
@@ -894,11 +935,11 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
       value: {
         items: [
           {
-            id: 'alert-paystack-1',
+            id: 'alert-bachs-1',
             severity: 'info',
             source: 'payment_webhook',
             title: 'Payment gateway reconciliation healthy',
-            detail: 'Paystack webhook HMAC verification active; demo fallback active when key is unset.',
+            detail: 'Bachs X-Bachs-Signature-V2 webhook verification active; isolated demo mode active when key is unset.',
             createdAt: new Date().toISOString(),
             resolved: true,
           },
@@ -944,7 +985,7 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
               orderNumber: firstHold.orderNumber,
               status: 'Settled',
               netVendorPayout: firstHold.netVendorPayout,
-              settledVia: 'Platform / Paystack Settlement Ledger',
+              settledVia: 'Platform / Bachs Settlement Ledger',
             },
             reason: `Submitted payout clearance for ${firstHold.orderNumber} (${firstHold.vendorName}) following inspection check.`,
             supportingData: {
@@ -968,19 +1009,31 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
       status: 'pending',
       amountNaira: 0,
       beforeState: {
-        customerFeeRate: 0.005,
-        vendorFeeRate: 0.01,
+        customerFeeRate: 0.003,
+        vendorFeeRate: 0.005,
+        customerFeeMinNaira: 500,
+        customerFeeCapNaira: 1200,
+        vendorFeeMinNaira: 500,
+        vendorFeeCapNaira: 1800,
         promotionalLabel: 'Standard Marketplace Rates',
       },
       afterState: {
-        customerFeeRate: 0.004,
-        vendorFeeRate: 0.009,
-        promotionalLabel: 'Verified Partner Promo (0.4% Buyer / 0.9% Vendor)',
+        customerFeeRate: 0.0025,
+        vendorFeeRate: 0.004,
+        customerFeeMinNaira: 500,
+        customerFeeCapNaira: 1200,
+        vendorFeeMinNaira: 500,
+        vendorFeeCapNaira: 1800,
+        promotionalLabel: 'Verified Partner Promo (0.25% Buyer / 0.4% Vendor)',
       },
-      reason: 'Proposed Q4 launch promo reduction within 0.5% buyer / 1.0% vendor governance ceilings.',
+      reason: 'Proposed launch promo reduction within 0.3% buyer (min ₦500, max ₦1,200) / 0.5% vendor (min ₦500, max ₦1,800) governance bounds.',
       supportingData: {
-        maxCustomerFeeRate: 0.005,
-        maxVendorFeeRate: 0.01,
+        maxCustomerFeeRate: 0.003,
+        maxVendorFeeRate: 0.005,
+        customerFeeMinNaira: 500,
+        customerFeeCapNaira: 1200,
+        vendorFeeMinNaira: 500,
+        vendorFeeCapNaira: 1800,
       },
     },
   ];
@@ -1047,10 +1100,13 @@ async function seedDatabaseFromInitialMarketplace(options?: { forceReset?: boole
   }
 
   await syncAdminControlCentreDemoExtras();
+  await syncCatalogueModelsIfNeeded();
+  await ensureEditorialSeeded();
+  await sanitizeExistingEditorialBrandCopy();
   await db
     .insert(platformSettings)
     .values({
-      key: 'seed_category_variations_v2',
+      key: 'seed_category_variations_v4',
       value: { syncedAt: new Date().toISOString() },
     })
     .onConflictDoNothing();
@@ -1060,17 +1116,26 @@ async function syncCategoryVariationsCatalogIfNeeded(): Promise<void> {
   const marker = await db
     .select()
     .from(platformSettings)
-    .where(eq(platformSettings.key, 'seed_category_variations_v2'))
+    .where(eq(platformSettings.key, 'seed_category_variations_v4'))
     .limit(1);
   if (marker.length > 0) return;
 
   const initial = createInitialMarketplaceState();
+  const appEnv = resolveAppEnvironment();
+
+  // Ensure demo buyer starts with phoneVerified = true when phone matches default demo number
+  await db
+    .update(users)
+    .set({ phoneVerified: true, emailVerified: true, updatedAt: new Date() })
+    .where(eq(users.uid, 'buyer-user-1'));
+
   const targetIds = [
     'dev-phone-ip13-demo',
     'dev-laptop-1',
     'dev-tab-1',
     'dev-gadget-1',
     'dev-audio-airpods-pro2',
+    'ur-bundle-ip15pm-ultra-airpods',
   ];
 
   for (const id of targetIds) {
@@ -1092,6 +1157,7 @@ async function syncCategoryVariationsCatalogIfNeeded(): Promise<void> {
       connectivity: seedListing.connectivity ?? currentPayload.connectivity,
       edition: seedListing.edition ?? currentPayload.edition,
       variations: seedListing.variations ?? currentPayload.variations,
+      bundleItems: seedListing.bundleItems ?? currentPayload.bundleItems,
       images: seedListing.images?.length ? seedListing.images : currentPayload.images,
     };
 
@@ -1117,10 +1183,52 @@ async function syncCategoryVariationsCatalogIfNeeded(): Promise<void> {
       .where(eq(listings.id, id));
   }
 
+  // Upsert dedicated interactive Apple iPhone 16 (Pre-Owned Demo) listing with 45 variants
+  const demoIp16 = initial.listings.find((l) => l.id === 'ur-demo-iphone-16');
+  if (demoIp16) {
+    const enabledVars = (demoIp16.variations || []).filter((v) => !v.disabled);
+    const totalEnabledStock = enabledVars.reduce(
+      (sum, v) => sum + (v.isAvailable ? Math.max(0, v.stockQuantity) : 0),
+      0
+    );
+    await db
+      .insert(listings)
+      .values({
+        id: demoIp16.id,
+        vendorId: demoIp16.sellerId,
+        title: demoIp16.title,
+        category: demoIp16.category,
+        subcategory: demoIp16.subcategory || null,
+        brand: demoIp16.brand,
+        priceNaira: demoIp16.price,
+        stockQuantity: totalEnabledStock || demoIp16.stockQuantity || 40,
+        isSingleUnit: false,
+        isCustomised: false,
+        cosmeticGrade: demoIp16.cosmeticGrade,
+        verifiedVendor: demoIp16.sellerVerified,
+        originVerified: Boolean(demoIp16.originEvidenceReviewed),
+        disclosedFaults: demoIp16.disclosedFaults,
+        conditionReport: (demoIp16.conditionReport || {}) as unknown as Record<string, unknown>,
+        isDemo: true,
+        environment: appEnv,
+        payload: demoIp16 as unknown as Record<string, unknown>,
+      })
+      .onConflictDoUpdate({
+        target: listings.id,
+        set: {
+          title: demoIp16.title,
+          priceNaira: demoIp16.price,
+          stockQuantity: totalEnabledStock || demoIp16.stockQuantity || 40,
+          payload: demoIp16 as unknown as Record<string, unknown>,
+          updatedAt: new Date(),
+        },
+      });
+  }
+
   await db
     .insert(platformSettings)
     .values({
-      key: 'seed_category_variations_v2',
+      key: 'seed_category_variations_v4',
       value: { syncedAt: new Date().toISOString() },
     })
     .onConflictDoUpdate({
@@ -1137,19 +1245,76 @@ async function syncUrPlugBrandCopyIfNeeded(): Promise<void> {
     'fee_config',
     'fee_audit_log',
     'notifications',
+    'system_alerts',
   ];
   const rows = await db
     .select()
     .from(platformSettings)
     .where(inArray(platformSettings.key, keysToCheck));
 
-  const staleRows = rows.filter((row) => /usedright/i.test(JSON.stringify(row.value || {})));
-  if (staleRows.length === 0) return;
+  const staleRows = rows.filter((row) =>
+    row.key === 'system_alerts'
+      ? /usedright|paystack/i.test(JSON.stringify(row.value || {}))
+      : /usedright/i.test(JSON.stringify(row.value || {}))
+  );
+  const feeRow = rows.find((row) => row.key === 'fee_config');
+  const feeVal = (feeRow?.value || {}) as Record<string, unknown>;
+  const needsDefaultVendorFeeMigration =
+    Boolean(feeRow) &&
+    (Number(feeVal.customerFeeRate ?? 0) > 0.003 + 1e-9 ||
+      Number(feeVal.vendorFeeRate ?? 0) > 0.005 + 1e-9 ||
+      Number(feeVal.maxCustomerFeeRate ?? 0) !== 0.003 ||
+      Number(feeVal.maxVendorFeeRate ?? 0) !== 0.005 ||
+      Number(feeVal.customerFeeMinNaira ?? 0) !== 500 ||
+      Number(feeVal.customerFeeCapNaira ?? 0) !== 1200 ||
+      Number(feeVal.vendorFeeMinNaira ?? 0) !== 500 ||
+      Number(feeVal.vendorFeeCapNaira ?? 0) !== 1800 ||
+      Number(feeVal.deliveryCapNaira ?? 0) !== 3500 ||
+      feeVal.version !== '2026.4');
 
   const initial = createInitialMarketplaceState();
+
+  await db
+    .insert(platformSettings)
+    .values({
+      key: 'nin_threshold_config',
+      value: (initial.ninThresholdConfig || {
+        thresholdNaira: 1_000_000,
+        enabled: true,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'system',
+      }) as unknown as Record<string, unknown>,
+      updatedBy: 'system',
+    })
+    .onConflictDoNothing();
+
+  // Align Prime Mobile Store (vendor-1) baseline additional warranty from legacy 6 months to 3 months
+  const vendor1Rows = await db.select().from(vendors).where(eq(vendors.id, 'vendor-1')).limit(1);
+  if (vendor1Rows[0] && vendor1Rows[0].additionalWarrantyMonths === 6) {
+    const nextVendorPayload = {
+      ...((vendor1Rows[0].payload as Record<string, unknown>) || {}),
+      additionalWarrantyMonths: 3,
+    };
+    await db
+      .update(vendors)
+      .set({
+        additionalWarrantyMonths: 3,
+        payload: nextVendorPayload,
+        updatedAt: new Date(),
+      })
+      .where(eq(vendors.id, 'vendor-1'));
+  }
+
+  if (staleRows.length === 0 && !needsDefaultVendorFeeMigration) return;
+
   const replaceBrand = (val: unknown): unknown => {
     if (typeof val === 'string') {
-      return val.replace(/\bUsedRight\b/gi, 'UrPlug');
+      return val
+        .replace(/\bYourPlug\s*Tech\s*Ltd\.?/gi, 'UrPlug Tech Ltd.')
+        .replace(/@yourplugapp/gi, '@urplugapp')
+        .replace(/\bYourPlugApp\b/gi, 'UrPlug')
+        .replace(/\bYourPlug\b/gi, 'UrPlug')
+        .replace(/\bUsedRight\b/gi, 'UrPlug');
     }
     if (Array.isArray(val)) return val.map(replaceBrand);
     if (val && typeof val === 'object') {
@@ -1166,6 +1331,21 @@ async function syncUrPlugBrandCopyIfNeeded(): Promise<void> {
     let nextValue: Record<string, unknown> | null = null;
     if (row.key === 'policies') {
       nextValue = { items: initial.policies || [] };
+    } else if (row.key === 'system_alerts') {
+      nextValue = {
+        items: [
+          {
+            id: 'alert-bachs-1',
+            severity: 'info',
+            source: 'payment_webhook',
+            title: 'Payment gateway reconciliation healthy',
+            detail:
+              'Bachs X-Bachs-Signature-V2 webhook verification active; isolated demo mode active when key is unset.',
+            createdAt: new Date().toISOString(),
+            resolved: true,
+          },
+        ],
+      };
     } else {
       nextValue = replaceBrand(row.value) as Record<string, unknown>;
     }
@@ -1176,6 +1356,103 @@ async function syncUrPlugBrandCopyIfNeeded(): Promise<void> {
         .where(eq(platformSettings.key, row.key));
     }
   }
+
+  if (needsDefaultVendorFeeMigration) {
+    const cleaned = replaceBrand(feeVal) as Record<string, unknown>;
+    const rawVendorRate = Number(cleaned.vendorFeeRate ?? 0.005);
+    const migratedVendorRate =
+      rawVendorRate === 0.007 && (feeVal.version === '2026.3' || feeVal.version === '2026.2')
+        ? 0.005
+        : Math.min(Math.max(0, rawVendorRate), 0.005);
+    const nextFeeConfig = {
+      ...cleaned,
+      customerFeeRate: Math.min(Math.max(0, Number(cleaned.customerFeeRate ?? 0.003)), 0.003),
+      vendorFeeRate: migratedVendorRate,
+      customerFeeMinNaira: 500,
+      customerFeeCapNaira: 1200,
+      vendorFeeMinNaira: 500,
+      vendorFeeCapNaira: 1800,
+      maxCustomerFeeRate: 0.003,
+      maxVendorFeeRate: 0.005,
+      deliveryCapNaira: 3500,
+      processingFeeSplit: cleaned.processingFeeSplit || 'three_party_configurable',
+      version: '2026.4',
+    };
+    await db
+      .update(platformSettings)
+      .set({ value: nextFeeConfig, updatedAt: new Date() })
+      .where(eq(platformSettings.key, 'fee_config'));
+  }
+}
+
+async function syncCatalogueModelsIfNeeded(): Promise<void> {
+  const existingSeedMarker = await db
+    .select()
+    .from(platformSettings)
+    .where(eq(platformSettings.key, 'catalogue_seed_v2'))
+    .limit(1);
+
+  const existingCountRows = await db.select({ total: count() }).from(catalogueModels);
+  const existingCount = existingCountRows[0]?.total ?? 0;
+
+  if (existingSeedMarker[0] && existingCount > 0) return;
+
+  for (const tpl of CENTRAL_PARENT_MODELS) {
+    const specs = {
+      screenSize: tpl.screenSize,
+      operatingSystem: tpl.operatingSystem,
+      ...(tpl.modelYear ? { modelYear: tpl.modelYear } : {}),
+      defaultImage: tpl.defaultImage,
+      sampleImages: tpl.sampleImages,
+      chipset: tpl.operatingSystem.includes('macOS') ? 'Apple Silicon' : undefined,
+    };
+    const idents = {
+      brand: tpl.brand,
+      model: tpl.model,
+      category: tpl.category,
+    };
+    await db
+      .insert(catalogueModels)
+      .values({
+        id: tpl.id,
+        brand: tpl.brand,
+        model: tpl.model,
+        category: tpl.category,
+        subcategory: tpl.subcategory || (tpl.category === 'phones' && tpl.brand === 'Apple' ? 'iPhone' : undefined),
+        modelYear: tpl.modelYear ?? null,
+        storageOptions: tpl.storageOptions,
+        ramOptions:
+          tpl.ramOptions ||
+          (tpl.category === 'laptops' ? ['16GB', '32GB'] : tpl.category === 'tablets' ? ['8GB', '16GB'] : []),
+        connectivityOptions: tpl.connectivityOptions || [],
+        caseSizeOptions: tpl.caseSizeOptions || [],
+        editionOptions: tpl.editionOptions || [],
+        colorOptions: (tpl.colorOptions || []).map((c: string | { name: string }) =>
+          typeof c === 'string' ? c : c.name
+        ),
+        defaultSpecs: specs,
+        specifications: specs,
+        identifiers: idents,
+        status: 'approved',
+        isActive: true,
+        createdByUid: 'system',
+      })
+      .onConflictDoNothing();
+  }
+
+  await db
+    .insert(platformSettings)
+    .values({
+      key: 'catalogue_seed_v2',
+      value: { seededAt: new Date().toISOString(), count: CENTRAL_PARENT_MODELS.length },
+    })
+    .onConflictDoUpdate({
+      target: platformSettings.key,
+      set: {
+        value: { seededAt: new Date().toISOString(), count: CENTRAL_PARENT_MODELS.length },
+        updatedAt: new Date(),
+      },
+    });
 }
 
 /**
@@ -1396,7 +1673,7 @@ async function syncAdminControlCentreDemoExtras(): Promise<void> {
         repFaceMatchStatus: 'not_performed',
         returnPolicy30DayAccepted: true,
         returnPolicyConfirmedAt: new Date(),
-        additionalWarrantyMonths: approvedVendorId === 'vendor-1' ? 6 : 3,
+        additionalWarrantyMonths: 3,
         warrantyCoverage: 'Hardware logic board, display panel responsiveness, battery health, and charging circuits.',
         warrantyExclusions: 'Physical impact, liquid exposure, or unauthorised third-party hardware tampering.',
         warrantyClaimProcess: 'Submit claim directly from the delivered UrPlug order card within the warranty period.',
@@ -1743,8 +2020,11 @@ async function syncAdminControlCentreDemoExtras(): Promise<void> {
       },
     });
 
-  // Ensure Customised Gadget, Replaced-Body Phone, and Replaced-Body Gadget demo items exist in PG
+  // Ensure separated Flagship models + Customised/Replaced-Body demo items exist and stay aligned in PG
+  const flagshipSyncIds = new Set(['dev-phone-ip15-promax', 'dev-phone-ip15-pro']);
   const extraDiscoverySeedIds = [
+    'dev-phone-ip15-promax',
+    'dev-phone-ip15-pro',
     'ur-custom-watch-ultra',
     'ur-bodyrep-phone-ip13',
     'ur-bodyrep-tablet-ipad',
@@ -1753,30 +2033,44 @@ async function syncAdminControlCentreDemoExtras(): Promise<void> {
   for (const extraId of extraDiscoverySeedIds) {
     const item = initialForExtras.listings.find((l) => l.id === extraId);
     if (!item) continue;
-    await db
-      .insert(listings)
-      .values({
-        id: item.id,
-        vendorId: item.sellerId,
-        title: item.title,
-        category: item.category,
-        subcategory: item.subcategory || null,
-        brand: item.brand,
-        priceNaira: item.price,
-        stockQuantity: item.stockQuantity ?? 2,
-        isSingleUnit: false,
-        isCustomised: Boolean(item.isCustomised),
-        customisationSpec: (item.customisationSpec || null) as unknown as Record<string, unknown> | null,
-        cosmeticGrade: item.cosmeticGrade,
-        verifiedVendor: item.sellerVerified,
-        originVerified: Boolean(item.originEvidenceReviewed),
-        disclosedFaults: item.disclosedFaults,
-        conditionReport: (item.conditionReport || {}) as unknown as Record<string, unknown>,
-        isDemo: true,
-        environment: appEnv,
-        payload: item as unknown as Record<string, unknown>,
-      })
-      .onConflictDoNothing();
+    const rowValues = {
+      id: item.id,
+      vendorId: item.sellerId,
+      title: item.title,
+      category: item.category,
+      subcategory: item.subcategory || null,
+      brand: item.brand,
+      priceNaira: item.price,
+      stockQuantity: item.stockQuantity ?? 2,
+      isSingleUnit: false,
+      isCustomised: Boolean(item.isCustomised),
+      customisationSpec: (item.customisationSpec || null) as unknown as Record<string, unknown> | null,
+      cosmeticGrade: item.cosmeticGrade,
+      verifiedVendor: item.sellerVerified,
+      originVerified: Boolean(item.originEvidenceReviewed),
+      disclosedFaults: item.disclosedFaults,
+      conditionReport: (item.conditionReport || {}) as unknown as Record<string, unknown>,
+      isDemo: true,
+      environment: appEnv,
+      payload: item as unknown as Record<string, unknown>,
+    };
+    if (flagshipSyncIds.has(extraId)) {
+      await db
+        .insert(listings)
+        .values(rowValues)
+        .onConflictDoUpdate({
+          target: listings.id,
+          set: {
+            title: rowValues.title,
+            priceNaira: rowValues.priceNaira,
+            stockQuantity: rowValues.stockQuantity,
+            payload: rowValues.payload,
+            updatedAt: new Date(),
+          },
+        });
+    } else {
+      await db.insert(listings).values(rowValues).onConflictDoNothing();
+    }
   }
 
   // Seed Vendor-Owned Starter Packs (strictly same-vendor components)

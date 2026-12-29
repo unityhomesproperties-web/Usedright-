@@ -28,6 +28,7 @@ import {
   GripVertical,
   ArrowUp,
   ArrowDown,
+  ArrowLeft,
   Pause,
   Play,
   Layers,
@@ -42,12 +43,18 @@ import {
 } from 'lucide-react';
 import { VendorToolGraphic, VendorToolGraphicKey } from '../common/TrustGraphics';
 import {
+  isOrderActionRequiredForVendor,
+  matchesVendorOrderQueue,
+  type VendorOrderQueueFilter,
+} from '../../utils/fulfilmentEngine';
+import {
   inferStateFromLocationText,
   NIGERIAN_COMMERCIAL_HUBS,
   normalizeNigerianState,
 } from '../../utils/nigerianStates';
 import {
   AuditLogEntry,
+  CatalogueModelRequestDto,
   Category,
   CosmeticGrade,
   CustomiseRequestDto,
@@ -71,6 +78,7 @@ import {
   ReturnCaseDto,
   StarterPackDto,
   UserReport,
+  VendorPayoutSummaryDto,
   VendorPromotion,
   VendorStorefront,
   WarrantyClaim,
@@ -84,6 +92,8 @@ import {
   formatCountdown,
   formatNaira,
   getSubcategoriesForCategory,
+  MAX_VENDOR_FEE_NAIRA,
+  MIN_VENDOR_FEE_NAIRA,
   NIGERIAN_BANKS,
   SELLER_FEE_RATE,
   validateCustomisedDeviceIdentity,
@@ -104,6 +114,7 @@ import { SmartImage } from '../common/SmartImage';
 import { UnifiedTransactionChat } from '../chat/UnifiedTransactionChat';
 import { VendorBulkListingWizard } from './VendorBulkListingWizard';
 import { VendorBulkAccessoryWizard } from './VendorBulkAccessoryWizard';
+import { VendorGuidedProductWizard } from './VendorGuidedProductWizard';
 import { ActivityHistoryView } from '../common/ActivityHistoryView';
 import { reorderVendorListingSequence } from '../../utils/vendorBulk';
 import { computeVendorFinancialLedger } from '../../utils/vendorOperations';
@@ -118,26 +129,77 @@ import {
   createVendorStarterPackApi,
   fetchCustomiseRequestsApi,
   fetchCustomiseServicesApi,
+  fetchNigerianBanksApi,
+  fetchPublicListingUnitsApi,
   fetchReturnCasesApi,
   fetchVendorCampaignsApi,
+  fetchVendorCatalogueRequestsApi,
+  fetchVendorOverviewMetricsApi,
+  fetchVendorPayoutSummaryApi,
   fetchVendorStarterPacksApi,
   fetchVerificationStatusApi,
   getAuthSessionToken,
   linkVendorCompatibleAccessoryApi,
   proposeCustomiseScopeChangeApi,
+  PublicDeviceUnitDto,
   quoteCustomiseRequestApi,
   recordCustomiseHandoverApi,
   respondReturnCaseApi,
   saveVendorOnboardingPoliciesApi,
   setVendorCampaignStatusApi,
+  submitVendorPromotionApi,
   updateBirthdayPrefsApi,
   updateCustomiseProgressApi,
   updateVendorStarterPackApi,
+  updateVendorStorefrontApi,
+  updateVendorUnitApi,
+  uploadPublicImageApi,
+  VendorOverviewMetricsResponse,
+  VendorOperatingProfileDto,
+  fetchVendorOperatingProfileApi,
+  requestVendorOperatingModelApi,
+  verifyVendorBankNubanApi,
 } from '../../utils/apiClient';
+import { ListingExtendedEditModal } from './ListingExtendedEditModal';
+import { PreorderTimelinePanel } from '../orders/PreorderTimelinePanel';
+import { VendorDeliverySettingsPanel } from './VendorDeliverySettingsPanel';
+import { VendorAvailabilityPanel } from './VendorAvailabilityPanel';
+import { VendorSameDayRulesPanel } from './VendorSameDayRulesPanel';
+
+const NIGERIAN_BANK_CODE_MAP: Record<string, string> = {
+  'Access Bank': '044',
+  'GTBank (Guaranty Trust Bank)': '058',
+  'Guaranty Trust Bank (GTBank)': '058',
+  'Zenith Bank': '057',
+  'UBA (United Bank for Africa)': '033',
+  'United Bank for Africa (UBA)': '033',
+  'First Bank of Nigeria': '011',
+  'Fidelity Bank': '070',
+  'Stanbic IBTC Bank': '221',
+  'Kuda Microfinance Bank': '50211',
+  'Moniepoint MFB': '50515',
+  'Moniepoint Microfinance Bank': '50515',
+  'OPay Digital Services': '999992',
+  'Wema Bank (ALAT)': '035',
+  'Wema Bank': '035',
+  'Providus Bank': '101',
+  'Sterling Bank': '232',
+  'First City Monument Bank (FCMB)': '214',
+  'Polaris Bank': '076',
+  'Union Bank of Nigeria': '032',
+  PalmPay: '999991',
+};
 
 interface SellerDashboardProps {
   activeTab: VendorNavTab;
   onTabChange: (tab: VendorNavTab) => void;
+  isNewProductRoute?: boolean;
+  selectedProductId?: string | null;
+  selectedThreadId?: string | undefined;
+  onNewProductRoute?: () => void;
+  onSelectProductRoute?: (productId: string | null) => void;
+  onSelectThreadRoute?: (threadId: string | undefined) => void;
+  onRefreshState?: () => void;
   vendor: VendorStorefront;
   listings: DeviceListing[];
   orders: Order[];
@@ -151,8 +213,10 @@ interface SellerDashboardProps {
   listingWishlistCounts?: Record<string, number>;
   auditLog?: AuditLogEntry[];
   onUpdateVendor: (updated: VendorStorefront) => void;
-  onAddListing: (newListing: DeviceListing) => void;
-  onAddMultipleListings?: (newListings: DeviceListing[]) => void;
+  onAddListing: (newListing: DeviceListing) => Promise<void> | void;
+  onAddMultipleListings?: (
+    newListings: DeviceListing[]
+  ) => Promise<{ ok: boolean; error?: string; savedCount?: number } | void> | void;
   onUpdateListing: (id: string, updates: Partial<DeviceListing>, reason?: string) => void;
   onAddEvidenceBatch: (batch: ForeignUseEvidenceBatch) => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
@@ -205,6 +269,13 @@ interface SellerDashboardProps {
 export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   activeTab,
   onTabChange,
+  isNewProductRoute = false,
+  selectedProductId = null,
+  selectedThreadId,
+  onNewProductRoute,
+  onSelectProductRoute,
+  onSelectThreadRoute,
+  onRefreshState,
   vendor,
   listings,
   orders,
@@ -240,6 +311,60 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   onSubmitReport,
   onSignOut,
 }) => {
+  const [tabHistory, setTabHistory] = useState<VendorNavTab[]>([activeTab]);
+  const prevActiveTabRef = React.useRef<VendorNavTab>(activeTab);
+
+  useEffect(() => {
+    if (prevActiveTabRef.current !== activeTab) {
+      prevActiveTabRef.current = activeTab;
+      setTabHistory((hist) => (hist[hist.length - 1] === activeTab ? hist : [...hist, activeTab]));
+    }
+  }, [activeTab]);
+
+  // Authenticated vendor presence heartbeat (Online Now indicator is distinct from Store Hours)
+  useEffect(() => {
+    if (!vendor?.id) return;
+    const ping = () => {
+      void fetch('/api/vendor/presence/heartbeat', {
+        method: 'POST',
+        credentials: 'include',
+      }).catch(() => {});
+    };
+    ping();
+    const timer = window.setInterval(ping, 45_000);
+    return () => window.clearInterval(timer);
+  }, [vendor?.id]);
+
+  const handleSubViewBack = () => {
+    if (isNewProductRoute || (selectedProductId && editingListing)) {
+      if (onSelectProductRoute) {
+        onSelectProductRoute(null);
+      }
+      setEditingListing(null);
+      return;
+    }
+    if (tabHistory.length > 1) {
+      const nextHistory = tabHistory.slice(0, -1);
+      const prevTab = nextHistory[nextHistory.length - 1] || 'overview';
+      setTabHistory(nextHistory);
+      prevActiveTabRef.current = prevTab;
+      onTabChange(prevTab);
+      return;
+    }
+    onTabChange('overview');
+  };
+
+  const handleDashboardHome = () => {
+    if (onSelectProductRoute) {
+      onSelectProductRoute(null);
+    }
+    setEditingListing(null);
+    setShowAddForm(false);
+    setTabHistory(['overview']);
+    prevActiveTabRef.current = 'overview';
+    onTabChange('overview');
+  };
+
   const vendorListings = useMemo(
     () =>
       listings
@@ -273,6 +398,16 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [productStatusFilter, setProductStatusFilter] = useState<
     'All' | 'Active' | 'Paused' | 'Pending Review' | 'Draft' | 'Sold' | 'Archived'
   >('All');
+  const [productFulfillmentFilter, setProductFulfillmentFilter] = useState<'All' | 'ready_stock' | 'preorder'>('All');
+  const [orderQueueFilter, setOrderQueueFilter] = useState<VendorOrderQueueFilter>('all');
+  const [operatingProfile, setOperatingProfile] = useState<VendorOperatingProfileDto | null>(null);
+  const [reqModel, setReqModel] = useState<'available_for_delivery' | 'preorder_only' | 'hybrid'>('hybrid');
+  const [reqRegions, setReqRegions] = useState('');
+  const [reqCountry, setReqCountry] = useState('Nigeria');
+  const [reqPartnerName, setReqPartnerName] = useState('');
+  const [reqNotes, setReqNotes] = useState('');
+  const [reqBusy, setReqBusy] = useState(false);
+  const [reqFeedback, setReqFeedback] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [addFormMode, setAddFormMode] = useState<'grouped' | 'accessories' | 'single'>('grouped');
   const [draggedListingId, setDraggedListingId] = useState<string | null>(null);
@@ -282,6 +417,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
 
   // Immutable-snapshot-safe Price/Stock/Variation edit modal state
   const [editingListing, setEditingListing] = useState<DeviceListing | null>(null);
+  const [extendedEditListing, setExtendedEditListing] = useState<DeviceListing | null>(null);
   const [editPrice, setEditPrice] = useState<number>(0);
   const [editStock, setEditStock] = useState<number>(1);
   const [editStatus, setEditStatus] = useState<DeviceListing['status']>('Active');
@@ -324,6 +460,18 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       setVendorBirthMonth(c.birthMonth ? String(c.birthMonth) : '');
       setVendorBirthdayOptIn(Boolean(c.birthdayOptIn));
       setVendorMarketingOptIn(Boolean(c.marketingOptIn));
+    });
+    void fetchVendorOperatingProfileApi().then((res) => {
+      if (cancelled || !res.ok || !res.data?.profile) return;
+      setOperatingProfile(res.data.profile);
+      setReqModel(
+        res.data.profile.operatingModel === 'available_for_delivery'
+          ? 'hybrid'
+          : res.data.profile.operatingModel
+      );
+      setReqCountry(res.data.profile.country || 'Nigeria');
+      setReqRegions((res.data.profile.sourcingRegions || []).join(', '));
+      setReqPartnerName(res.data.profile.nigerianPartnerName || '');
     });
     return () => {
       cancelled = true;
@@ -386,7 +534,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [newBatchRef, setNewBatchRef] = useState(evidenceBatches[0]?.batchNumber || 'US-BATCH-2026-041');
   const [newImeiOrSerial, setNewImeiOrSerial] = useState('');
   const [newOverview, setNewOverview] = useState('');
-  const [newIncludedItems, setNewIncludedItems] = useState('Device only (tested and wiped clean)');
+  const [newIncludedItems, setNewIncludedItems] = useState('Device only');
   const [newPreviousRepairs, setNewPreviousRepairs] = useState('No internal repairs recorded.');
   const [newKnownLimitations, setNewKnownLimitations] = useState('');
   const [newSelectedIssues, setNewSelectedIssues] = useState<string[]>([]);
@@ -402,6 +550,22 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [specsManuallyEdited, setSpecsManuallyEdited] = useState(false);
   const [addFormErrors, setAddFormErrors] = useState<string[]>([]);
   const [addFormSuccess, setAddFormSuccess] = useState<string | null>(null);
+  const [vendorCatalogueRequests, setVendorCatalogueRequests] = useState<CatalogueModelRequestDto[]>([]);
+
+  useEffect(() => {
+    if (activeTab !== 'products' || !getAuthSessionToken()) return;
+    let cancelled = false;
+    fetchVendorCatalogueRequestsApi()
+      .then((res) => {
+        if (!cancelled && res.ok && res.data?.requests) {
+          setVendorCatalogueRequests(res.data.requests);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, listings.length]);
 
   const syncAutoPopulatedAddSpecs = () => {
     const autoSpecs = buildAutoPopulatedCategorySpecs({
@@ -460,7 +624,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   const [storeOffersPickup, setStoreOffersPickup] = useState(Boolean(vendor.offersPickup));
   const [storePickupLoc, setStorePickupLoc] = useState(vendor.pickupLocation || '');
   const [storeSaved, setStoreSaved] = useState(false);
+  const [savingStorefront, setSavingStorefront] = useState(false);
+  const [storeError, setStoreError] = useState<string | null>(null);
   const [settingsLocationSaved, setSettingsLocationSaved] = useState(false);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const [storeAddWarrantyMonths, setStoreAddWarrantyMonths] = useState<0 | 3 | 6 | 12>(
     ([0, 3, 6, 12].includes(Number(vendor.additionalWarrantyMonths))
       ? Number(vendor.additionalWarrantyMonths)
@@ -616,19 +784,89 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     }
   };
 
+  const [bachsPayoutSummary, setBachsPayoutSummary] = useState<VendorPayoutSummaryDto | null>(null);
+  const [overviewMetrics, setOverviewMetrics] = useState<VendorOverviewMetricsResponse | null>(null);
+  const [editingListingUnits, setEditingListingUnits] = useState<PublicDeviceUnitDto[]>([]);
+  const [loadingEditUnits, setLoadingEditUnits] = useState(false);
+  const [unitEditToast, setUnitEditToast] = useState<string | null>(null);
+  const [uploadingModalPhotoCol, setUploadingModalPhotoCol] = useState<string | null>(null);
+
+  const loadVendorPayoutSummary = async () => {
+    if (!getAuthSessionToken()) return;
+    const res = await fetchVendorPayoutSummaryApi(vendor.id);
+    if (res.ok && res.data?.summary) {
+      setBachsPayoutSummary(res.data.summary);
+    }
+  };
+
+  const loadVendorOverviewMetrics = async () => {
+    if (!getAuthSessionToken()) return;
+    const res = await fetchVendorOverviewMetricsApi(vendor.id);
+    if (res.ok && res.data) {
+      setOverviewMetrics(res.data);
+    }
+  };
+
   useEffect(() => {
-    if (activeTab === 'promotions') {
+    if (activeTab === 'promotions' || activeTab === 'marketing') {
       void loadVendorCampaigns();
-      void loadVendorStarterPacks();
+      if (activeTab === 'promotions') {
+        void loadVendorStarterPacks();
+      }
     } else if (activeTab === 'orders') {
       void loadVendorReturns();
       void loadVendorCustomiseStudio();
+      void loadVendorOverviewMetrics();
     } else if (activeTab === 'products') {
       void loadVendorCustomiseStudio();
+    } else if (activeTab === 'holds' || activeTab === 'overview') {
+      void loadVendorPayoutSummary();
+      void loadVendorOverviewMetrics();
+      if (activeTab === 'holds') {
+        void fetchNigerianBanksApi().then((res) => {
+          if (res.ok && res.data?.banks && res.data.banks.length > 0) {
+            setBankDirectory(res.data.banks);
+          }
+        });
+      }
     }
-  }, [activeTab]);
+  }, [activeTab, vendor.id]);
+
+  useEffect(() => {
+    setStoreDesc(vendor.description);
+    setStoreLocation(vendor.location);
+    setStoreState(
+      vendor.state ? normalizeNigerianState(vendor.state) : inferStateFromLocationText(vendor.location)
+    );
+    setStoreWarranty(vendor.warrantyPolicy);
+    setStoreDelivery(vendor.deliveryPolicy);
+    setStoreOffersPickup(Boolean(vendor.offersPickup));
+    setStorePickupLoc(vendor.pickupLocation || '');
+    if (vendor.payoutBankAccount?.bankName) {
+      setPayoutBankName(vendor.payoutBankAccount.bankName);
+    }
+    if (vendor.payoutBankAccount?.accountNumber) {
+      setPayoutAccountNumber(vendor.payoutBankAccount.accountNumber);
+    }
+    if (vendor.payoutBankAccount?.accountName) {
+      setPayoutAccountName(vendor.payoutBankAccount.accountName);
+    }
+  }, [
+    vendor.id,
+    vendor.description,
+    vendor.location,
+    vendor.state,
+    vendor.warrantyPolicy,
+    vendor.deliveryPolicy,
+    vendor.offersPickup,
+    vendor.pickupLocation,
+    vendor.payoutBankAccount?.bankName,
+    vendor.payoutBankAccount?.accountNumber,
+    vendor.payoutBankAccount?.accountName,
+  ]);
 
   // Bank Payouts & Escrow state
+  const [bankDirectory, setBankDirectory] = useState<Array<{ code: string; name: string }>>([]);
   const [payoutBankName, setPayoutBankName] = useState<string>(
     vendor.payoutBankAccount?.bankName || NIGERIAN_BANKS[0]
   );
@@ -640,9 +878,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
   );
   const [payoutErrors, setPayoutErrors] = useState<string[]>([]);
   const [payoutSavedMsg, setPayoutSavedMsg] = useState<string | null>(null);
+  const [savingPayoutBank, setSavingPayoutBank] = useState(false);
 
   // Marketing collaboration state
   const [collabFeedback, setCollabFeedback] = useState<string | null>(null);
+  const [collabError, setCollabError] = useState<string | null>(null);
+  const [submittingCollabId, setSubmittingCollabId] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState(SAMPLE_COLLABORATION_CAMPAIGNS);
 
   // Order chat deep link & vendor-managed dispatch / delivery verification code state
@@ -676,9 +917,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     feeConfig?.vendorSpecificRates?.[vendor.id] ??
     feeConfig?.vendorFeeRate ??
     SELLER_FEE_RATE;
+  const effectiveVendorFeeMin = feeConfig?.vendorFeeMinNaira ?? MIN_VENDOR_FEE_NAIRA;
+  const effectiveVendorFeeCap = feeConfig?.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA;
   const vendorFeeRateDisplay = `${(effectiveVendorFeeRate * 100)
-    .toFixed(1)
-    .replace(/\.0$/, '')}%`;
+    .toFixed(2)
+    .replace(/\.?0+$/, '')}%`;
+  const vendorFeeRuleSummary = `${vendorFeeRateDisplay} · min ${formatNaira(effectiveVendorFeeMin)} · max ${formatNaira(effectiveVendorFeeCap)}`;
 
   const policyNeedingReaccept = useMemo(() => {
     const agreementPol = policies.find((p) => p.slug === 'vendor-agreement');
@@ -702,9 +946,10 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
 
   // Financial & KPI metrics
   const activeListingsCount = vendorListings.filter((l) => l.status === 'Active').length;
-  const openOrdersCount = vendorOrders.filter(
+  const openOrdersLocalCount = vendorOrders.filter(
     (o) => !['Completed', 'Refunded'].includes(o.fulfillmentStatus)
   ).length;
+  const openOrdersCount = overviewMetrics?.openOrdersCount ?? openOrdersLocalCount;
   const inInspectionCount = vendorOrders.filter(
     (o) =>
       o.fulfillmentStatus === 'Delivered_In_Inspection' ||
@@ -739,6 +984,16 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     setEditStock(listing.stockQuantity ?? listing.totalStock ?? 1);
     setEditStatus(listing.status);
     setEditReason('Market adjustment');
+    setUnitEditToast(null);
+    setLoadingEditUnits(true);
+    void fetchPublicListingUnitsApi(listing.id).then((res) => {
+      setLoadingEditUnits(false);
+      if (res.ok && res.data?.units) {
+        setEditingListingUnits(res.data.units);
+      } else {
+        setEditingListingUnits([]);
+      }
+    });
     setEditVariations(
       listing.variations ? listing.variations.map((v) => ({ ...v })) : []
     );
@@ -790,6 +1045,17 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       ...(listing.categorySpecs || {}),
     });
   };
+
+  useEffect(() => {
+    if (activeTab === 'products' && selectedProductId) {
+      const target = vendorListings.find((l) => l.id === selectedProductId);
+      if (target && editingListing?.id !== target.id) {
+        openEditModal(target);
+      }
+    } else if (!selectedProductId && editingListing && onSelectProductRoute) {
+      setEditingListing(null);
+    }
+  }, [activeTab, selectedProductId, vendorListings]);
 
   const handleAddVariationInModal = () => {
     if (!editingListing) return;
@@ -920,9 +1186,13 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     );
     setEditSavedMsg('Saved. Confirmed order snapshots remain untouched.');
     setTimeout(() => {
-      setEditingListing(null);
       setEditSavedMsg(null);
-    }, 900);
+      if (selectedProductId && onSelectProductRoute) {
+        onSelectProductRoute(null);
+      } else {
+        setEditingListing(null);
+      }
+    }, 800);
   };
 
   const handleToggleIssuePreset = (label: string) => {
@@ -1269,7 +1539,9 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
           campType === 'buy_more_save_more' ? Math.max(2, Number(campMinQty) || 2) : Math.max(1, Number(campMinQty) || 1),
         cashbackPercent: campType === 'cashback' ? Math.max(1, Number(campCashbackPct) || 5) : 0,
         freeDeliveryThresholdNaira:
-          campType === 'free_delivery' ? Math.max(0, Number(campFreeDelThresh) || 0) : 0,
+          campType === 'free_delivery' || campType === 'discounted_delivery'
+            ? Math.max(0, Number(campFreeDelThresh) || 0)
+            : 0,
         freeGiftListingId:
           campType === 'free_gift_accessory' && campFreeGiftListingId ? campFreeGiftListingId : null,
         startsAt: campStartsAt ? new Date(campStartsAt).toISOString() : null,
@@ -1364,7 +1636,23 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     );
   };
 
-  const handleSavePayoutBank = (e: React.FormEvent) => {
+  const resolveBankCodeByName = (bankName: string): string => {
+    const clean = bankName.trim().toLowerCase();
+    const fromDir = bankDirectory.find(
+      (b) =>
+        b.name.trim().toLowerCase() === clean ||
+        b.name.trim().toLowerCase().includes(clean) ||
+        clean.includes(b.name.trim().toLowerCase())
+    );
+    if (fromDir?.code) return fromDir.code;
+    if (NIGERIAN_BANK_CODE_MAP[bankName.trim()]) return NIGERIAN_BANK_CODE_MAP[bankName.trim()];
+    const matchedEntry = Object.entries(NIGERIAN_BANK_CODE_MAP).find(
+      ([label]) => label.toLowerCase() === clean || clean.includes(label.toLowerCase().split(' ')[0])
+    );
+    return matchedEntry?.[1] || '058';
+  };
+
+  const handleSavePayoutBank = async (e: React.FormEvent) => {
     e.preventDefault();
     setPayoutErrors([]);
     setPayoutSavedMsg(null);
@@ -1378,10 +1666,39 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       return;
     }
     const cleanAcct = payoutAccountNumber.replace(/\s+/g, '');
+    const bankCode = resolveBankCodeByName(payoutBankName);
+
+    if (getAuthSessionToken()) {
+      setSavingPayoutBank(true);
+      try {
+        const res = await verifyVendorBankNubanApi({
+          accountNumber: cleanAcct,
+          bankCode,
+          bankName: payoutBankName.trim(),
+        });
+        if (!res.ok || !res.data?.vendor) {
+          setPayoutErrors([res.error || 'Could not verify and persist bank payout details.']);
+          return;
+        }
+        onUpdateVendor(res.data.vendor);
+        setPayoutAccountNumber(cleanAcct);
+        setPayoutAccountName(res.data.accountName || payoutAccountName.trim());
+        setPayoutSavedMsg(
+          `Verified payout bank saved: ${payoutBankName.trim()} · ${cleanAcct} (${res.data.accountName || payoutAccountName.trim()}).`
+        );
+        void loadVendorPayoutSummary();
+        onRefreshState?.();
+      } finally {
+        setSavingPayoutBank(false);
+      }
+      return;
+    }
+
     onUpdateVendor({
       ...vendor,
       payoutBankAccount: {
         bankName: payoutBankName.trim(),
+        bankCode,
         accountNumber: cleanAcct,
         accountName: payoutAccountName.trim(),
         verified: true,
@@ -1393,6 +1710,17 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       `Verified payout bank saved: ${payoutBankName} · ${cleanAcct} (${payoutAccountName.trim()}).`
     );
   };
+
+  const bankSelectOptions = useMemo(() => {
+    const names = Array.from(
+      new Set([
+        ...NIGERIAN_BANKS,
+        ...bankDirectory.map((b) => b.name),
+        ...(vendor.payoutBankAccount?.bankName ? [vendor.payoutBankAccount.bankName] : []),
+      ])
+    );
+    return names;
+  }, [bankDirectory, vendor.payoutBankAccount?.bankName]);
 
   const renderBankPayoutPanel = () => (
     <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
@@ -1425,7 +1753,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             </div>
             <div className="text-[11px] text-[#716B7B]">
               Account Name: {vendor.payoutBankAccount.accountName} · Last updated{' '}
-              {vendor.payoutBankAccount.updatedAt}
+              {vendor.payoutBankAccount.updatedAt || 'Today'}
             </div>
           </div>
           <span className="text-[11px] font-medium text-[#238653]">Active NUBAN</span>
@@ -1446,7 +1774,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleSavePayoutBank} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <form onSubmit={(e) => void handleSavePayoutBank(e)} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block font-medium text-[#211B2B] mb-1">Nigerian Bank</label>
           <select
@@ -1455,7 +1783,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             aria-label="Select Nigerian bank"
             className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#211B2B]"
           >
-            {NIGERIAN_BANKS.map((bank) => (
+            {bankSelectOptions.map((bank) => (
               <option key={bank} value={bank}>
                 {bank}
               </option>
@@ -1488,13 +1816,14 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         </div>
         <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-[11px] text-[#716B7B]">
-            Escrow payouts settle in ₦ after the Vendor Platform Service Fee (up to 1%, currently {vendorFeeRateDisplay}).
+            24-hour settlement payouts settle in ₦ after the Vendor Platform Service Fee ({vendorFeeRuleSummary} per vendor sub-order).
           </span>
           <button
             type="submit"
-            className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-medium min-h-[40px]"
+            disabled={savingPayoutBank}
+            className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-medium min-h-[40px]"
           >
-            Save &amp; Verify Payout Bank
+            {savingPayoutBank ? 'Verifying & Saving...' : 'Save & Verify Payout Bank'}
           </button>
         </div>
       </form>
@@ -1511,7 +1840,8 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     { id: 'products', label: 'Products', icon: Package, badge: vendorListings.length },
     { id: 'orders', label: 'Orders', icon: ClipboardList, badge: openOrdersCount },
     { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMessagesCount },
-    { id: 'holds', label: 'Payments on Hold', icon: CreditCard },
+    { id: 'tools', label: 'Tools', icon: Wrench },
+    { id: 'holds', label: 'Payments & Settlements', icon: CreditCard },
     { id: 'warranties', label: 'Warranties', icon: ShieldCheck, badge: vendorClaims.length },
     { id: 'activity', label: 'Activity & History', icon: Activity, badge: vendorOrders.length + vendorDisputes.length },
     { id: 'evidence', label: 'Foreign-Use Proof', icon: FileCheck },
@@ -1524,12 +1854,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
 
   const shortcuts: { label: string; desc: string; graphic: VendorToolGraphicKey; action: () => void }[] = [
     { label: 'Overview', desc: 'Store performance', graphic: 'overview', action: () => onTabChange('overview') },
-    { label: 'Add Product', desc: 'List verified device', graphic: 'add_product', action: () => { onTabChange('products'); setAddFormMode('grouped'); setShowAddForm(true); } },
-    { label: 'Bulk Accessories', desc: 'Chargers, pouches & gear', graphic: 'bulk_accessories', action: () => { onTabChange('products'); setAddFormMode('accessories'); setShowAddForm(true); } },
+    { label: 'Add Product', desc: '4-stage guided flow', graphic: 'add_product', action: () => { if (onNewProductRoute) { onNewProductRoute(); } else { onTabChange('products'); setAddFormMode('grouped'); setShowAddForm(true); } } },
+    { label: 'Bulk Accessories', desc: 'Chargers, pouches & gear', graphic: 'bulk_accessories', action: () => { if (onNewProductRoute) { setAddFormMode('accessories'); onNewProductRoute(); } else { onTabChange('products'); setAddFormMode('accessories'); setShowAddForm(true); } } },
     { label: 'Manage Products', desc: 'Prices, stock & grades', graphic: 'manage_products', action: () => { onTabChange('products'); setShowAddForm(false); } },
     { label: 'View Orders', desc: 'Dispatch & tracking', graphic: 'orders', action: () => onTabChange('orders') },
     { label: 'Messages', desc: 'Buyer & support chat', graphic: 'messages', action: () => onTabChange('messages') },
-    { label: 'Payments on Hold', desc: 'Financial ledger & NUBAN', graphic: 'holds', action: () => onTabChange('holds') },
+    { label: 'Payments & Settlements', desc: 'Financial ledger & NUBAN', graphic: 'holds', action: () => onTabChange('holds') },
     { label: '3-Month Warranties', desc: 'Active cover & claims', graphic: 'orders', action: () => onTabChange('warranties') },
     { label: 'Activity & History', desc: 'Orders, edits & logs', graphic: 'activity', action: () => onTabChange('activity') },
     { label: 'Foreign-Use Proof', desc: 'Import batch records', graphic: 'evidence', action: () => onTabChange('evidence') },
@@ -1546,40 +1876,70 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
     },
   ];
 
-  const filteredProducts = vendorListings.filter((item) =>
-    productStatusFilter === 'All' ? true : item.status === productStatusFilter
+  const filteredProducts = vendorListings.filter((item) => {
+    const statusOk = productStatusFilter === 'All' ? true : item.status === productStatusFilter;
+    const isPre = item.availabilityType === 'preorder';
+    const fulfillOk =
+      productFulfillmentFilter === 'All'
+        ? true
+        : productFulfillmentFilter === 'preorder'
+        ? isPre
+        : !isPre;
+    return statusOk && fulfillOk;
+  });
+  const readyStockOrdersCount = vendorOrders.filter((o) => o.fulfillmentType !== 'preorder' && o.listing?.availabilityType !== 'preorder').length;
+  const preorderOrdersList = vendorOrders.filter((o) => o.fulfillmentType === 'preorder' || o.listing?.availabilityType === 'preorder');
+  const preorderOrdersCount = preorderOrdersList.length;
+  const preorderDelayedCount = preorderOrdersList.filter((o) => Number(o.delayCount || 0) > 0).length;
+  const preorderListingsCount = vendorListings.filter((l) => l.availabilityType === 'preorder').length;
+  const awaitingSourcingCount = preorderOrdersList.filter(
+    (o) => !o.preorderStage || ['preorder_placed', 'awaiting_sourcing'].includes(o.preorderStage)
+  ).length;
+  const filteredVendorOrders = vendorOrders.filter((o) =>
+    matchesVendorOrderQueue(o, orderQueueFilter)
   );
+  const queueCount = (key: VendorOrderQueueFilter) =>
+    vendorOrders.filter((o) => matchesVendorOrderQueue(o, key)).length;
+
+  const currentSubViewTitle = isNewProductRoute
+    ? 'Add Pre-Owned Product'
+    : selectedProductId && editingListing
+    ? `Edit Product · ${editingListing.title}`
+    : desktopTabs.find((t) => t.id === activeTab)?.label || 'Vendor Section';
+
+  const showSubViewNavBar =
+    activeTab !== 'overview' || isNewProductRoute || Boolean(selectedProductId && editingListing);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-28 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-12 space-y-6">
       {/* Vendor Header */}
-      <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-gradient-to-br from-white via-[#FAF8F4] to-[#F5F0FF] rounded-2xl border border-[#D0BCFC]/75 shadow-sm p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
           <SmartImage
             src={vendor.logo}
             alt={vendor.name}
             category="phones"
-            className="w-12 h-12 rounded-2xl object-cover border border-[#EAE6F0] shrink-0"
+            className="w-12 h-12 rounded-2xl object-cover border border-[#D0BCFC] shrink-0 bg-white"
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold text-[#211B2B] truncate">{vendor.name}</h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] font-medium text-[#211B2B]">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#A981FF]" />
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[#24212B] truncate">{vendor.name}</h1>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#D0BCFC] text-[11px] font-semibold text-[#30102F]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#30102F]" />
                 Approved Vendor
               </span>
               {vendor.vendorNumber && (
-                <span className="font-mono text-[11px] text-[#716B7B]">{vendor.vendorNumber}</span>
+                <span className="font-mono text-[11px] text-[#574D66] tabular-nums">{vendor.vendorNumber}</span>
               )}
             </div>
-            <p className="text-xs text-[#716B7B] flex flex-wrap items-center gap-1.5 mt-0.5">
-              <span className="inline-flex items-center gap-1 text-[#211B2B] font-medium">
-                <MapPin className="w-3.5 h-3.5 text-[#A981FF]" />
+            <p className="text-xs text-[#574D66] flex flex-wrap items-center gap-1.5 mt-0.5 tabular-nums">
+              <span className="inline-flex items-center gap-1 text-[#24212B] font-semibold">
+                <MapPin className="w-3.5 h-3.5 text-[#7E4EF2]" />
                 {vendor.state || inferStateFromLocationText(vendor.location)}
               </span>
               <span>·</span>
               <span className="truncate">{vendor.location}</span>
-              <span>· {vendor.completedOrders} completed orders · {vendor.rating.toFixed(1)}★</span>
+              <span>· {vendor.completedOrders ?? 0} completed orders · {Number(vendor.rating ?? 0).toFixed(1)}★</span>
             </p>
           </div>
         </div>
@@ -1598,8 +1958,12 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
           <button
             type="button"
             onClick={() => {
-              onTabChange('products');
-              setShowAddForm(true);
+              if (onNewProductRoute) {
+                onNewProductRoute();
+              } else {
+                onTabChange('products');
+                setShowAddForm(true);
+              }
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-xs font-medium min-h-[40px]"
           >
@@ -1685,68 +2049,133 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         })}
       </div>
 
-      {/* OVERVIEW: 9 KPIs + 13 Shortcuts */}
+      {/* Consistent Sub-View Back & Dashboard Home Navigation Bar */}
+      {showSubViewNavBar && (
+        <div
+          data-testid="vendor-subview-nav"
+          className="bg-white rounded-2xl border border-[#EAE6F0] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={handleSubViewBack}
+              data-testid="vendor-subview-back-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#A981FF] text-xs font-semibold text-[#30102F] min-h-[44px] shrink-0 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#7E4EF2]" />
+              <span>Back</span>
+            </button>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-[#716B7B]">Vendor Workspace</div>
+              <div className="text-sm font-semibold text-[#30102F] truncate">
+                {currentSubViewTitle}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDashboardHome}
+            data-testid="vendor-dashboard-home-btn"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D0BCFC]/55 hover:bg-[#D0BCFC] text-[#30102F] text-xs font-semibold min-h-[44px] shrink-0 transition-colors"
+          >
+            <LayoutGrid className="w-4 h-4 text-[#7E4EF2]" />
+            <span>Dashboard Home</span>
+          </button>
+        </div>
+      )}
+
+      {/* OVERVIEW: 9 KPIs + 15 Shortcuts */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-3.5">
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Active Products</span>
-              <div className="text-xl font-semibold text-[#211B2B]">{activeListingsCount}</div>
-              <span className="text-[11px] text-[#4A4356]">Live across storefront</span>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 gap-3.5 tabular-nums">
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#5B4F6B]">Active Products</span>
+              <div className="text-xl font-bold text-[#24212B]">{activeListingsCount}</div>
+              <span className="text-[11px] text-[#665E73]">Live across storefront</span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Open Orders</span>
-              <div className="text-xl font-semibold text-[#211B2B]">{openOrdersCount}</div>
-              <span className="text-[11px] text-[#4A4356]">Preparing or in transit</span>
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#5B4F6B]">Open Orders</span>
+              <div className="text-xl font-bold text-[#24212B]">{openOrdersCount}</div>
+              <span className="text-[11px] text-[#665E73]">Preparing or in transit</span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Orders in Inspection</span>
-              <div className="text-xl font-semibold text-[#A981FF]">{inInspectionCount}</div>
-              <span className="text-[11px] text-[#4A4356]">Minimum {platformConfig.inspectionHours}h hold</span>
+            <div className="bg-gradient-to-br from-[#F5F0FF] to-white rounded-2xl border border-[#D0BCFC] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#30102F]">Orders in Inspection</span>
+              <div className="text-xl font-bold text-[#7E4EF2]">{inInspectionCount}</div>
+              <span className="text-[11px] text-[#5B4F6B]">Minimum {platformConfig.inspectionHours}h hold</span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Expected Payout (Clean Holds)</span>
-              <div className="text-xl font-semibold text-[#211B2B]">{formatNaira(expectedCleanPayout)}</div>
-              <span className="text-[11px] text-[#716B7B]">Releases after inspection</span>
+            <div className="bg-gradient-to-br from-[#ECFDF5]/65 to-white rounded-2xl border border-[#A7F3D0] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#1E6B43]">Expected Payout (Clean Holds)</span>
+              <div className="text-xl font-bold text-[#24212B]">{formatNaira(expectedCleanPayout)}</div>
+              <span className="text-[11px] text-[#4A4356]">Releases after inspection</span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Amount Held (Not Available for Withdrawal)</span>
-              <div className="text-xl font-semibold text-[#211B2B]">{formatNaira(heldUnavailableAmount)}</div>
-              <span className="text-[11px] text-[#716B7B]">Protected until delivery + timer</span>
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#5B4F6B]">Amount Held (Protected)</span>
+              <div className="text-xl font-bold text-[#24212B]">{formatNaira(heldUnavailableAmount)}</div>
+              <span className="text-[11px] text-[#665E73]">Protected until delivery + timer</span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Settled Payouts</span>
-              <div className="text-xl font-semibold text-[#211B2B]">{formatNaira(settledTotal)}</div>
-              <span className="text-[11px] text-[#716B7B]">
-                After Vendor Platform Service Fee (Up to 1%)
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#5B4F6B]">Settled Payouts</span>
+              <div className="text-xl font-bold text-[#24212B]">{formatNaira(settledTotal)}</div>
+              <span className="text-[11px] text-[#665E73]">
+                After Vendor Platform Service Fee ({vendorFeeRuleSummary})
               </span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Unread Messages</span>
-              <div className="text-xl font-semibold text-[#A981FF]">{unreadMessagesCount}</div>
-              <span className="text-[11px] text-[#716B7B]">Unified buyer & support threads</span>
+            <div className="bg-gradient-to-br from-[#F5F0FF] to-white rounded-2xl border border-[#D0BCFC] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#30102F]">Unread Messages</span>
+              <div className="text-xl font-bold text-[#7E4EF2]">{unreadMessagesCount}</div>
+              <span className="text-[11px] text-[#5B4F6B]">Unified buyer & support threads</span>
             </div>
             <div
-              className={`rounded-2xl border p-4 space-y-1 ${
+              className={`rounded-2xl border shadow-xs p-4 space-y-1 ${
                 activeDisputesCount > 0 ? 'bg-[#FFF5F5] border-[#FED7D7]' : 'bg-white border-[#EAE6F0]'
               }`}
             >
-              <span className="text-[11px] text-[#716B7B]">Active Disputes</span>
+              <span className="text-[11px] font-semibold text-[#5B4F6B]">Active Disputes</span>
               <div
-                className={`text-xl font-semibold ${
-                  activeDisputesCount > 0 ? 'text-[#C53030]' : 'text-[#211B2B]'
+                className={`text-xl font-bold ${
+                  activeDisputesCount > 0 ? 'text-[#C53030]' : 'text-[#24212B]'
                 }`}
               >
                 {activeDisputesCount}
               </div>
-              <span className="text-[11px] text-[#716B7B]">
+              <span className="text-[11px] text-[#665E73]">
                 {activeDisputesCount > 0 ? 'Payout frozen during review' : 'No open disputes'}
               </span>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-1">
-              <span className="text-[11px] text-[#716B7B]">Customer Rating</span>
-              <div className="text-xl font-semibold text-[#211B2B]">{vendor.rating.toFixed(1)} / 5.0</div>
-              <span className="text-[11px] text-[#716B7B]">Verified orders only</span>
+            <div className="bg-gradient-to-br from-[#FFFBEB]/75 to-white rounded-2xl border border-[#FDE68A] shadow-xs p-4 space-y-1">
+              <span className="text-[11px] font-semibold text-[#784F08]">Customer Rating</span>
+              <div className="text-xl font-bold text-[#24212B]">{Number(vendor.rating ?? 0).toFixed(1)} / 5.0</div>
+              <span className="text-[11px] text-[#5B4F6B]">Verified orders only</span>
+            </div>
+          </div>
+
+          {/* Fulfilment Breakdown Strip (Ready-Stock & Pre-order / Sourcing) */}
+          <div
+            data-testid="vendor-fulfillment-summary"
+            className="grid grid-cols-2 sm:grid-cols-5 gap-3 tabular-nums"
+          >
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-3.5">
+              <span className="text-[11px] text-[#716B7B]">Ready-Stock Orders</span>
+              <div className="text-lg font-bold text-[#24212B]">{readyStockOrdersCount}</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#D0BCFC] p-3.5">
+              <span className="text-[11px] text-[#5B37B7] font-medium">Pre-order Orders</span>
+              <div className="text-lg font-bold text-[#30102F]">{preorderOrdersCount}</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-3.5">
+              <span className="text-[11px] text-[#716B7B]">Pre-order Listings</span>
+              <div className="text-lg font-bold text-[#24212B]">{preorderListingsCount}</div>
+            </div>
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-3.5">
+              <span className="text-[11px] text-[#716B7B]">Awaiting Sourcing</span>
+              <div className="text-lg font-bold text-[#7E4EF2]">{awaitingSourcingCount}</div>
+            </div>
+            <div className={`rounded-2xl border p-3.5 col-span-2 sm:col-span-1 ${preorderDelayedCount > 0 ? 'bg-[#FFF5F5] border-[#FED7D7]' : 'bg-white border-[#EAE6F0]'}`}>
+              <span className="text-[11px] text-[#716B7B]">Delayed Pre-orders</span>
+              <div className={`text-lg font-bold ${preorderDelayedCount > 0 ? 'text-[#C53030]' : 'text-[#24212B]'}`}>
+                {preorderDelayedCount}
+              </div>
             </div>
           </div>
 
@@ -1773,14 +2202,135 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         </div>
       )}
 
+      {/* VENDOR TOOLS WORKSPACE (/vendor/tools) */}
+      {activeTab === 'tools' && (
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5">
+            <h2 className="text-base font-semibold text-[#30102F]">Vendor Tools &amp; Workspace</h2>
+            <p className="text-xs text-[#716B7B] mt-0.5">
+              Access payouts, warranties, import verification batches, storefront settings, and promotional tools.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {[
+              { title: 'Payments & Settlements', desc: 'Escrow holds, Bachs payouts, NUBAN & ledger', graphic: 'holds' as VendorToolGraphicKey, tab: 'holds' as VendorNavTab },
+              { title: '3-Month Warranties', desc: 'Respond to warranty claims & certificates', graphic: 'orders' as VendorToolGraphicKey, tab: 'warranties' as VendorNavTab },
+              { title: 'Activity & History', desc: 'Order logs, edits & audit timeline', graphic: 'activity' as VendorToolGraphicKey, tab: 'activity' as VendorNavTab },
+              { title: 'Foreign-Use Proof', desc: 'Upload import manifests & batch IMEIs', graphic: 'evidence' as VendorToolGraphicKey, tab: 'evidence' as VendorNavTab },
+              { title: 'Promotions & Bundles', desc: 'Create starter packs & vendor discounts', graphic: 'promotions' as VendorToolGraphicKey, tab: 'promotions' as VendorNavTab },
+              { title: 'Storefront Profile', desc: 'Location city/state, policies & pickup desk', graphic: 'storefront' as VendorToolGraphicKey, tab: 'storefront' as VendorNavTab },
+              { title: 'Customer Reviews', desc: 'Verified buyer ratings & feedback', graphic: 'reviews' as VendorToolGraphicKey, tab: 'reviews' as VendorNavTab },
+              { title: 'Marketing Campaigns', desc: 'Co-funded UrPlug campaigns & spotlights', graphic: 'marketing' as VendorToolGraphicKey, tab: 'marketing' as VendorNavTab },
+              { title: 'Store Settings', desc: 'Verification details, alerts & account', graphic: 'settings' as VendorToolGraphicKey, tab: 'settings' as VendorNavTab },
+            ].map((tool) => (
+              <button
+                key={tool.tab}
+                type="button"
+                onClick={() => onTabChange(tool.tab)}
+                className="bg-white rounded-2xl border border-[#EAE6F0] hover:border-[#A981FF] hover:shadow-sm p-4 text-left flex items-start gap-3.5 transition-all min-h-[88px]"
+              >
+                <VendorToolGraphic tool={tool.graphic} />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#30102F]">{tool.title}</div>
+                  <div className="text-xs text-[#716B7B] mt-0.5">{tool.desc}</div>
+                </div>
+              </button>
+            ))}
+            {onViewPublicStorefront && (
+              <button
+                type="button"
+                onClick={() => onViewPublicStorefront(vendor.id)}
+                className="bg-[#FAF8F4] rounded-2xl border border-[#D0BCFC] hover:border-[#A981FF] p-4 text-left flex items-start gap-3.5 transition-all min-h-[88px]"
+              >
+                <VendorToolGraphic tool="public_store" />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[#30102F]">View Public Storefront</div>
+                  <div className="text-xs text-[#4A4356] mt-0.5">Preview what buyers see on UrPlug</div>
+                </div>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* FULL-PAGE /vendor/products/new */}
+      {activeTab === 'products' && isNewProductRoute && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAddFormMode('grouped')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                addFormMode !== 'accessories'
+                  ? 'bg-[#A981FF] text-white border-[#A981FF]'
+                  : 'bg-white text-[#30102F] border-[#EAE6F0] hover:border-[#A981FF]'
+              }`}
+            >
+              4-Stage Guided Product Upload
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddFormMode('accessories')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                addFormMode === 'accessories'
+                  ? 'bg-[#A981FF] text-white border-[#A981FF]'
+                  : 'bg-white text-[#30102F] border-[#EAE6F0] hover:border-[#A981FF]'
+              }`}
+            >
+              Accessories &amp; Gadgets (Bulk Upload)
+            </button>
+          </div>
+          {addFormMode === 'accessories' ? (
+            <VendorBulkAccessoryWizard
+              vendor={vendor}
+              evidenceBatches={evidenceBatches}
+              onPublishAccessories={async (newAccessoryListings) => {
+                if (onAddMultipleListings) {
+                  const res = await onAddMultipleListings(newAccessoryListings);
+                  if (res && res.ok === false) {
+                    return res;
+                  }
+                } else {
+                  for (const item of newAccessoryListings) {
+                    await onAddListing(item);
+                  }
+                }
+                setAddFormSuccess(
+                  `Published ${newAccessoryListings.length} accessory & gadget item(s) directly to your storefront.`
+                );
+                onSelectProductRoute?.(null);
+                return { ok: true, savedCount: newAccessoryListings.length };
+              }}
+              onCancel={() => onSelectProductRoute?.(null)}
+            />
+          ) : (
+            <VendorGuidedProductWizard
+              vendor={vendor}
+              platformConfig={platformConfig}
+              evidenceBatches={evidenceBatches}
+              onPublished={(createdListing, targetStatus) => {
+                setAddFormSuccess(
+                  targetStatus === 'Draft'
+                    ? `Saved "${createdListing.title}" as Draft with ${createdListing.stockQuantity} unit(s).`
+                    : `Published "${createdListing.title}" live with ${createdListing.stockQuantity} Actual Device(s).`
+                );
+                onRefreshState?.();
+                onSelectProductRoute?.(null);
+              }}
+              onCancel={() => onSelectProductRoute?.(null)}
+            />
+          )}
+        </div>
+      )}
+
       {/* PRODUCTS & INVENTORY MANAGEMENT */}
-      {activeTab === 'products' && (
+      {activeTab === 'products' && !isNewProductRoute && !(selectedProductId && editingListing) && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-[#211B2B]">Products & Inventory Management</h2>
               <p className="text-xs text-[#716B7B]">
-                Reorder your storefront display, edit prices or stock in place, pause/resume units, or bulk upload grouped models.
+                Reorder your storefront display, edit prices or stock in place, pause/resume units, or launch guided product upload.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1797,13 +2347,17 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setAddFormMode('grouped');
-                  setShowAddForm((prev) => !prev);
+                  if (onNewProductRoute) {
+                    onNewProductRoute();
+                  } else {
+                    setAddFormMode('grouped');
+                    setShowAddForm((prev) => !prev);
+                  }
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-xs font-medium min-h-[40px]"
               >
                 <Layers className="w-3.5 h-3.5" />
-                {showAddForm ? 'Close Product Upload' : '+ Add New Product (Bulk / Grouped)'}
+                {showAddForm ? 'Close Product Upload' : '+ Add New Product'}
               </button>
             </div>
           </div>
@@ -1846,6 +2400,78 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
               {addFormSuccess}
             </div>
           )}
+
+          {(() => {
+            const rejectedModelNotices = vendorCatalogueRequests
+              .filter((r) => r.status === 'rejected' && (r.provisionalModelId || r.brand))
+              .map((reqItem) => {
+                const linkedListings = vendorListings.filter(
+                  (l) =>
+                    (reqItem.provisionalModelId &&
+                      (l as DeviceListing & { catalogueModelId?: string }).catalogueModelId ===
+                        reqItem.provisionalModelId) ||
+                    (l.brand.toLowerCase() === reqItem.brand.toLowerCase() &&
+                      l.model.toLowerCase() === reqItem.model.toLowerCase())
+                );
+                return { reqItem, linkedListings };
+              })
+              .filter((entry) => entry.linkedListings.length > 0);
+            if (rejectedModelNotices.length === 0) return null;
+            return (
+              <div
+                data-testid="vendor-rejected-model-notice"
+                className="p-4 rounded-2xl bg-[#FFFBEB] border border-[#F59E0B]/40 text-xs text-[#211B2B] space-y-2"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertOctagon className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                  <div className="space-y-1 flex-1">
+                    <div className="font-semibold text-[#92400E]">
+                      Catalogue Model Needs Update (Listings Preserved)
+                    </div>
+                    <p className="text-[11px] text-[#78350F]">
+                      Admin rejected the submitted provisional model entry below. Your existing listing(s) remain preserved and live—update or re-link the model details when convenient.
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-1.5 pl-6">
+                  {rejectedModelNotices.map(({ reqItem, linkedListings }) => (
+                    <div
+                      key={reqItem.id}
+                      className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-white border border-[#FDE68A]"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#211B2B]">
+                          {reqItem.brand} {reqItem.model}
+                        </span>
+                        <span className="text-[#716B7B] ml-1.5">
+                          · {linkedListings.length} listing{linkedListings.length === 1 ? '' : 's'} preserved
+                        </span>
+                        {reqItem.reviewNotes && (
+                          <div className="text-[11px] text-[#92400E] mt-0.5">
+                            Reason: {reqItem.reviewNotes}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = linkedListings[0];
+                          if (onSelectProductRoute && target) {
+                            onSelectProductRoute(target.id);
+                          } else if (target) {
+                            setEditingListing(target);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] border border-[#F59E0B]/40 text-[#92400E] font-semibold min-h-[36px]"
+                      >
+                        Update / Re-link Model
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {inventoryToast && (
             <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B] flex items-center justify-between gap-2">
@@ -1919,16 +2545,22 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 <VendorBulkAccessoryWizard
                   vendor={vendor}
                   evidenceBatches={evidenceBatches}
-                  onPublishAccessories={(newAccessoryListings) => {
+                  onPublishAccessories={async (newAccessoryListings) => {
                     if (onAddMultipleListings) {
-                      onAddMultipleListings(newAccessoryListings);
+                      const res = await onAddMultipleListings(newAccessoryListings);
+                      if (res && res.ok === false) {
+                        return res;
+                      }
                     } else {
-                      newAccessoryListings.forEach((item) => onAddListing(item));
+                      for (const item of newAccessoryListings) {
+                        await onAddListing(item);
+                      }
                     }
                     setAddFormSuccess(
                       `Published ${newAccessoryListings.length} accessory & gadget item(s) directly to your storefront and live marketplace.`
                     );
                     setShowAddForm(false);
+                    return { ok: true, savedCount: newAccessoryListings.length };
                   }}
                   onCancel={() => setShowAddForm(false)}
                 />
@@ -2634,6 +3266,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                     rows={2}
                     value={newIncludedItems}
                     onChange={(e) => setNewIncludedItems(e.target.value)}
+                    placeholder="Device only (list extra items only if genuinely included)"
                     className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
                   />
                 </div>
@@ -2717,6 +3350,28 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 );
               }
             )}
+            <span className="w-px h-6 bg-[#EAE6F0] mx-1 hidden sm:inline-block" aria-hidden="true" />
+            {(
+              [
+                { key: 'All', label: 'All Fulfilment' },
+                { key: 'ready_stock', label: `Ready Stock (${vendorListings.length - preorderListingsCount})` },
+                { key: 'preorder', label: `Pre-order (${preorderListingsCount})` },
+              ] as const
+            ).map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                data-testid={`vendor-listing-fulfillment-filter-${chip.key}`}
+                onClick={() => setProductFulfillmentFilter(chip.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                  productFulfillmentFilter === chip.key
+                    ? 'bg-[#30102F] text-white border-[#30102F]'
+                    : 'bg-[#FAF9FC] text-[#30102F] border-[#D0BCFC]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
           </div>
 
           {/* Products & Inventory Management Table */}
@@ -2858,6 +3513,15 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                               </div>
                               <div className="text-[11px] text-[#716B7B] flex flex-wrap items-center gap-1.5">
                                 <span>
+                                  {item.availabilityType === 'preorder' ? (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-[#30102F] text-white text-[9px] font-semibold uppercase tracking-wide">
+                                      Pre-order
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0] text-[9px] font-semibold uppercase tracking-wide">
+                                      Ready Stock
+                                    </span>
+                                  )}
                                   {item.cosmeticGrade}
                                   {item.variations && item.variations.length > 0
                                     ? ` · ${item.variations.length} variants (From ${formatNaira(getListingStartingPrice(item).price)})`
@@ -3022,11 +3686,25 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                             )}
                             <button
                               type="button"
-                              onClick={() => openEditModal(item)}
+                              onClick={() => {
+                                if (onSelectProductRoute) {
+                                  onSelectProductRoute(item.id);
+                                } else {
+                                  openEditModal(item);
+                                }
+                              }}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0] hover:border-[#A981FF] font-medium text-[#211B2B]"
                             >
                               <Edit3 className="w-3.5 h-3.5 text-[#A981FF]" />
                               Edit
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`vendor-listing-specs-history-${item.id}`}
+                              onClick={() => setExtendedEditListing(item)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#D0BCFC] hover:border-[#A981FF] font-medium text-[#5E3AB8]"
+                            >
+                              Specs &amp; History
                             </button>
                           </div>
                         </td>
@@ -3539,8 +4217,43 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             </div>
           </div>
 
+          <div
+            data-testid="vendor-order-queue-filters"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {(
+              [
+                { key: 'all', label: `All (${vendorOrders.length})` },
+                { key: 'awaiting_action', label: `Awaiting Action (${queueCount('awaiting_action')})` },
+                { key: 'ready_stock', label: `Ready for Delivery (${queueCount('ready_stock')})` },
+                { key: 'preorder', label: `Pre-orders (${queueCount('preorder')})` },
+                { key: 'sourcing', label: `Sourcing (${queueCount('sourcing')})` },
+                { key: 'ready_for_dispatch', label: `Ready for Dispatch (${queueCount('ready_for_dispatch')})` },
+                { key: 'in_transit', label: `In Transit (${queueCount('in_transit')})` },
+                { key: 'delayed', label: `Delayed (${queueCount('delayed')})` },
+                { key: 'completed', label: `Completed (${queueCount('completed')})` },
+                { key: 'cancelled', label: `Cancelled (${queueCount('cancelled')})` },
+                { key: 'disputed', label: `Disputed (${queueCount('disputed')})` },
+              ] as Array<{ key: VendorOrderQueueFilter; label: string }>
+            ).map((q) => (
+              <button
+                key={q.key}
+                type="button"
+                data-testid={`vendor-order-filter-${q.key}`}
+                onClick={() => setOrderQueueFilter(q.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                  orderQueueFilter === q.key
+                    ? 'bg-[#30102F] text-white border-[#30102F]'
+                    : 'bg-[#FAF9FC] text-[#30102F] border-[#EAE6F0] hover:border-[#A981FF]'
+                }`}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+
           <div className="space-y-3">
-            {vendorOrders.map((ord) => {
+            {filteredVendorOrders.map((ord) => {
               const linkedConv = vendorConversations.find((c) => c.orderId === ord.id);
               const isPostDispatch = [
                 'In transit',
@@ -3589,6 +4302,16 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                       {ord.isGift && (
                         <span className="px-2 py-0.5 rounded bg-[#F5F0FF] border border-[#D0BCFC] text-[#7E4EF2] font-semibold">
                           GIFT ORDER · HIDE PRICES
+                        </span>
+                      )}
+                      {(ord.fulfillmentType === 'preorder' || ord.listing?.availabilityType === 'preorder') && (
+                        <span className="px-2 py-0.5 rounded bg-[#30102F] text-white text-[10px] font-semibold">
+                          PRE-ORDER{ord.delayCount ? ` · ${ord.delayCount} DELAY` : ''}
+                        </span>
+                      )}
+                      {isOrderActionRequiredForVendor(ord) && (
+                        <span className="px-2 py-0.5 rounded bg-[#FEF3C7] border border-[#FDE68A] text-[#92400E] text-[10px] font-semibold">
+                          Action Required
                         </span>
                       )}
                     </div>
@@ -3645,8 +4368,17 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                         </div>
                       )}
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
+                  </div>
+                  {(ord.fulfillmentType === 'preorder' || ord.listing?.availabilityType === 'preorder') && (
+                    <div className="pt-2 border-t border-[#EAE6F0]">
+                      <PreorderTimelinePanel
+                        orderId={ord.id}
+                        viewerRole="vendor"
+                        onUpdated={onRefreshState}
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                       {ord.fulfillmentStatus === 'Order placed' && (
                         <button
                           type="button"
@@ -3719,6 +4451,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                         type="button"
                         onClick={() => {
                           setSelectedOrderChatId(linkedConv?.id);
+                          onSelectThreadRoute?.(linkedConv?.id);
                           onTabChange('messages');
                         }}
                         className="px-3 py-1.5 rounded-xl bg-white border border-[#EAE6F0] hover:border-[#A981FF] font-medium text-[#211B2B]"
@@ -3726,7 +4459,6 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                         Open Chat
                       </button>
                     </div>
-                  </div>
 
                   {/* Vendor-Managed Dispatch Form */}
                   {isDispatchOpen && (
@@ -4389,7 +5121,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
           disputes={vendorDisputes}
           warrantyClaims={vendorClaims}
           restrictedUserIds={restrictedUserIds}
-          initialConversationId={selectedOrderChatId}
+          initialConversationId={selectedThreadId || selectedOrderChatId}
           onSendMessage={onSendMessage}
           onFlagOffPlatform={onFlagOffPlatform}
           onViewOrder={onOpenOrderDetail}
@@ -4564,58 +5296,138 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
 
       {/* PAYMENTS ON HOLD — FINANCIAL LEDGER & PAYOUT TRACKING */}
       {activeTab === 'holds' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm p-4 space-y-1">
-              <span className="text-[11px] font-medium text-[#716B7B]">Total Revenue (Gross)</span>
-              <div className="text-xl font-semibold text-[#211B2B] tabular-nums">
-                {formatNaira(financialLedger.totalRevenue)}
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-5 space-y-1.5">
+              <span className="text-xs font-medium text-[#716B7B]">Pending Vendor Payout</span>
+              <div className="text-2xl font-semibold text-[#30102F] tabular-nums">
+                {formatNaira(bachsPayoutSummary?.totalPendingPayoutNaira ?? expectedCleanPayout)}
               </div>
-              <p className="text-[11px] text-[#716B7B]">All non-refunded orders</p>
+              <p className="text-xs text-[#716B7B]">Net payout queued across open orders</p>
             </div>
-            <div className="bg-[#F5F0FF] rounded-2xl border border-[#D0BCFC] shadow-sm p-4 space-y-1">
-              <span className="text-[11px] font-medium text-[#4A4356]">
-                Active Escrow (Under 24h Inspection)
+            <div className="bg-[#D0BCFC]/35 rounded-2xl border border-[#D0BCFC] shadow-xs p-5 space-y-1.5">
+              <span className="text-xs font-medium text-[#30102F]">
+                Funds Held During Inspection
               </span>
-              <div className="text-xl font-semibold text-[#211B2B] tabular-nums">
+              <div className="text-2xl font-semibold text-[#30102F] tabular-nums">
                 {formatNaira(financialLedger.activeEscrowAmount)}
               </div>
-              <p className="text-[11px] text-[#4A4356]">
-                Includes frozen disputes ({formatNaira(financialLedger.frozenDisputeAmount)})
+              <p className="text-xs text-[#30102F]/80 tabular-nums">
+                Frozen disputes: {formatNaira(financialLedger.frozenDisputeAmount)}
               </p>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm p-4 space-y-1">
-              <span className="text-[11px] font-medium text-[#716B7B]">Ready for Payout</span>
-              <div className="text-xl font-semibold text-[#7E4EF2] tabular-nums">
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-5 space-y-1.5">
+              <span className="text-xs font-medium text-[#716B7B]">Released to Vendor</span>
+              <div className="text-2xl font-semibold text-[#7E4EF2] tabular-nums">
                 {formatNaira(financialLedger.readyForPayoutAmount)}
               </div>
-              <p className="text-[11px] text-[#716B7B]">Inspection window cleared</p>
+              <p className="text-xs text-[#716B7B]">Inspection cleared · Queued for Bachs</p>
             </div>
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm p-4 space-y-1">
-              <span className="text-[11px] font-medium text-[#716B7B]">Successfully Settled</span>
-              <div className="text-xl font-semibold text-[#238653] tabular-nums">
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-5 space-y-1.5">
+              <span className="text-xs font-medium text-[#716B7B]">Successfully Paid Out</span>
+              <div className="text-2xl font-semibold text-[#238653] tabular-nums">
                 {formatNaira(financialLedger.settledAmount)}
               </div>
-              <p className="text-[11px] text-[#716B7B]">
-                Disbursed net after Vendor Platform Service Fee ({vendorFeeRateDisplay})
+              <p className="text-xs text-[#716B7B]">
+                Settled to NUBAN after vendor fee
               </p>
             </div>
           </div>
 
           {renderBankPayoutPanel()}
 
-          <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm overflow-hidden">
-            <div className="p-5 pb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE6F0]">
-              <div>
-                <h2 className="text-base font-semibold text-[#211B2B]">
-                  Immutable Transaction History
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs p-5 sm:p-6 space-y-4 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-[#30102F]">
+                  Bachs Daily Payouts &amp; Reserves
                 </h2>
-                <p className="text-[11px] text-[#716B7B]">
-                  Every order reference, gross customer total, Vendor Platform Service Fee (up to 1%, delivery excluded), net expected payout, and disbursement status.
+                <p className="text-xs text-[#716B7B]">
+                  {bachsPayoutSummary?.payoutSchedule ||
+                    'Daily automated Bachs payout after delivery and 24-hour buyer inspection.'}
                 </p>
               </div>
-              <span className="px-2.5 py-1 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-[11px] font-medium text-[#211B2B] tabular-nums">
-                {financialLedger.rows.length} ledger entries
+              <div className="flex flex-wrap gap-2">
+                <span className="px-3 py-1.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F] font-medium text-xs tabular-nums">
+                  Vendor Fee: {vendorFeeRuleSummary}
+                </span>
+                <span className="px-3 py-1.5 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] text-[#4A4356] font-medium text-xs tabular-nums">
+                  {feeConfig?.processingSplitApproved
+                    ? `Gateway Split: ${feeConfig.customerProcessingSharePct ?? 0}% / ${feeConfig.vendorProcessingSharePct ?? 0}% / ${feeConfig.urplugProcessingSharePct ?? 100}%`
+                    : 'Gateway Split: Standard'}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+                <div className="text-xs text-[#716B7B]">Bachs Transfer Fee</div>
+                <div className="font-semibold text-[#30102F] mt-1 font-mono tabular-nums">
+                  {formatNaira(bachsPayoutSummary?.payoutFeeNaira ?? 50)} (
+                  {bachsPayoutSummary?.payoutFeeBearer || 'vendor'} borne)
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+                <div className="text-xs text-[#716B7B]">Active Reserve Hold</div>
+                <div className="font-semibold text-[#30102F] mt-1 font-mono tabular-nums">
+                  {formatNaira(
+                    bachsPayoutSummary?.activeReserveNaira ?? vendor.reserveBalanceNaira ?? 0
+                  )}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+                <div className="text-xs text-[#716B7B]">Post-Payout Refund Offset</div>
+                <div className="font-semibold text-[#30102F] mt-1 font-mono tabular-nums">
+                  {formatNaira(bachsPayoutSummary?.negativeLiabilityNaira ?? 0)}
+                </div>
+              </div>
+            </div>
+
+            {bachsPayoutSummary && bachsPayoutSummary.payoutItems.length > 0 && (
+              <div className="pt-3 border-t border-[#EAE6F0] space-y-2">
+                <div className="text-xs font-semibold text-[#30102F]">
+                  Recent Bachs Payout Batches ({bachsPayoutSummary.payoutItems.length})
+                </div>
+                {bachsPayoutSummary.payoutItems.slice(0, 5).map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="space-x-2">
+                      <span className="font-mono font-semibold text-[#30102F] tabular-nums">
+                        {item.batchId}
+                      </span>
+                      <span className="text-[#716B7B] tabular-nums">
+                        {item.holdIds.length} order(s) · Gateway -{formatNaira(item.processingShareNaira)} · Transfer -
+                        {formatNaira(item.payoutFeeNaira)}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono font-semibold text-[#238653] tabular-nums">
+                        {formatNaira(item.netPayoutNaira)}
+                      </span>
+                      <span className="text-xs capitalize font-medium text-[#4A4356]">
+                        {item.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs overflow-hidden">
+            <div className="p-5 sm:px-6 pb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6F0]">
+              <div className="space-y-0.5">
+                <h2 className="text-base font-semibold text-[#30102F]">
+                  Transaction History
+                </h2>
+                <p className="text-xs text-[#716B7B]">
+                  Itemized ledger per sub-order showing subtotal, vendor fee, gateway share, and net payout.
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] text-xs font-medium text-[#30102F] tabular-nums">
+                {financialLedger.rows.length} entries
               </span>
             </div>
 
@@ -4632,9 +5444,9 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                       <tr className="border-b border-[#EAE6F0] bg-[#FAF9FC] text-[11px] text-[#716B7B]">
                         <th className="py-3 px-4 font-medium">Order Reference</th>
                         <th className="py-3 px-4 font-medium">Device / Item</th>
-                        <th className="py-3 px-4 font-medium text-right">Gross Amount (₦)</th>
+                        <th className="py-3 px-4 font-medium text-right">Eligible Subtotal</th>
                         <th className="py-3 px-4 font-medium text-right">
-                          Vendor Fee (Up to 1%)
+                          Vendor Fee ({vendorFeeRuleSummary})
                         </th>
                         <th className="py-3 px-4 font-medium text-right">Net Expected Payout</th>
                         <th className="py-3 px-4 font-medium">Disbursement Status</th>
@@ -4651,6 +5463,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                               row.disbursementStatus === 'Refunded to Customer'
                             ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
                             : 'bg-[#FAF9FC] border-[#EAE6F0] text-[#211B2B]';
+                        const rowRatePct = `${(row.vendorFeeRate * 100).toFixed(2).replace(/\.?0+$/, '')}%`;
 
                         return (
                           <tr key={row.id} className="hover:bg-[#FAF9FC] transition-colors">
@@ -4675,10 +5488,28 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                               )}
                             </td>
                             <td className="py-3 px-4 align-middle text-right font-medium text-[#211B2B] tabular-nums whitespace-nowrap">
-                              {formatNaira(row.grossAmount)}
+                              <div>{formatNaira(row.eligibleSubtotalNaira)}</div>
+                              {row.grossAmount !== row.eligibleSubtotalNaira && (
+                                <div className="text-[10px] text-[#716B7B]">
+                                  Gross: {formatNaira(row.grossAmount)}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3 px-4 align-middle text-right text-[#716B7B] tabular-nums whitespace-nowrap">
-                              -{formatNaira(row.feeDeduction)}
+                              <div className="font-medium text-[#211B2B]">-{formatNaira(row.feeDeduction)}</div>
+                              <div className="text-[10px] text-[#716B7B]">
+                                {rowRatePct} (raw {formatNaira(row.calculatedBeforeClampNaira)})
+                                {row.clampApplied === 'min'
+                                  ? ' · Min ₦500'
+                                  : row.clampApplied === 'max'
+                                  ? ' · Cap ₦1,800'
+                                  : ''}
+                              </div>
+                              {row.processingShareNaira > 0 && (
+                                <div className="text-[10px] text-[#716B7B]">
+                                  Gateway share: -{formatNaira(row.processingShareNaira)}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3 px-4 align-middle text-right font-semibold text-[#211B2B] tabular-nums whitespace-nowrap">
                               {formatNaira(row.netExpectedPayout)}
@@ -4706,41 +5537,54 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
 
                 {/* Mobile Cards View */}
                 <div className="md:hidden divide-y divide-[#EAE6F0]">
-                  {financialLedger.rows.map((row) => (
-                    <div key={row.id} className="p-4 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onOpenOrderDetail(row.orderId)}
-                          className="font-mono font-semibold text-[#211B2B] hover:text-[#A981FF]"
-                        >
-                          {row.orderNumber} · {row.transactionNumber}
-                        </button>
-                        <span className="px-2 py-0.5 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0] text-[10px] font-medium text-[#211B2B]">
-                          {row.disbursementStatus}
-                        </span>
-                      </div>
-                      <div className="font-medium text-[#211B2B]">{row.deviceTitle}</div>
-                      <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
-                        <div>
-                          <span className="text-[#716B7B] block text-[10px]">Gross</span>
-                          <span className="font-medium text-[#211B2B]">
-                            {formatNaira(row.grossAmount)}
+                  {financialLedger.rows.map((row) => {
+                    const rowRatePct = `${(row.vendorFeeRate * 100).toFixed(2).replace(/\.?0+$/, '')}%`;
+                    return (
+                      <div key={row.id} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onOpenOrderDetail(row.orderId)}
+                            className="font-mono font-semibold text-[#211B2B] hover:text-[#A981FF] text-left"
+                          >
+                            {row.orderNumber} · {row.transactionNumber}
+                          </button>
+                          <span className="px-2 py-0.5 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0] text-[10px] font-medium text-[#211B2B]">
+                            {row.disbursementStatus}
                           </span>
                         </div>
-                        <div>
-                          <span className="text-[#716B7B] block text-[10px]">Vendor Fee</span>
-                          <span className="text-[#716B7B]">-{formatNaira(row.feeDeduction)}</span>
+                        <div className="font-medium text-[#211B2B]">{row.deviceTitle}</div>
+                        <div className="grid grid-cols-3 gap-2 pt-1 tabular-nums">
+                          <div>
+                            <span className="text-[#716B7B] block text-[10px]">Eligible</span>
+                            <span className="font-medium text-[#211B2B]">
+                              {formatNaira(row.eligibleSubtotalNaira)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[#716B7B] block text-[10px]">
+                              Fee ({rowRatePct})
+                            </span>
+                            <span className="text-[#211B2B]">-{formatNaira(row.feeDeduction)}</span>
+                          </div>
+                          <div>
+                            <span className="text-[#716B7B] block text-[10px]">Net Payout</span>
+                            <span className="font-semibold text-[#211B2B]">
+                              {formatNaira(row.netExpectedPayout)}
+                            </span>
+                          </div>
                         </div>
-                        <div>
-                          <span className="text-[#716B7B] block text-[10px]">Net Payout</span>
-                          <span className="font-semibold text-[#211B2B]">
-                            {formatNaira(row.netExpectedPayout)}
-                          </span>
+                        <div className="text-[10px] text-[#716B7B] flex flex-wrap gap-x-2 gap-y-0.5">
+                          <span>Pre-clamp: {formatNaira(row.calculatedBeforeClampNaira)}</span>
+                          {row.clampApplied === 'min' && <span>· Min ₦500 applied</span>}
+                          {row.clampApplied === 'max' && <span>· Max ₦1,800 cap applied</span>}
+                          {row.processingShareNaira > 0 && (
+                            <span>· Gateway share: -{formatNaira(row.processingShareNaira)}</span>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -5030,13 +5874,14 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-medium text-[#211B2B] mb-1">Campaign Type (All 9 Types)</label>
+                <label className="block font-medium text-[#211B2B] mb-1">Campaign Type</label>
                 <select
                   value={campType}
                   onChange={(e) => {
                     const nextType = e.target.value as CampaignType;
                     setCampType(nextType);
                     if (nextType === 'free_delivery') setCampDiscountType('free_delivery');
+                    else if (nextType === 'discounted_delivery') setCampDiscountType('fixed');
                     else if (nextType === 'cashback') setCampDiscountType('cashback');
                     else if (nextType === 'free_gift_accessory') setCampDiscountType('free_gift');
                     else setCampDiscountType('percentage');
@@ -5049,6 +5894,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   <option value="starter_pack">Starter Pack Bundle</option>
                   <option value="flash_sale">Flash Sale</option>
                   <option value="free_delivery">Free Delivery Campaign</option>
+                  <option value="discounted_delivery">Discounted Delivery Offer</option>
                   <option value="combo_deal">Combo / Bundle Deal</option>
                   <option value="free_gift_accessory">Free Gift Accessory</option>
                   <option value="buy_more_save_more">Buy More Save More (Multi-Qty)</option>
@@ -5111,9 +5957,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 </div>
               )}
 
-              {campType === 'free_delivery' && (
+              {(campType === 'free_delivery' || campType === 'discounted_delivery') && (
                 <div>
-                  <label className="block font-medium text-[#211B2B] mb-1">Min Order for Free Delivery (₦)</label>
+                  <label className="block font-medium text-[#211B2B] mb-1">
+                    Min Order for {campType === 'free_delivery' ? 'Free' : 'Discounted'} Delivery (₦)
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -5597,6 +6445,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       {activeTab === 'storefront' && (
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
           <h2 className="text-base font-semibold text-[#211B2B]">Storefront & Pickup Policy</h2>
+          {storeError && (
+            <div className="p-3 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030]">
+              {storeError}
+            </div>
+          )}
           {storeSaved && (
             <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
               Storefront details saved cleanly.
@@ -5688,23 +6541,53 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                onUpdateVendor({
-                  ...vendor,
+              disabled={savingStorefront}
+              onClick={async () => {
+                setStoreError(null);
+                setStoreSaved(false);
+                const payload = {
                   state: storeState,
                   location: storeLocation.trim() || vendor.location,
                   description: storeDesc,
                   warrantyPolicy: storeWarranty,
                   deliveryPolicy: storeDelivery,
                   offersPickup: storeOffersPickup,
-                  pickupLocation: storePickupLoc,
+                  pickupLocation: storeOffersPickup ? storePickupLoc.trim() || null : null,
+                };
+                if (getAuthSessionToken()) {
+                  setSavingStorefront(true);
+                  try {
+                    const res = await updateVendorStorefrontApi(payload);
+                    if (!res.ok) {
+                      setStoreError(res.error || 'Could not save storefront settings.');
+                      return;
+                    }
+                    onUpdateVendor(
+                      res.data?.vendor || {
+                        ...vendor,
+                        ...payload,
+                        pickupLocation: payload.pickupLocation ?? undefined,
+                      }
+                    );
+                    setStoreSaved(true);
+                    onRefreshState?.();
+                    setTimeout(() => setStoreSaved(false), 3000);
+                  } finally {
+                    setSavingStorefront(false);
+                  }
+                  return;
+                }
+                onUpdateVendor({
+                  ...vendor,
+                  ...payload,
+                  pickupLocation: payload.pickupLocation ?? undefined,
                 });
                 setStoreSaved(true);
                 setTimeout(() => setStoreSaved(false), 2000);
               }}
-              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-medium"
+              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-medium"
             >
-              Save Storefront Settings
+              {savingStorefront ? 'Saving...' : 'Save Storefront Settings'}
             </button>
           </div>
 
@@ -5799,7 +6682,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3 text-xs">
           <h2 className="text-base font-semibold text-[#211B2B]">Verified Customer Reviews</h2>
           <p className="text-[#716B7B]">
-            Average score: <strong className="text-[#211B2B]">{vendor.rating.toFixed(1)}★</strong> from {vendor.completedOrders} completed orders.
+            Average score: <strong className="text-[#211B2B]">{Number(vendor.rating ?? 0).toFixed(1)}★</strong> from {vendor.completedOrders ?? 0} completed orders.
           </p>
           {(vendor.reviews || []).length === 0 ? (
             <div className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-[#4A4356]">
@@ -5822,36 +6705,155 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       {/* MARKETING WITH URPLUG */}
       {activeTab === 'marketing' && (
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
-          <h2 className="text-base font-semibold text-[#211B2B]">Marketing with UrPlug</h2>
-          <p className="text-[#716B7B]">
-            Apply to participate in marketplace-wide featured deals with clear stock and discount commitments.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-[#211B2B]">Marketing with UrPlug</h2>
+              <p className="text-[#716B7B]">
+                Apply to participate in marketplace-wide featured deals with clear stock and discount commitments.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onTabChange('promotions')}
+              className="px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] text-[#211B2B] font-medium"
+            >
+              Open Full Campaign Centre
+            </button>
+          </div>
+          {collabError && (
+            <div className="p-3 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030]">
+              {collabError}
+            </div>
+          )}
           {collabFeedback && (
             <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
               {collabFeedback}
             </div>
           )}
-          <div className="space-y-3">
-            {campaigns.map((c) => (
-              <div key={c.id} className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] flex flex-wrap justify-between items-center gap-3">
-                <div>
-                  <div className="font-semibold text-[#211B2B]">{c.campaignType} — {c.listingTitle}</div>
-                  <div className="text-[#716B7B]">{c.objective} · {c.promotionalStock} units</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCampaigns((prev) =>
-                      prev.map((x) => (x.id === c.id ? { ...x, status: 'Submitted' } : x))
-                    );
-                    setCollabFeedback(`Updated campaign "${c.campaignType}" status to Submitted.`);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-[#A981FF] text-white font-medium"
+          {getAuthSessionToken() && vendorCampaigns.length > 0 && (
+            <div className="space-y-2">
+              <div className="font-semibold text-[#211B2B]">Active Storefront Campaigns (Persisted)</div>
+              {vendorCampaigns.map((vc) => (
+                <div
+                  key={vc.id}
+                  className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] flex flex-wrap justify-between items-center gap-3"
                 >
-                  {c.status === 'Active' ? 'Active Campaign' : 'Renew Participation'}
-                </button>
-              </div>
-            ))}
+                  <div>
+                    <div className="font-semibold text-[#211B2B]">
+                      {vc.title}{' '}
+                      <span className="ml-1.5 px-2 py-0.5 rounded bg-[#F5F0FF] border border-[#D0BCFC] text-[10px] uppercase">
+                        {vc.status}
+                      </span>
+                    </div>
+                    <div className="text-[#716B7B]">
+                      {vc.campaignType.replace(/_/g, ' ')} ·{' '}
+                      {vc.discountType === 'percentage'
+                        ? `${vc.discountValue}% off`
+                        : vc.discountType === 'fixed'
+                        ? `${formatNaira(vc.discountValue)} off`
+                        : vc.discountType.replace(/_/g, ' ')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleToggleVendorCampaignStatus(
+                        vc.id,
+                        vc.status === 'active' ? 'paused' : 'active'
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-xl border border-[#EAE6F0] bg-white hover:border-[#A981FF] font-medium text-[#211B2B]"
+                  >
+                    {vc.status === 'active' ? 'Pause Campaign' : 'Activate Campaign'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="space-y-3">
+            {campaigns.map((c) => {
+              const existingPersisted = vendorCampaigns.find(
+                (vc) =>
+                  vc.title.toLowerCase().includes(c.campaignType.toLowerCase()) ||
+                  vc.title.toLowerCase().includes(c.listingTitle.toLowerCase())
+              );
+              const isApplied = Boolean(existingPersisted) || c.status === 'Submitted';
+              return (
+                <div
+                  key={c.id}
+                  className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] flex flex-wrap justify-between items-center gap-3"
+                >
+                  <div>
+                    <div className="font-semibold text-[#211B2B]">
+                      {c.campaignType} — {c.listingTitle}
+                    </div>
+                    <div className="text-[#716B7B]">
+                      {c.objective} · {c.promotionalStock} units
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submittingCollabId === c.id}
+                    onClick={async () => {
+                      setCollabError(null);
+                      setCollabFeedback(null);
+                      if (getAuthSessionToken()) {
+                        setSubmittingCollabId(c.id);
+                        try {
+                          const mappedType:
+                            | 'discount_blitz'
+                            | 'free_accessory'
+                            | 'featured_deals'
+                            | 'weekend_shopping' =
+                            c.campaignType.toLowerCase().includes('weekend')
+                              ? 'weekend_shopping'
+                              : c.campaignType.toLowerCase().includes('free') ||
+                                c.campaignType.toLowerCase().includes('accessory')
+                              ? 'free_accessory'
+                              : c.campaignType.toLowerCase().includes('flash') ||
+                                c.campaignType.toLowerCase().includes('discount')
+                              ? 'discount_blitz'
+                              : 'featured_deals';
+                          const res = await submitVendorPromotionApi({
+                            title: `${c.campaignType} — ${c.listingTitle}`.slice(0, 120),
+                            campaignType: mappedType,
+                            discountType: 'percentage',
+                            discountValue: 5,
+                          });
+                          if (!res.ok) {
+                            setCollabError(res.error || 'Could not submit campaign participation.');
+                            return;
+                          }
+                          setCampaigns((prev) =>
+                            prev.map((x) => (x.id === c.id ? { ...x, status: 'Submitted' } : x))
+                          );
+                          setCollabFeedback(
+                            `Submitted and activated "${c.campaignType}" campaign on your storefront.`
+                          );
+                          await loadVendorCampaigns();
+                        } finally {
+                          setSubmittingCollabId(null);
+                        }
+                        return;
+                      }
+                      setCampaigns((prev) =>
+                        prev.map((x) => (x.id === c.id ? { ...x, status: 'Submitted' } : x))
+                      );
+                      setCollabFeedback(`Updated campaign "${c.campaignType}" status to Submitted.`);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-medium"
+                  >
+                    {submittingCollabId === c.id
+                      ? 'Submitting...'
+                      : isApplied
+                      ? 'Submitted / Active'
+                      : c.status === 'Active'
+                      ? 'Join Featured Campaign'
+                      : 'Renew Participation'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -5859,6 +6861,13 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
       {/* SETTINGS TAB */}
       {activeTab === 'settings' && (
         <div className="space-y-4">
+          <VendorAvailabilityPanel vendorId={vendor.id} />
+          <VendorSameDayRulesPanel vendorId={vendor.id} />
+          <VendorDeliverySettingsPanel
+            vendorId={vendor.id}
+            defaultState={vendor.state || 'Lagos State'}
+            defaultCity={(vendor as any).city || ''}
+          />
           <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3 text-xs">
             <div className="flex items-center gap-2">
               <MapPin className="w-4 h-4 text-[#A981FF]" />
@@ -5869,6 +6878,11 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             <p className="text-[#716B7B]">
               All of your active product listings automatically display this Nigerian state badge so local customers can find and filter your stock.
             </p>
+            {locationError && (
+              <div className="p-3 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030]">
+                {locationError}
+              </div>
+            )}
             {settingsLocationSaved && (
               <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
                 Business state updated across your storefront and active listings.
@@ -5913,19 +6927,160 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => {
-                onUpdateVendor({
-                  ...vendor,
+              disabled={savingLocation}
+              onClick={async () => {
+                setLocationError(null);
+                setSettingsLocationSaved(false);
+                const payload = {
                   state: storeState,
                   location: storeLocation.trim() || vendor.location,
+                };
+                if (getAuthSessionToken()) {
+                  setSavingLocation(true);
+                  try {
+                    const res = await updateVendorStorefrontApi(payload);
+                    if (!res.ok) {
+                      setLocationError(res.error || 'Could not update business location.');
+                      return;
+                    }
+                    onUpdateVendor(res.data?.vendor || { ...vendor, ...payload });
+                    setSettingsLocationSaved(true);
+                    onRefreshState?.();
+                    setTimeout(() => setSettingsLocationSaved(false), 3000);
+                  } finally {
+                    setSavingLocation(false);
+                  }
+                  return;
+                }
+                onUpdateVendor({
+                  ...vendor,
+                  ...payload,
                 });
                 setSettingsLocationSaved(true);
                 setTimeout(() => setSettingsLocationSaved(false), 2000);
               }}
-              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-medium"
+              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-medium"
             >
-              Update Business Location
+              {savingLocation ? 'Saving...' : 'Update Business Location'}
             </button>
+          </div>
+
+          {/* Operating Model & Pre-order Sourcing Capabilities */}
+          <div
+            data-testid="vendor-operating-model-card"
+            className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-3 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-[#A981FF]" />
+                <h2 className="text-base font-semibold text-[#211B2B]">
+                  Operating Model &amp; Pre-order Capabilities
+                </h2>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                  operatingProfile?.preorderEnabled
+                    ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
+                    : 'bg-[#FAF9FC] text-[#4A4356] border border-[#EAE6F0]'
+                }`}
+              >
+                {operatingProfile?.preorderEnabled ? 'Pre-order Approved' : 'Ready Stock Only (Locked)'}
+              </span>
+            </div>
+            <p className="text-[#716B7B]">
+              Current model:{' '}
+              <strong className="text-[#30102F] capitalize">
+                {(operatingProfile?.operatingModel || (vendor as any).operatingModel || 'available_for_delivery').replace(/_/g, ' ')}
+              </strong>{' '}
+              · Country: <strong>{operatingProfile?.country || 'Nigeria'}</strong> · Programme CAC Policy:{' '}
+              <strong>Required for eligible vendors (overseas entity/representative subject to legal review)</strong>.
+              {operatingProfile?.operatingModelRequestStatus === 'pending' && (
+                <span className="block mt-1 text-[#5B37B7] font-medium">
+                  Pending admin review for requested model:{' '}
+                  {operatingProfile.requestedOperatingModel?.replace(/_/g, ' ')}
+                </span>
+              )}
+            </p>
+            {reqFeedback && (
+              <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F]">
+                {reqFeedback}
+              </div>
+            )}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setReqFeedback(null);
+                setReqBusy(true);
+                try {
+                  const res = await requestVendorOperatingModelApi({
+                    requestedOperatingModel: reqModel,
+                    country: reqCountry.trim() || 'Nigeria',
+                    sourcingRegions: reqRegions
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                    nigerianPartnerName: reqPartnerName.trim() || undefined,
+                    notes: reqNotes.trim(),
+                  });
+                  if (!res.ok) {
+                    setReqFeedback(res.error || 'Could not submit operating-model request.');
+                    return;
+                  }
+                  if (res.data?.profile) setOperatingProfile(res.data.profile);
+                  setReqNotes('');
+                  setReqFeedback('Request submitted to Admin Compliance. Pre-order access stays locked until approved.');
+                } finally {
+                  setReqBusy(false);
+                }
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#EAE6F0]"
+            >
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Request Model</label>
+                <select
+                  value={reqModel}
+                  onChange={(e) => setReqModel(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                >
+                  <option value="available_for_delivery">Ready for Delivery</option>
+                  <option value="preorder_only">Pre-order / Sourcing</option>
+                  <option value="hybrid">Both (Ready for Delivery &amp; Pre-order)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-[#211B2B] mb-1">Sourcing Regions (comma-separated)</label>
+                <input
+                  type="text"
+                  value={reqRegions}
+                  onChange={(e) => setReqRegions(e.target.value)}
+                  placeholder="e.g. Shenzhen, Dubai, London"
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-medium text-[#211B2B] mb-1">
+                  Compliance Note / Sourcing Capability Description
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={10}
+                  value={reqNotes}
+                  onChange={(e) => setReqNotes(e.target.value)}
+                  placeholder="Describe your supplier network, lead times, and fulfilment workflow..."
+                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={reqBusy}
+                  className="px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold disabled:opacity-50"
+                >
+                  {reqBusy ? 'Submitting...' : 'Request Operating Model Review'}
+                </button>
+              </div>
+            </form>
           </div>
 
           <form
@@ -6064,8 +7219,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                 )}
               </div>
               <div>
-                <strong className="text-[#211B2B]">Vendor Platform Service Fee:</strong> Up to 1% (currently{' '}
-                {vendorFeeRateDisplay}) deducted on eligible product subtotal (delivery charges excluded)
+                <strong className="text-[#211B2B]">Vendor Platform Service Fee:</strong> {vendorFeeRuleSummary} deducted per vendor sub-order on eligible merchandise subtotal (delivery charges excluded)
               </div>
               <div>
                 <strong className="text-[#211B2B]">Inspection Floor:</strong> Minimum {platformConfig.inspectionHours} hours after verified delivery or pickup
@@ -6090,35 +7244,55 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
         </div>
       )}
 
-      {/* PRICE / STOCK / VARIATION EDIT MODAL */}
-      {editingListing && (
+      {/* FULL-PAGE /vendor/products/:id OR FALLBACK EDIT PAGE */}
+      {editingListing && (activeTab === 'products' || !onSelectProductRoute) && (
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Edit listing price and stock"
-          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto"
+          className={
+            selectedProductId && onSelectProductRoute
+              ? 'space-y-4'
+              : 'fixed inset-0 z-[70] bg-black/45 flex items-center justify-center p-4 overflow-y-auto'
+          }
         >
           <form
             onSubmit={handleSaveListingEdits}
-            className="bg-white w-full max-w-2xl rounded-2xl border border-[#EAE6F0] shadow-xl p-5 space-y-4 text-xs my-auto"
+            className={
+              selectedProductId && onSelectProductRoute
+                ? 'bg-white w-full rounded-2xl border border-[#EAE6F0] shadow-xs p-5 space-y-4 text-xs'
+                : 'bg-white w-full max-w-2xl rounded-2xl border border-[#EAE6F0] shadow-xl p-5 space-y-4 text-xs my-auto'
+            }
           >
             <div className="flex items-center justify-between border-b border-[#EAE6F0] pb-3">
               <div>
-                <h3 className="text-sm font-semibold text-[#211B2B]">Update Price, Configurations &amp; Stock</h3>
+                <h3 className="text-sm font-semibold text-[#211B2B]">
+                  {selectedProductId ? 'Edit Product & Actual Devices' : 'Update Price, Configurations & Stock'}
+                </h3>
                 <p className="text-[#716B7B] truncate max-w-md">{editingListing.title}</p>
               </div>
               <button
                 type="button"
-                onClick={() => setEditingListing(null)}
-                className="p-1.5 rounded-lg text-[#716B7B] hover:bg-[#FAF9FC]"
-                aria-label="Close edit modal"
+                onClick={() => {
+                  if (selectedProductId && onSelectProductRoute) {
+                    onSelectProductRoute(null);
+                  } else {
+                    setEditingListing(null);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#EAE6F0] text-[#30102F] hover:bg-[#FAF9FC] font-medium"
+                aria-label="Back to products"
               >
-                <X className="w-4 h-4" />
+                {selectedProductId ? '← Back to Products' : <X className="w-4 h-4" />}
               </button>
             </div>
 
-            <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]">
-              Existing placed orders keep their original purchase price and product snapshot safely.
+            <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B] flex flex-wrap items-center justify-between gap-2">
+              <span>Existing placed orders keep their original purchase price and product snapshot safely.</span>
+              <button
+                type="button"
+                onClick={() => setExtendedEditListing(editingListing)}
+                className="px-3 py-1.5 rounded-lg bg-white border border-[#A981FF] text-[#5E3AB8] font-semibold hover:bg-[#FAF8F4]"
+              >
+                Specs, Preorder &amp; Change History
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -6395,19 +7569,36 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-medium text-[#211B2B]">{col} ({urls.length})</span>
                         <label className="cursor-pointer text-[10px] font-medium text-[#7E4EF2] hover:underline">
-                          + Upload
+                          {uploadingModalPhotoCol === col ? 'Uploading...' : '+ Upload'}
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/png,image/jpeg,image/webp"
                             className="sr-only"
                             onChange={(e) => {
                               const f = e.target.files?.[0];
                               if (!f) return;
-                              const url = URL.createObjectURL(f);
-                              setEditColorImages((prev) => ({
-                                ...prev,
-                                [col]: [...(prev[col] || []), url],
-                              }));
+                              setUploadingModalPhotoCol(col);
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const raw = String(reader.result || '');
+                                const commaIdx = raw.indexOf(',');
+                                const imageBase64 = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+                                void uploadPublicImageApi({
+                                  imageBase64,
+                                  mimeType: f.type || 'image/jpeg',
+                                  fileName: f.name || 'product-photo.jpg',
+                                  category: 'catalog_photo',
+                                }).then((res) => {
+                                  setUploadingModalPhotoCol(null);
+                                  if (res.ok && res.data?.url) {
+                                    setEditColorImages((prev) => ({
+                                      ...prev,
+                                      [col]: [...(prev[col] || []), res.data!.url],
+                                    }));
+                                  }
+                                });
+                              };
+                              reader.readAsDataURL(f);
                             }}
                           />
                         </label>
@@ -6514,10 +7705,92 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
               </div>
             )}
 
+            {/* Physical Actual Devices (device_units) on /vendor/products/:id */}
+            {editingListing && (loadingEditUnits || editingListingUnits.length > 0) && (
+              <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-[#30102F]">
+                    Actual Devices Attached ({editingListingUnits.length})
+                  </div>
+                  {unitEditToast && (
+                    <span className="text-[11px] font-medium text-[#238653]">{unitEditToast}</span>
+                  )}
+                </div>
+                {loadingEditUnits ? (
+                  <div className="text-[11px] text-[#716B7B]">Loading individual physical units...</div>
+                ) : (
+                  <div className="space-y-2">
+                    {editingListingUnits.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-2.5 rounded-xl bg-white border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#30102F]">
+                            {u.unitCode} · {u.configurationKey} · {u.cosmeticGrade}
+                          </div>
+                          <div className="text-[11px] text-[#716B7B] font-mono">
+                            {u.imeiMasked} · {u.unitStatus}
+                            {u.batteryHealth ? ` · Battery ${u.batteryHealth}%` : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="number"
+                            min={1000}
+                            defaultValue={u.unitPriceNaira}
+                            aria-label={`Price for ${u.unitCode}`}
+                            onBlur={(e) => {
+                              const nextPrice = Number(e.target.value);
+                              if (!Number.isFinite(nextPrice) || nextPrice < 1000 || nextPrice === u.unitPriceNaira) {
+                                return;
+                              }
+                              void updateVendorUnitApi(u.id, { unitPriceNaira: Math.round(nextPrice) }).then((res) => {
+                                if (res.ok) {
+                                  setUnitEditToast(`Updated ${u.unitCode} price to ${formatNaira(nextPrice)}.`);
+                                  onRefreshState?.();
+                                }
+                              });
+                            }}
+                            className="w-28 px-2 py-1 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] font-mono font-semibold text-[#30102F]"
+                          />
+                          {u.unitStatus === 'available' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void updateVendorUnitApi(u.id, { unitStatus: 'archived' }).then((res) => {
+                                  if (res.ok) {
+                                    setEditingListingUnits((prev) =>
+                                      prev.map((x) => (x.id === u.id ? { ...x, unitStatus: 'archived' } : x))
+                                    );
+                                    setUnitEditToast(`${u.unitCode} archived; derived stock recalculated.`);
+                                    onRefreshState?.();
+                                  }
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-medium"
+                            >
+                              Archive Unit
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setEditingListing(null)}
+                onClick={() => {
+                  if (selectedProductId && onSelectProductRoute) {
+                    onSelectProductRoute(null);
+                  } else {
+                    setEditingListing(null);
+                  }
+                }}
                 className="px-4 py-2 rounded-xl border border-[#EAE6F0] text-[#211B2B]"
               >
                 Cancel
@@ -6532,6 +7805,15 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
           </form>
         </div>
       )}
+
+      <ListingExtendedEditModal
+        listing={extendedEditListing}
+        onClose={() => setExtendedEditListing(null)}
+        onSaved={() => {
+          setInventoryToast('Listing details updated — past order snapshots remain unchanged.');
+          void onRefreshState?.();
+        }}
+      />
     </div>
   );
 };

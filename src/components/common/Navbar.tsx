@@ -33,12 +33,14 @@ import {
 } from 'lucide-react';
 import { AppNotification, CategoryConfig, DemoRole } from '../../types/marketplace';
 import { Logo } from './Logo';
+import { SculptedIconBadge } from './SculptedIconBadge';
 
 export type VendorNavTab =
   | 'overview'
   | 'products'
   | 'orders'
   | 'messages'
+  | 'tools'
   | 'activity'
   | 'storefront'
   | 'promotions'
@@ -54,6 +56,7 @@ interface NavbarProps {
   activeView: string;
   customerSubScreen?: string;
   isCartOpen?: boolean;
+  hideVendorMobileNav?: boolean;
   onNavigate: (view: string, extra?: any) => void;
   activeCategories: CategoryConfig[];
   cartCount: number;
@@ -84,6 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeView,
   customerSubScreen = 'overview',
   isCartOpen = false,
+  hideVendorMobileNav = false,
   onNavigate,
   activeCategories,
   cartCount,
@@ -92,6 +96,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSearchChange,
   onOpenSearchOverlay,
   onOpenProtectionModal,
+  onOpenHowItWorksModal,
   onOpenAuthModal,
   onSignOut,
   notifications = [],
@@ -107,7 +112,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectVendorTab,
 }) => {
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [vendorMoreOpen, setVendorMoreOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifFilter, setNotifFilter] = useState<'all' | 'deals' | 'orders' | 'messages'>('all');
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
@@ -212,7 +216,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isCategoryRoute = activeCategories.some((c) => c.id === activeView);
 
   const handleVendorTab = (tab: VendorNavTab) => {
-    setVendorMoreOpen(false);
     if (onSelectVendorTab) {
       onSelectVendorTab(tab);
     }
@@ -256,7 +259,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             {/* Desktop Search */}
-            <div className="hidden md:flex flex-1 min-w-[200px] xl:min-w-[260px] max-w-md mx-2">
+            <div className="hidden md:flex flex-1 min-w-[120px] xl:min-w-[160px] max-w-sm mx-1.5">
               <div className="relative w-full">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#716B7B] pointer-events-none" />
                 <input
@@ -278,7 +281,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Desktop Navigation */}
             <nav
               aria-label="Main navigation"
-              className="hidden lg:flex items-center gap-4 whitespace-nowrap shrink-0"
+              className="hidden lg:flex items-center gap-2.5 xl:gap-3 whitespace-nowrap shrink-0"
             >
               <button
                 type="button"
@@ -439,15 +442,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               )}
 
-              {currentRole === 'visitor' && (
-                <button
-                  type="button"
-                  onClick={onOpenProtectionModal}
-                  className="text-sm font-medium text-[#716B7B] hover:text-[#A981FF] flex items-center gap-1"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  Protection
-                </button>
+              {(currentRole === 'visitor' || currentRole === 'buyer') && (
+                <div className="hidden xl:flex items-center gap-2.5 pl-2 border-l border-[#EAE6F0]">
+                  <button
+                    type="button"
+                    data-testid="navbar-how-it-works-btn"
+                    onClick={onOpenHowItWorksModal}
+                    className="text-xs font-medium text-[#4A4356] hover:text-[#7E4EF2] transition-colors"
+                  >
+                    How It Works
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="navbar-protection-btn"
+                    onClick={onOpenProtectionModal}
+                    className="text-xs font-medium text-[#4A4356] hover:text-[#7E4EF2] flex items-center gap-1 transition-colors"
+                  >
+                    <SculptedIconBadge kind="shieldCheck" size="xs" />
+                    Buyer Protection
+                  </button>
+                </div>
               )}
             </nav>
 
@@ -670,11 +684,11 @@ export const Navbar: React.FC<NavbarProps> = ({
                   type="button"
                   aria-label="Open cart"
                   onClick={onOpenCart}
-                  className="relative p-2 rounded-xl text-[#4A4356] hover:bg-[#FAF9FC] hover:text-[#A981FF] transition-colors min-w-[40px] min-h-[40px] flex items-center justify-center"
+                  className="hidden md:flex relative p-2 rounded-xl text-[#4A4356] hover:bg-[#FAF9FC] hover:text-[#A981FF] transition-colors min-w-[44px] min-h-[44px] items-center justify-center"
                 >
                   <ShoppingCart className="w-5 h-5" />
                   {cartCount > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#A981FF] text-white text-[10px] font-medium flex items-center justify-center">
+                    <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#A981FF] text-white text-[10px] font-medium flex items-center justify-center tabular-nums">
                       {cartCount}
                     </span>
                   )}
@@ -695,10 +709,52 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Upper Mobile Storefront Strip: keeps How It Works, Protection, and Guides one tap away */}
+        {(currentRole === 'visitor' || currentRole === 'buyer') && (
+          <nav
+            aria-label="Upper marketplace quick links"
+            className="lg:hidden border-t border-[#EAE6F0] bg-[#FAF8F4] px-3 py-1.5 flex items-center gap-3 overflow-x-auto no-scrollbar text-[11px] font-medium text-[#30102F]"
+          >
+            <button
+              type="button"
+              onClick={onOpenHowItWorksModal}
+              className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+            >
+              How It Works
+            </button>
+            <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={onOpenProtectionModal}
+              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+            >
+              <SculptedIconBadge kind="shieldCheck" size="xs" />
+              Buyer Protection
+            </button>
+            <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onNavigate('resources')}
+              className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+            >
+              Buyer Guides
+            </button>
+            <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onNavigate('vendors')}
+              className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+            >
+              Verified Vendors
+            </button>
+          </nav>
+        )}
       </header>
 
       {/* FLOATING PILL MOBILE BOTTOM NAVIGATION */}
       {isApprovedVendor ? (
+        !hideVendorMobileNav ? (
         <nav
           aria-label="Vendor mobile navigation"
           className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-4 right-4 z-[60] rounded-full bg-white/95 backdrop-blur-md shadow-2xl border border-[#EAE6F0] py-2 px-4 flex items-center justify-around"
@@ -840,18 +896,31 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setVendorMoreOpen(true)}
-            className="flex-1 flex flex-col items-center justify-center py-1.5 px-1.5 rounded-full text-[10px] font-medium text-[#716B7B]"
+            data-testid="vendor-mobile-tools-tab"
+            onClick={() => handleVendorTab('tools')}
+            className={`flex-1 flex flex-col items-center justify-center py-1.5 px-1.5 rounded-full text-[10px] font-medium transition-all ${
+              activeView === 'seller_dashboard' && vendorTab === 'tools'
+                ? 'text-[#A981FF] bg-[#F5F0FF]'
+                : 'text-[#716B7B]'
+            }`}
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5 mb-0.5" fill="none" aria-hidden="true">
-              <circle cx="12" cy="12" r="8.5" fill="#F2EFF7" stroke="#716B7B" strokeWidth="1.5" />
-              <circle cx="8.5" cy="12" r="1.2" fill="#716B7B" />
-              <circle cx="12" cy="12" r="1.2" fill="#716B7B" />
-              <circle cx="15.5" cy="12" r="1.2" fill="#716B7B" />
+              <circle
+                cx="12"
+                cy="12"
+                r="8.5"
+                fill={activeView === 'seller_dashboard' && vendorTab === 'tools' ? '#D0BCFC' : '#F2EFF7'}
+                stroke={activeView === 'seller_dashboard' && vendorTab === 'tools' ? '#A981FF' : '#716B7B'}
+                strokeWidth="1.5"
+              />
+              <circle cx="8.5" cy="12" r="1.2" fill={activeView === 'seller_dashboard' && vendorTab === 'tools' ? '#7E4EF2' : '#716B7B'} />
+              <circle cx="12" cy="12" r="1.2" fill={activeView === 'seller_dashboard' && vendorTab === 'tools' ? '#7E4EF2' : '#716B7B'} />
+              <circle cx="15.5" cy="12" r="1.2" fill={activeView === 'seller_dashboard' && vendorTab === 'tools' ? '#7E4EF2' : '#716B7B'} />
             </svg>
-            <span>More</span>
+            <span>Tools</span>
           </button>
         </nav>
+        ) : null
       ) : currentRole !== 'admin' && activeView !== 'product_details' ? (
         <nav
           aria-label="Customer mobile navigation"
@@ -1027,69 +1096,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </nav>
       ) : null}
-
-      {/* Vendor Mobile "More" Bottom Sheet */}
-      {vendorMoreOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="More vendor tools"
-          className="md:hidden fixed inset-0 z-50 bg-black/40 flex items-end"
-        >
-          <div className="bg-white w-full rounded-t-2xl p-5 border-t border-[#EAE6F0] max-h-[80vh] overflow-y-auto space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-[#EAE6F0]">
-              <h3 className="text-sm font-semibold text-[#211B2B]">More Vendor Tools</h3>
-              <button
-                type="button"
-                onClick={() => setVendorMoreOpen(false)}
-                className="p-2 rounded-lg text-[#716B7B] hover:bg-[#FAF9FC]"
-                aria-label="Close vendor menu"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              {[
-                { id: 'holds', label: 'Payments & Ledger', icon: CreditCard },
-                { id: 'warranties', label: '3-Month Warranties', icon: ShieldCheck },
-                { id: 'activity', label: 'Activity & History', icon: Activity },
-                { id: 'promotions', label: 'Promotions', icon: Tag },
-                { id: 'storefront', label: 'Storefront', icon: Store },
-                { id: 'reviews', label: 'Reviews', icon: Star },
-                { id: 'marketing', label: 'Marketing with UrPlug', icon: Megaphone },
-                { id: 'evidence', label: 'Foreign-Use Proof', icon: FileCheck },
-                { id: 'settings', label: 'Settings', icon: Settings },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleVendorTab(item.id as VendorNavTab)}
-                    className="flex items-center gap-2 p-3 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] text-left font-medium text-[#211B2B] min-h-[44px]"
-                  >
-                    <Icon className="w-4 h-4 text-[#A981FF] shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-              {onSignOut && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVendorMoreOpen(false);
-                    onSignOut();
-                  }}
-                  className="flex items-center gap-2 p-3 rounded-xl border border-[#FED7D7] bg-[#FFF5F5] text-left font-medium text-[#D9534F] min-h-[44px]"
-                >
-                  <LogOut className="w-4 h-4 shrink-0" />
-                  <span>Sign Out</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

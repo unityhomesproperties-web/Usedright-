@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Diagram comparing Battery Health percentage versus Battery Cycle Count">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="166" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="147" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">BATTERY DIAGNOSTICS</text>
+  <text x="248" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Battery Health % vs. Charge Cycle Count</text>
+  <text x="248" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Two independent wear indicators — UrPlug stores both separately without guessing</text>
+
+  <!-- Left Panel: Battery Health % -->
+  <rect x="44" y="124" width="342" height="252" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <text x="68" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#24212B">1. Battery Health (%)</text>
+  <text x="68" y="179" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#716B7B">Remaining full-charge capacity vs. new factory cell</text>
+
+  <!-- Visual Battery Gauge -->
+  <rect x="68" y="204" width="218" height="66" rx="12" fill="#FAF8F4" stroke="#24212B" stroke-width="2.5"/>
+  <rect x="288" y="223" width="12" height="28" rx="4" fill="#24212B"/>
+  <rect x="76" y="212" width="176" height="50" rx="8" fill="#A981FF"/>
+  <text x="164" y="244" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">88%</text>
+
+  <!-- Threshold Tags -->
+  <rect x="68" y="290" width="94" height="28" rx="7" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="115" y="308" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#166534">85–95% Solid</text>
+  <rect x="170" y="290" width="96" height="28" rx="7" fill="#FFF8EB" stroke="#FCD34D"/>
+  <text x="218" y="308" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#92400E">80–84% Fair</text>
+  <rect x="274" y="290" width="90" height="28" rx="7" fill="#FFF5F5" stroke="#FECACA"/>
+  <text x="319" y="308" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#C53030">&lt;80% Service</text>
+  <text x="68" y="348" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Cells below 80% may trigger OS throttling notices.</text>
+
+  <!-- Right Panel: Cycle Count -->
+  <rect x="414" y="124" width="342" height="252" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="438" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#24212B">2. Charge Cycle Count (CC)</text>
+  <text x="438" y="179" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#716B7B">Total cumulative 100% discharge equivalents completed</text>
+
+  <!-- Visual 50% + 50% = 1 Cycle -->
+  <rect x="438" y="204" width="84" height="58" rx="10" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="480" y="232" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#30102F">50%</text>
+  <text x="480" y="249" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="10.5" fill="#716B7B">Day 1 drain</text>
+  <text x="536" y="238" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#A981FF">+</text>
+  <rect x="550" y="204" width="84" height="58" rx="10" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="592" y="232" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#30102F">50%</text>
+  <text x="592" y="249" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="10.5" fill="#716B7B">Day 2 drain</text>
+  <text x="648" y="238" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#24212B">=</text>
+  <rect x="662" y="204" width="74" height="58" rx="10" fill="#24212B"/>
+  <text x="699" y="232" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">1 CC</text>
+  <text x="699" y="249" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="10" fill="#D0BCFC">Cycle</text>
+
+  <rect x="438" y="282" width="298" height="40" rx="10" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="452" y="306" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#24212B">MacBooks &amp; iPhone 15+ expose CC in OS settings</text>
+  <text x="438" y="348" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Older OS devices honestly show "Not available from OS".</text>
+
+  <!-- Bottom Banner -->
+  <rect x="44" y="394" width="712" height="68" rx="16" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="68" y="423" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#30102F">Why Pair Both Figures?</text>
+  <text x="68" y="444" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">A high health % paired with very low cycles on an older model helps spot aftermarket swaps or boosted cells.</text>
+</svg>

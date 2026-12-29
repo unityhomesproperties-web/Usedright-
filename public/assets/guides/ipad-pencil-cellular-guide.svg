@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Pre-owned iPad buying diagram comparing Apple Pencil compatibility and Wi-Fi versus Cellular GPS hardware">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="142" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="135" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">TABLET MATRIX</text>
+  <text x="226" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Pre-Owned iPad: Pencil Pairing &amp; Wi-Fi vs. Cellular</text>
+  <text x="226" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Avoid mismatched Apple Pencils, missing GPS chips, or bent aluminum tablet frames</text>
+
+  <!-- Left: Apple Pencil Matrix -->
+  <rect x="44" y="124" width="390" height="252" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <text x="66" y="156" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">Apple Pencil Compatibility</text>
+  <text x="66" y="176" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Pencils are generation-specific — verify before ordering</text>
+
+  <rect x="66" y="194" width="346" height="44" rx="10" fill="#24212B"/>
+  <text x="82" y="213" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#FFFFFF">Apple Pencil Pro</text>
+  <text x="82" y="229" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#D0BCFC">M4 iPad Pro &amp; M2/M3 iPad Air generations</text>
+
+  <rect x="66" y="248" width="346" height="44" rx="10" fill="#F5F0FF" stroke="#D0BCFC"/>
+  <text x="82" y="267" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#30102F">Apple Pencil (2nd Gen Magnetic)</text>
+  <text x="82" y="283" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Flat-edge Pro (M1/M2), Air 4/5, mini 6</text>
+
+  <rect x="66" y="302" width="346" height="44" rx="10" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="82" y="321" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#24212B">Pencil (USB-C) &amp; 1st Gen</text>
+  <text x="82" y="337" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Vary across base 9th / 10th-generation iPads</text>
+
+  <!-- Right: Wi-Fi vs Cellular -->
+  <rect x="454" y="124" width="302" height="252" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="476" y="156" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">Wi-Fi vs. Cellular</text>
+
+  <rect x="476" y="176" width="258" height="82" rx="12" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="492" y="200" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#24212B">Wi-Fi Only Model</text>
+  <text x="492" y="220" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• No Nano-SIM tray or eSIM</text>
+  <text x="492" y="238" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">• No dedicated GPS chip</text>
+
+  <rect x="476" y="272" width="258" height="82" rx="12" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="492" y="296" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#166534">Wi-Fi + Cellular Model</text>
+  <text x="492" y="316" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#166534">• Mobile SIM / eSIM data slot</text>
+  <text x="492" y="334" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#166534">• Includes GPS + antenna band</text>
+
+  <!-- Bottom Structural Check -->
+  <rect x="44" y="394" width="712" height="68" rx="16" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="68" y="423" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#30102F">Flat-Table Frame &amp; Backlight Inspection</text>
+  <text x="68" y="445" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#4A4356">Lay thin aluminum iPads on a flat desk to confirm zero chassis bend, and check white screens for bright pressure spots.</text>
+</svg>

@@ -1,0 +1,991 @@
+URPLUG FINAL VENDOR PRODUCT UPLOAD SYSTEM, INVENTORY BACKEND, PUBLIC VENDOR STOREFRONT AND AI DESCRIPTION ASSISTANT
+
+ROLE
+
+Act as a senior full-stack engineer, backend architect, database engineer, product designer, UI/UX designer, marketplace operations specialist and QA engineer.
+
+We are improving the existing UrPlug vendor product-upload experience.
+
+The supplied screen recording shows the current vendor dashboard, product upload interface, grouped model upload, individual device matrix, inventory management, accessory linking and UrPlug Customise Studio.
+
+Your responsibility is to inspect the existing codebase, database and API implementation, correct the weaknesses identified below and make the vendor upload experience substantially easier.
+
+This is a controlled improvement to the existing application, not a rebuild.
+
+1. STRICT PROJECT RULES
+
+1. Work on the current UrPlug codebase. Do not start a new project.
+2. Preserve the current architecture, existing working features, UI components and design system wherever possible.
+3. Preserve the official UrPlug brand identity, logo and purple colour family.
+4. Preserve the grouped product listing frontend we previously designed.
+5. Preserve the current Bachs payment-provider migration. Do not reintroduce Paystack.
+6. Preserve existing vendor authentication, permissions and dashboard functionality.
+7. Do not replace working functionality simply to create a different-looking interface.
+8. Do not invent or display fake product information, vendor statistics, reviews or verification claims.
+9. Inspect existing database records and existing implementations before introducing new tables or endpoints.
+10. Use safe database migrations. Do not delete historical data.
+11. Do not implement important features only as frontend simulations.
+12. Do not claim that data has been saved, published or tested unless the backend confirms it.
+13. Preserve existing Express, Drizzle and PostgreSQL architecture if that is still what the project uses. Do not introduce another backend framework or Redis-based architecture.
+14. All data created by a vendor must remain scoped to that authenticated vendor.
+15. Every new upload, editing and inventory action must have server-side validation and authorization.
+
+First conduct an audit, then implement the changes.
+
+⸻
+
+PART A: AUDIT THE CURRENT VENDOR UPLOAD EXPERIENCE
+
+Inspect the current vendor experience, including:
+
+* Vendor dashboard.
+* Vendor store profile.
+* Public Store button and destination.
+* Add Product button.
+* Grouped Model & Bulk Unit Upload.
+* Accessories & Gadgets Bulk Upload.
+* Quick Single Unit Form.
+* Central product catalogue.
+* Custom model entry.
+* Colour-specific gallery images.
+* Individual configuration and device matrix.
+* Add Physical Unit.
+* Actual device photographs.
+* Save as Draft.
+* Publish Grouped Listing.
+* Product and inventory table.
+* Manage Variants.
+* Price editing.
+* Stock adjustment.
+* Pause and resume.
+* UrPlug Customise Studio.
+* Compatible accessories.
+* Public storefront.
+
+Trace every important field from frontend input to API endpoint, backend service and persisted database record.
+
+Identify:
+
+* Fields that are frontend-only.
+* Fields that are not persisted.
+* Fields that save but do not update the public listing.
+* Fields that are duplicated.
+* Fields whose names are confusing.
+* Fields with contradictory validation rules.
+* Stock calculations that are incorrect.
+* Incorrect model grouping.
+* Images stored incorrectly.
+* Vendor ownership and access-control weaknesses.
+
+Do not assume the existing interface is fully connected to the backend.
+
+⸻
+
+PART B: SIMPLIFY THE VENDOR UPLOAD EXPERIENCE
+
+The current vendor screen presents a large amount of information in one long form.
+
+Make the experience easier to understand and faster to complete.
+
+Use a guided four-stage upload journey.
+
+Stage 1: Choose Product
+
+Display:
+
+“Which product are you selling?”
+
+Allow the vendor to:
+
+* Search the UrPlug central product catalogue.
+* Select an exact model.
+* View the correct model identity and standard specifications.
+* Select a category.
+* Request a new model when it is not available.
+
+Use familiar language.
+
+Replace technical vendor-facing terms:
+
+* “Parent Model” with “Product Model”.
+* “Individual Configuration & Device Matrix” with “Available Options”.
+* “Physical Unit” with “Actual Device”.
+* “Generate Combinations” with “Create Available Options”.
+
+Search the central catalogue before accepting a custom model.
+
+Prevent duplicate models.
+
+A vendor must not create an iPhone 15 Pro Max listing and accidentally select or create an iPhone 15 Pro as a storage option.
+
+If a model is missing, create a model-catalogue request that authorised administrators can review and approve.
+
+Do not publish unapproved custom model names as official catalogue models.
+
+Automatically populate standard model information from the central catalogue.
+
+Vendors should not have to retype specifications already known by UrPlug.
+
+Stage 2: Select Available Options
+
+For phones, use these normal grouped listing dimensions:
+
+* Colour.
+* Storage capacity.
+* Cosmetic grade.
+
+Show only combinations that the vendor confirms are actually available.
+
+Do not automatically publish every possible combination.
+
+The Generate Options feature may create draft combinations for review, but every combination must be explicitly confirmed before it becomes an active sellable configuration.
+
+Do not generate stock quantities or physical inventory records from a theoretical combination.
+
+Separate configurations from physical-device disclosures
+
+The following should primarily belong to the actual physical inventory unit:
+
+* Battery health.
+* Screen status.
+* Face ID or biometric status.
+* Camera functionality.
+* SIM/network lock.
+* Repaired components.
+* Replaced components.
+* Faults.
+* Technical condition.
+* Serial number or IMEI.
+* Actual photographs.
+
+Do not force every technical attribute to become a product variant.
+
+SIM/network status may be a special selectable configuration where the vendor’s commercial offering genuinely requires it, but it should not be a mandatory matrix dimension for every phone.
+
+Cosmetic grade should remain separate from technical functionality.
+
+The vendor must never be able to imply that a Grade A cosmetic appearance means all components work perfectly.
+
+Category-aware configuration
+
+Use category-specific options.
+
+Phones:
+
+* Colour.
+* Storage.
+* Cosmetic grade.
+
+Laptops:
+
+* Finish.
+* RAM.
+* SSD/storage.
+* Processor where relevant.
+* Screen and keyboard variations where relevant.
+
+Tablets:
+
+* Colour.
+* Storage.
+* Wi-Fi or cellular configuration when commercially relevant.
+* Cosmetic grade.
+
+Smartwatches:
+
+* Size.
+* Finish.
+* Connectivity.
+* Strap configuration.
+
+Audio:
+
+* Model.
+* Colour.
+* Connectivity.
+* Product condition.
+
+Accessories:
+
+* Type.
+* Brand.
+* Model compatibility.
+* Colour.
+* Size or connection type where relevant.
+
+Do not display phone-specific fields when a vendor is uploading a laptop, watch, speaker or accessory.
+
+Use one reusable category-aware system rather than separate incompatible implementations.
+
+⸻
+
+PART C: INDIVIDUAL PHYSICAL INVENTORY RECORDS
+
+This is a critical backend correction.
+
+The current recording shows stock quantity and IMEI/Serial fields together, followed by an Add Physical Unit action.
+
+This structure can create inconsistent stock information.
+
+A configuration’s stock quantity must not be independently entered while only one physical device record contains the actual IMEI, battery health and photographs.
+
+Required hierarchy
+
+Use:
+
+1. Parent product.
+2. Product configuration.
+3. Individual physical inventory units.
+
+Every physical pre-owned device must have its own inventory record.
+
+Each inventory unit must contain:
+
+* Unique internal inventory ID.
+* Parent product ID.
+* Configuration ID.
+* Vendor ID.
+* Unique secure serial or IMEI reference where applicable.
+* Battery health.
+* Cosmetic grade.
+* Functional condition.
+* Screen status.
+* Face ID or biometric status.
+* Camera status.
+* SIM/network status.
+* Repair history.
+* Replaced components.
+* Known faults.
+* Custom notes.
+* Actual device photographs.
+* Unit price.
+* Inventory availability.
+* Publication status.
+* Creation and modification timestamps.
+
+Do not expose full IMEI or serial numbers publicly.
+
+Do not send serial numbers or IMEI values to AI description generation.
+
+For products without IMEI or serial numbers, use an appropriate unique internal inventory identifier or SKU.
+
+Stock calculation
+
+Derive available stock from eligible physical inventory records.
+
+A configuration’s available quantity should be calculated from the number of units that are:
+
+* Active.
+* Available.
+* Not reserved.
+* Not sold.
+* Not archived.
+* Not suspended.
+
+Do not allow vendors to enter an arbitrary stock quantity that disagrees with the actual physical unit records.
+
+Bulk physical device entry
+
+Allow a vendor to add multiple actual devices under one configuration.
+
+For example:
+
+Configuration:
+iPhone 13 Pro Max, Sierra Blue, 128GB, Grade A.
+
+The vendor clicks “Add another device” and creates separate records for each phone.
+
+Each device receives its own:
+
+* Battery health.
+* Serial/IMEI.
+* Condition.
+* Repairs.
+* Price where different.
+* Actual photographs.
+
+Allow common information to be copied to the next physical unit as a starting point, but require the vendor to review and confirm each unit’s details.
+
+Never silently copy a battery percentage, serial number, repair history or photograph from one physical device to another.
+
+Per-unit pricing
+
+A physical device may have a different price from another device with the same model, colour, storage and grade because of its actual condition.
+
+Support a unit-specific price.
+
+Where every unit in a configuration genuinely shares the same price, allow a bulk price update.
+
+The final customer purchase must always resolve to the exact unit and its applicable price and disclosures.
+
+Exact device selection on the customer side
+
+The customer must never receive an unknown physical device after purchasing a particular used phone.
+
+When multiple physical units belong to the same configuration:
+
+* Show the available actual units or clearly distinguishable unit offers.
+* Allow the buyer to select the actual device whose photos and disclosures they have reviewed.
+* Where the devices genuinely have identical condition information and pricing, the interface may simplify selection, but the system must still allocate and preserve the exact unit selected.
+* Never randomly allocate a device with different repairs, battery health, faults or photographs.
+
+Preserve the existing grouped product listing appearance while ensuring that every purchase resolves to one specific inventory record.
+
+⸻
+
+PART D: CONDITION VALIDATION AND DISCLOSURES
+
+The current form shows a possible conflict between “Original, verified” screen status and “Screen replaced” in the disclosed faults.
+
+Prevent contradictory information.
+
+Implement backend validation.
+
+Examples:
+
+* If screen status is Replaced, it cannot simultaneously be Original.
+* If Face ID is Not Working, the unit cannot be described as fully functional.
+* If a camera is faulty, the fault must be disclosed.
+* If a battery percentage is not known, do not invent one.
+* If the vendor has not tested a component, mark it Not Tested or Unknown.
+* If a device is network locked, do not show it as Unlocked.
+* If a replaced component is disclosed, show which component was replaced.
+
+Do not equate cosmetic grade with technical functionality.
+
+Use clear condition statuses:
+
+* Working.
+* Not working.
+* Replaced.
+* Not tested.
+* Unknown.
+
+Where appropriate, include the identity of the person or source reporting the condition.
+
+Keep the wording:
+
+“Vendor-Reported Device Checks. Reported by [Vendor Name]. Not physically inspected by UrPlug.”
+
+Do not claim independent UrPlug inspection.
+
+Device classification
+
+Review the current multiple-checkbox classification:
+
+* Standard Pre-Owned.
+* Customised Device.
+* Replaced-Body Device.
+
+These currently mix product type and modification disclosures.
+
+Redesign the classification logically:
+
+Primary device category:
+
+* Standard Pre-Owned.
+* Customised or Converted Device.
+
+Separate modification and repair disclosures:
+
+* Replaced body.
+* Replaced screen.
+* Replaced battery.
+* Repaired motherboard.
+* Other replaced or repaired components.
+
+A standard pre-owned device can have a disclosed replacement or repair.
+
+A customised/converted device must be clearly identified as customised and cannot be represented as an original newer model.
+
+⸻
+
+PART E: SIMPLIFY SOURCING, WARRANTY AND MODEL INFORMATION
+
+Inspect these fields shown in the recording:
+
+* Source Country.
+* Import Batch Reference.
+* Model Year / Made.
+* Warranty (Days).
+
+Improve them.
+
+Source Country:
+
+* Optional unless the vendor has a meaningful source disclosure to make.
+* Do not block all product uploads because this field is empty.
+
+Import Batch Reference:
+
+* Do not force vendors to invent or manually enter a technical reference.
+* Generate an internal batch reference automatically where needed.
+* Allow an optional vendor-supplied reference for traceability.
+
+Model Year / Made:
+
+* Clarify the difference between model release year and individual device manufacturing year.
+* Auto-populate model release year from the central catalogue where possible.
+* Make manufacturing year optional where the vendor cannot establish it.
+
+Warranty:
+
+* Separate the vendor’s own warranty from UrPlug’s eligible returns policy.
+* The vendor must state who provides the warranty, its duration and what it covers.
+* Never allow a vendor warranty field to overwrite UrPlug’s platform-level returns policy.
+* Do not show a default 30-day vendor warranty unless the vendor has actually agreed to provide it.
+
+Do not confuse the vendor warranty with the 30-day eligible returns policy offered under UrPlug’s published policy.
+
+⸻
+
+PART F: ACTUAL DEVICE PHOTOGRAPHY AND IMAGE STORAGE
+
+The current interface has both Colour-Specific Gallery Images and Actual Device Photographs.
+
+Simplify the process.
+
+For pre-owned devices, individual physical-device photographs must be the source of truth for the customer-facing gallery.
+
+Allow vendors to upload multiple photographs for each actual physical device:
+
+* Front.
+* Back.
+* Sides/frame.
+* Screen while switched on.
+* Visible defects.
+* Other relevant details.
+
+At minimum, require clear front, back and frame photographs before publication.
+
+Require defect close-up photographs when the vendor discloses visible defects.
+
+Do not force a defect photograph when no defect exists.
+
+Do not use a different physical unit’s photographs as a substitute.
+
+Associate each uploaded image with:
+
+* Vendor.
+* Parent model.
+* Configuration.
+* Individual inventory unit.
+* Image type.
+* Upload date.
+
+When a customer selects a colour and configuration, display the actual images of the physical units available in that selection.
+
+Do not show model catalogue images or unrelated colour images as though they represent the actual used device.
+
+Remove unnecessary duplicated image-upload steps.
+
+Use secure image storage and appropriate upload validation.
+
+Do not store large images as database base64 values.
+
+Use the project’s existing image storage provider if it is working. If storage infrastructure is missing, identify the required environment configuration instead of pretending uploads are persisted.
+
+Support image compression, thumbnails and appropriate responsive image sizes without destroying image clarity.
+
+⸻
+
+PART G: MAKE PRODUCT DESCRIPTIONS EASY WITH AI
+
+We want to remove the pressure on vendors to write long product descriptions from scratch.
+
+Implement two layers.
+
+Layer 1: Free automatic product description
+
+Generate a basic description from verified data already entered in the form.
+
+For example:
+
+* Brand.
+* Model.
+* Storage.
+* Colour.
+* Cosmetic grade.
+* Battery health.
+* Screen condition.
+* Face ID status.
+* Camera status.
+* SIM/network status.
+* Repairs.
+* Faults.
+
+Do not require an AI API call for every listing.
+
+Use deterministic templates as the free default.
+
+Layer 2: Optional AI description assistant
+
+Add a clear button:
+
+“Generate Product Description”
+
+Also allow:
+
+“Improve My Description”
+
+The vendor must be able to generate a professional product description from their structured product data and optional notes.
+
+The generated result must be editable.
+
+The vendor must approve the final description before publication.
+
+AI output structure
+
+Generate:
+
+1. Product title.
+2. Short product summary.
+3. Customer-friendly product description.
+4. Key highlights.
+5. Condition and repair disclosures.
+6. Important limitations.
+7. SEO-friendly summary.
+
+Avoid keyword stuffing and generic marketing language.
+
+Use natural, clear English.
+
+The description must sound like a trustworthy product seller, not an AI advertisement.
+
+Strict accuracy rules
+
+AI must only use information supplied by the vendor or verified catalogue information.
+
+Never invent:
+
+* Battery health.
+* Screen originality.
+* Repair history.
+* Functionality.
+* Warranty coverage.
+* Condition grade.
+* Network status.
+* Independent UrPlug inspection.
+* Device certification.
+
+If information is missing, omit it or request clarification.
+
+Do not turn untested information into a claim that a component works.
+
+Do not use AI-generated images to represent the actual physical device.
+
+Do not use AI to certify a device’s condition or declare that the phone is genuine.
+
+AI is a writing assistant, not a device-testing system.
+
+Recommended AI provider
+
+Inspect the current Gemini API documentation and choose a currently supported, generally available, cost-effective text model.
+
+Gemini 3.5 Flash-Lite may be evaluated as the initial option, subject to current API availability and pricing in the selected account.
+
+Do not blindly use retired or obsolete model identifiers.
+
+Use server-side API credentials only.
+
+Make the model identifier configurable through environment settings.
+
+Implement:
+
+* Request rate limiting.
+* Monthly usage limits.
+* Token usage tracking.
+* Cost logging.
+* Per-vendor usage attribution.
+* Safe request validation.
+* Error handling.
+* Usage caching where appropriate.
+* Manual vendor approval of every generated description.
+
+Do not call AI automatically on every form interaction.
+
+Do not send personal information, bank details, complete IMEI values or unnecessary private vendor information to the AI provider.
+
+Use structured input and structured output.
+
+The AI response should be validated before it is displayed.
+
+If the AI service is unavailable, the ordinary template-based description generator must still work.
+
+Optional voice input
+
+Evaluate a simple mobile-friendly voice-to-text field where the vendor can describe a fault or device condition verbally.
+
+Use the device’s supported speech-to-text capability where practical.
+
+A vendor could say:
+
+“The battery is 88 percent. Face ID works. The screen has been replaced. The frame has minor marks.”
+
+The system can convert this into editable notes.
+
+Do not make paid AI voice generation part of the initial release.
+
+⸻
+
+PART H: VENDOR DASHBOARD AND INVENTORY MANAGEMENT
+
+Preserve the current vendor dashboard but verify that all statistics are dynamic.
+
+Show:
+
+* Total grouped listings.
+* Active listings.
+* Paused listings.
+* Pending review.
+* Sold listings.
+* Total physical inventory units.
+* Available units.
+* Reserved units.
+* Sold units.
+
+These figures must be derived from the database, not hardcoded.
+
+The product inventory table should allow the vendor to:
+
+* View grouped parent listings.
+* See valid configurations.
+* Manage variants.
+* View individual physical devices.
+* Change permitted prices.
+* Adjust stock only through valid inventory operations.
+* Pause and resume eligible listings.
+* Edit disclosures.
+* Archive listings.
+* Review publication status.
+* See why a listing cannot be published.
+
+Do not let a vendor edit a physical device’s IMEI or historical condition snapshot after it has been sold.
+
+Record important edits in an audit log.
+
+Keep historical order records unchanged.
+
+⸻
+
+PART I: PUBLIC VENDOR STORE AND PROFILE
+
+Inspect the existing Public Store button and its route.
+
+Implement and test the actual public storefront.
+
+A vendor’s public store should include:
+
+* Store name.
+* Store logo.
+* Short business description.
+* Vendor approval status.
+* Location at city/state level.
+* Membership date where appropriate.
+* Actual completed sales.
+* Genuine verified-buyer reviews.
+* Genuine calculated rating.
+* Product categories.
+* Active product listings.
+* Store search and filters where supported.
+* Customer messaging through UrPlug.
+
+Do not expose private residential addresses by default.
+
+Do not expose personal phone numbers that the platform is designed to keep private.
+
+Vendor social links should support verification, not off-platform sales.
+
+The public profile must distinguish between:
+
+“Approved Vendor” and independently verified product condition.
+
+Do not present vendor account approval as independent device certification.
+
+Add an Edit Store Profile page where vendors can update permitted information.
+
+Add a public preview so vendors can see how customers view their storefront.
+
+Support an optional profile-completion checklist.
+
+Do not fabricate membership duration, reviews, ratings, completed orders or response-time statistics.
+
+All public statistics must be based on genuine backend records.
+
+⸻
+
+PART J: CATEGORIES, ACCESSORIES AND CUSTOMISED DEVICES
+
+Keep the three existing upload paths, but clarify their purpose.
+
+1. Quick Single Unit Form: one actual device or one-off product.
+2. Grouped Model & Bulk Unit Upload: several units or configurations belonging to the same parent model.
+3. Accessories & Gadgets Bulk Upload: category-specific bulk entry for other devices and accessories.
+
+Ensure each path uses the appropriate fields.
+
+Do not make vendors fill phone-specific information for accessories.
+
+Compatible accessories
+
+Keep the ability to link a device with a compatible accessory.
+
+Store actual product relationships in the backend.
+
+Allow an optional compatibility note.
+
+Only label compatibility as tested when there is genuine evidence of the test.
+
+UrPlug Customise Studio
+
+Keep this separate from ordinary pre-owned listings.
+
+For every customised or converted device, display:
+
+* Original base model.
+* Customised appearance.
+* Replaced body or components.
+* Components retained.
+* Functional limitations.
+* Actual photographs.
+* Warranty terms.
+* Vendor disclosures.
+
+Do not allow a converted device to be titled or sold as though it were the original newer model.
+
+Require additional admin review for customised/converted listings.
+
+⸻
+
+PART K: BACKEND DATABASE AND SECURITY
+
+Inspect the current database schema and extend the existing architecture without duplicating existing functionality.
+
+Ensure the backend supports:
+
+* Central product catalogue.
+* Product categories.
+* Category attributes.
+* Parent product listings.
+* Configurations.
+* Individual physical inventory units.
+* Condition and repair disclosures.
+* Vendor-reported device checks.
+* Product photographs.
+* Physical-unit photographs.
+* Inventory reservation.
+* Listing publication state.
+* Vendor store profiles.
+* Store statistics.
+* Customer reviews.
+* Compatible accessories.
+* Customised device records.
+* AI description requests and usage.
+* Audit logs.
+
+Use appropriate:
+
+* Foreign keys.
+* Unique constraints.
+* Indexes.
+* Transactions.
+* Vendor ownership checks.
+* Authentication and authorisation.
+* Input validation.
+* Rate limits.
+* Error handling.
+
+Critical inventory security
+
+Use database-level protection to prevent two customers purchasing the same physical device.
+
+When an order reserves a unit, change its inventory status atomically.
+
+Do not rely on frontend stock availability.
+
+Release inventory correctly when a reservation expires or an order is cancelled.
+
+Preserve order snapshots containing the exact device, price, photographs and disclosures.
+
+Image security
+
+Validate file types, file sizes and image content.
+
+Prevent unauthorised access to private images or internal inventory records.
+
+Do not expose sensitive serial/IMEI values through public API responses.
+
+Admin controls
+
+Allow authorised administrators to:
+
+* Approve catalogue model requests.
+* Review customised listings.
+* Review listings requiring moderation.
+* Suspend listings.
+* Investigate disclosure conflicts.
+* Review vendor records.
+* Review product changes.
+* Inspect inventory audit history.
+
+Respect existing role permissions.
+
+⸻
+
+PART L: VENDOR UPLOAD PREVIEW AND PUBLICATION RULES
+
+A vendor must be able to preview the actual customer-facing listing before publication.
+
+Add a clear review screen showing:
+
+* Exact model.
+* Exact configuration.
+* Individual available unit.
+* Price.
+* Actual photographs.
+* Cosmetic grade.
+* Battery health.
+* Technical disclosures.
+* Repairs and faults.
+* Warranty information.
+* Applicable UrPlug policy information.
+* Vendor identity.
+
+Display a checklist of missing or contradictory information.
+
+Do not allow publication when mandatory information is missing.
+
+Allow vendors to save incomplete listings as drafts.
+
+If administrator approval is required, display “Pending Review” rather than falsely displaying “Active”.
+
+Do not show a listing as available to customers until all applicable publication conditions have been satisfied.
+
+Preserve existing public product-page design and grouped catalogue behaviour.
+
+⸻
+
+PART M: COMPLETE TESTING
+
+Test the real backend and customer-facing application.
+
+Do not stop after visual inspection.
+
+Vendor upload tests
+
+1. Upload one physical phone using Quick Single Unit Form.
+2. Save as draft.
+3. Verify that every field persists in the database.
+4. Publish a valid listing.
+5. Verify that it appears in the public marketplace.
+6. Create a grouped phone listing.
+7. Add two configurations.
+8. Add two physical units under one configuration.
+9. Enter different battery health values for the two units.
+10. Upload separate photographs for each unit.
+11. Verify that the exact photographs and disclosures appear on the customer-facing page.
+12. Change the price of one physical unit.
+13. Verify that the correct customer price changes.
+14. Attempt to create an invalid colour/storage/grade combination.
+15. Attempt to create a duplicate inventory identifier.
+16. Attempt to publish with contradictory screen information.
+17. Attempt to publish without mandatory photographs.
+18. Attempt to publish with a disclosed defect but no required defect image.
+19. Pause and resume a listing.
+20. Confirm that unavailable, sold and reserved units are not offered for purchase.
+
+Customer-facing tests
+
+1. Open the listing while logged out.
+2. Select a colour.
+3. Select storage.
+4. Select cosmetic grade.
+5. Confirm that the correct configurations appear.
+6. Select the actual physical device.
+7. Confirm that its exact photos and disclosures appear.
+8. Confirm that the right price is displayed.
+9. Add it to the cart.
+10. Confirm that the exact physical inventory unit is reserved.
+
+AI description tests
+
+1. Generate a description from complete device information.
+2. Generate a description with a missing battery-health value.
+3. Generate a description containing a replaced screen.
+4. Verify that AI does not call a replaced screen original.
+5. Verify that AI does not invent a warranty.
+6. Verify that AI does not claim UrPlug inspected the device.
+7. Verify that the vendor can edit and approve the output.
+8. Disable the AI provider temporarily and confirm the template-based description still works.
+9. Confirm that AI usage and token costs are recorded.
+
+Vendor profile tests
+
+1. Edit store name and description.
+2. Upload a store logo.
+3. Preview the profile.
+4. Open the public storefront in a separate customer session.
+5. Confirm real products appear.
+6. Confirm reviews and sales statistics are correct.
+7. Confirm private addresses and phone numbers are not exposed.
+8. Confirm vendor messaging works through UrPlug.
+
+General regression
+
+Run existing automated tests, build checks, database migration checks, frontend checks and API checks.
+
+Do not modify unrelated payment functionality.
+
+Preserve the existing Bachs payment integration and its current environment configuration.
+
+Do not reintroduce Paystack.
+
+⸻
+
+PART N: FINAL REPORT
+
+When implementation and tests are complete, provide a report showing:
+
+1. What was already working.
+2. What was corrected.
+3. What was simplified in the vendor interface.
+4. How the new grouped upload works.
+5. How individual physical inventory records work.
+6. How stock is calculated.
+7. How customer selection resolves to the exact physical device.
+8. What database tables or migrations were changed.
+9. What API/backend services were created or corrected.
+10. How actual device photographs are stored.
+11. How the AI description assistant works.
+12. How its usage is limited and tracked.
+13. How public vendor profiles work.
+14. What test cases were actually executed.
+15. Test results.
+16. Remaining external configuration or deployment requirements.
+17. Any genuine launch blockers.
+
+Classify remaining work:
+
+* Launch blocker.
+* Important.
+* Later improvement.
+
+Do not claim the vendor upload system is production-ready unless the actual backend, database persistence, images, inventory operations and customer-facing purchase flow have been tested.
+
+FINAL OBJECTIVE
+
+We want vendors to upload products without unnecessary stress.
+
+A vendor should not need to be a technical person or a professional copywriter to sell a phone on UrPlug.
+
+The system should automatically populate information it already knows, ask vendors only for information about their actual devices, create clear descriptions, prevent incorrect product combinations and show buyers the exact device they are purchasing.
+
+Preserve what is already good.
+
+Fix the structural problems.
+
+Simplify the experience.
+
+Test it properly.
+
+Complete this implementation pass without creating unnecessary redesign cycles.

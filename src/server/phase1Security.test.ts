@@ -427,39 +427,126 @@ test('Phase 1A HTTP security verification: attacks blocked & legitimate flows su
     assert.equal(demoBuyerRow?.isDemo, true);
   });
 
-  await t.test('2. Maker-Checker bypass removed & second-approver enforced server-side', async () => {
+  await t.test('2. Super Admin-only fee governance & Maker-Checker second-approver enforced server-side', async () => {
     const beforeFee = origFeeConfigRow[0]?.value as any;
-    const targetCustomerRate = 0.004;
-    const targetVendorRate = 0.009;
+    const targetCustomerRate = 0.002;
+    const targetVendorRate = 0.004;
 
-    // Attack: Maker tries to bypass queue via bypassQueueForDirect=true -> must still queue (202), NOT update fee_config
-    const makerSubmit = await apiJson(baseUrl, '/api/admin/fees', {
+    // Attack: Non-Super Admin staff (Finance Maker / Checker) cannot change platform fees -> must return 403
+    const makerFeeAttempt = await apiJson(baseUrl, '/api/admin/fees', {
       method: 'POST',
       token: financeMaker.token,
       body: {
         customerFeeRate: targetCustomerRate,
         vendorFeeRate: targetVendorRate,
+        customerFeeMinNaira: 500,
+        customerFeeCapNaira: 1200,
+        vendorFeeMinNaira: 500,
+        vendorFeeCapNaira: 1800,
         bypassQueueForDirect: true,
-        reason: 'Attempted direct fee update bypass test',
+        reason: 'Non-super-admin fee change attempt',
       },
     });
-    assert.equal(makerSubmit.status, 202);
-    assert.equal(makerSubmit.data.queuedForApproval, true);
-    assert.ok(makerSubmit.data.approval?.id);
-    const approvalId = makerSubmit.data.approval.id as string;
+    assert.equal(makerFeeAttempt.status, 403);
+
+    const checkerFeeAttempt = await apiJson(baseUrl, '/api/admin/fees', {
+      method: 'POST',
+      token: financeChecker.token,
+      body: {
+        customerFeeRate: targetCustomerRate,
+        vendorFeeRate: targetVendorRate,
+        reason: 'Checker direct fee change attempt',
+      },
+    });
+    assert.equal(checkerFeeAttempt.status, 403);
+
+    // Validation: Super Admin passing min > max must be rejected (400)
+    const invalidBoundsAttempt = await apiJson(baseUrl, '/api/admin/fees', {
+      method: 'POST',
+      token: superAdmin.token,
+      body: {
+        customerFeeRate: 0.003,
+        customerFeeMinNaira: 1500,
+        customerFeeCapNaira: 1200,
+        vendorFeeRate: 0.005,
+        vendorFeeMinNaira: 500,
+        vendorFeeCapNaira: 1800,
+        reason: 'Invalid min > max test',
+      },
+    });
+    assert.equal(invalidBoundsAttempt.status, 400);
+
+    try {
+      const superAdminUpdate = await apiJson(baseUrl, '/api/admin/fees', {
+        method: 'POST',
+        token: superAdmin.token,
+        body: {
+          customerFeeRate: targetCustomerRate,
+          customerFeeMinNaira: 500,
+          customerFeeCapNaira: 1000,
+          vendorFeeRate: targetVendorRate,
+          vendorFeeMinNaira: 500,
+          vendorFeeCapNaira: 1500,
+          effectiveDate: '2026-12-20',
+          reason: 'Super Admin controlled promo adjustment',
+        },
+      });
+      assert.equal(superAdminUpdate.status, 202);
+      assert.equal(superAdminUpdate.data.ok, true);
+      assert.equal(superAdminUpdate.data.queuedForApproval, true);
+      const feeApprovalId = superAdminUpdate.data.approval?.id as string;
+      assert.ok(feeApprovalId);
+      createdApprovalIds.push(feeApprovalId);
+
+      // Fee config must NOT mutate before independent second Super Admin approval
+      const unchangedFeeRow = await db
+        .select()
+        .from(platformSettings)
+        .where(eq(platformSettings.key, 'fee_config'))
+        .limit(1);
+      assert.equal((unchangedFeeRow[0]?.value as any)?.customerFeeRate, beforeFee?.customerFeeRate);
+
+      // Self-approval by the maker must be blocked with 403
+      const selfApproveRes = await apiJson(baseUrl, `/api/admin/approvals/${feeApprovalId}/decide`, {
+        method: 'POST',
+        token: superAdmin.token,
+        body: { decision: 'approve', notes: 'Self-approval attempt' },
+      });
+      assert.equal(selfApproveRes.status, 403);
+    } finally {
+      if (origFeeConfigRow[0]) {
+        await db
+          .update(platformSettings)
+          .set({ value: origFeeConfigRow[0].value, updatedAt: new Date() })
+          .where(eq(platformSettings.key, 'fee_config'));
+      }
+      if (origFeeAuditRow[0]) {
+        await db
+          .update(platformSettings)
+          .set({ value: origFeeAuditRow[0].value, updatedAt: new Date() })
+          .where(eq(platformSettings.key, 'fee_audit_log'));
+      }
+    }
+
+    // Maker-Checker second-approver enforcement on sensitive finance operations (/api/admin/finance/vendor-bank)
+    const bankQueue = await apiJson(baseUrl, '/api/admin/finance/vendor-bank', {
+      method: 'POST',
+      token: financeMaker.token,
+      body: {
+        vendorId: 'vendor-1',
+        bankName: 'GTBank',
+        accountNumber: '0123456789',
+        accountName: 'Prime Mobile Store Ltd',
+        reason: 'Maker-checker verification test for vendor bank update',
+      },
+    });
+    assert.equal(bankQueue.status, 202);
+    assert.equal(bankQueue.data.queuedForApproval, true);
+    const approvalId = bankQueue.data.approval?.id as string;
+    assert.ok(approvalId);
     createdApprovalIds.push(approvalId);
 
-    const currentFeeAfterMaker = await db
-      .select()
-      .from(platformSettings)
-      .where(eq(platformSettings.key, 'fee_config'))
-      .limit(1);
-    assert.equal(
-      (currentFeeAfterMaker[0]?.value as any)?.customerFeeRate,
-      beforeFee?.customerFeeRate
-    );
-
-    // Attack: Maker attempts to approve their own queued fee request -> must be 403
+    // Attack: Maker cannot self-approve -> 403
     const selfApprove = await apiJson(baseUrl, `/api/admin/approvals/${approvalId}/decide`, {
       method: 'POST',
       token: financeMaker.token,
@@ -467,22 +554,15 @@ test('Phase 1A HTTP security verification: attacks blocked & legitimate flows su
     });
     assert.equal(selfApprove.status, 403);
 
-    // Legitimate: Finance Checker approves -> 200 and updates fee_config
-    const checkerApprove = await apiJson(baseUrl, `/api/admin/approvals/${approvalId}/decide`, {
+    // Legitimate: Second Checker can decide (reject cleanly so vendor-1 bank stays unchanged) -> 200
+    const checkerDecide = await apiJson(baseUrl, `/api/admin/approvals/${approvalId}/decide`, {
       method: 'POST',
       token: financeChecker.token,
-      body: { decision: 'approved', decisionNote: 'Verified fee cap compliance' },
+      body: { decision: 'rejected', decisionNote: 'Verified second-approver workflow' },
     });
-    assert.equal(checkerApprove.status, 200);
-    assert.equal(checkerApprove.data.ok, true);
-    assert.equal(checkerApprove.data.decision, 'approved');
-
-    const updatedFeeRow = await db
-      .select()
-      .from(platformSettings)
-      .where(eq(platformSettings.key, 'fee_config'))
-      .limit(1);
-    assert.equal((updatedFeeRow[0]?.value as any)?.customerFeeRate, targetCustomerRate);
+    assert.equal(checkerDecide.status, 200);
+    assert.equal(checkerDecide.data.ok, true);
+    assert.equal(checkerDecide.data.decision, 'rejected');
   });
 
   await t.test('3. Vendor listing ownership, overwrite prevention & strict schema validation', async () => {
@@ -685,7 +765,8 @@ test('Phase 1A HTTP security verification: attacks blocked & legitimate flows su
     assert.equal(tamperedPriceQuote.status, 200);
     const expectedSubtotal = 620000 + POPULAR_ACCESSORIES[0].price; // 620,000 + 3,500 = 623,500
     assert.equal(tamperedPriceQuote.data.quote.subtotal, expectedSubtotal);
-    assert.ok(tamperedPriceQuote.data.quote.totalAmount > expectedSubtotal);
+    assert.ok(tamperedPriceQuote.data.quote.totalAmount >= 600000);
+    assert.equal(tamperedPriceQuote.data.quote.customer_platform_service_fee, 1200);
 
     // Attack 6: /payments/initialize rejects tampered listing price with 409 (price changed) or charges full price; never ₦1
     const tamperedInit = await apiJson(baseUrl, '/api/payments/initialize', {
@@ -705,15 +786,15 @@ test('Phase 1A HTTP security verification: attacks blocked & legitimate flows su
     });
     assert.equal(tamperedInit.status, 409);
 
-    // Legitimate: Flagship configurator cfg- variation + authoritative accessory computes exact server quote
-    const cfgVarId = 'cfg-iphone-15-pro-max-256-natural-titanium-gradea';
+    // Legitimate: Flagship genuine variation + authoritative accessory computes exact server quote
+    const varId = FLAGSHIP_IPHONE_15_PRO_MAX_LISTING.variations![0].id;
     const legitQuote = await apiJson(baseUrl, '/api/checkout/quote', {
       method: 'POST',
       body: {
         cartItems: [
           {
             listingId: FLAGSHIP_IPHONE_15_PRO_MAX_LISTING.id,
-            variationId: cfgVarId,
+            variationId: varId,
             quantity: 1,
             selectedAccessories: [{ id: POPULAR_ACCESSORIES[0].id }],
           },

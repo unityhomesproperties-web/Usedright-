@@ -53,12 +53,18 @@ import {
   generateSubOrderId,
   generateTransactionId,
   generateVendorNumber,
+  MAX_CUSTOMER_FEE_NAIRA,
   MAX_CUSTOMER_FEE_RATE,
+  MAX_VENDOR_FEE_NAIRA,
   MAX_VENDOR_FEE_RATE,
+  MIN_CUSTOMER_FEE_NAIRA,
+  MIN_VENDOR_FEE_NAIRA,
   ModerationRiskLevel,
+  type MultiVendorCheckoutQuote,
   sanitizeGiftMessage,
   SELLER_FEE_RATE,
   sha256Hex,
+  toKobo,
   validateGiftOrderDetails,
   validatePlatformFeeConfig,
 } from './marketplace';
@@ -139,9 +145,11 @@ export function createOrderFromCheckout(
       SELLER_FEE_RATE,
     MAX_VENDOR_FEE_RATE
   );
-  const buyerServiceCharge = calculateBuyerServiceCharge(subtotal, customerFeeRate);
-  const sellerServiceCharge = calculateSellerServiceCharge(subtotal, vendorFeeRate);
-  const netVendorPayout = calculateSellerNetPayout(subtotal, vendorFeeRate);
+  const customerFeeCapNaira = state.feeConfig?.customerFeeCapNaira;
+  const vendorFeeCapNaira = state.feeConfig?.vendorFeeCapNaira;
+  const buyerServiceCharge = calculateBuyerServiceCharge(subtotal, customerFeeRate, customerFeeCapNaira);
+  const sellerServiceCharge = calculateSellerServiceCharge(subtotal, vendorFeeRate, vendorFeeCapNaira);
+  const netVendorPayout = calculateSellerNetPayout(subtotal, vendorFeeRate, vendorFeeCapNaira);
   const referralDiscount = payload.referralDiscount || 0;
   const totalAmount = Math.max(0, subtotal + buyerServiceCharge + payload.deliveryFee - referralDiscount);
   const inspectionHours = Math.max(24, state.platformConfig.inspectionHours);
@@ -1128,7 +1136,7 @@ export function adminResolveDispute(
             disputePaused: false,
             disputeStatus: 'Resolved',
             refundTargetSummary: isRefund
-              ? `Refunded via original ref ${o.payerInfo?.paymentProviderRef || o.transactionNumber || 'Paystack'} (${o.payerInfo?.payerName || o.buyerName})`
+              ? `Refunded via original ref ${o.payerInfo?.paymentProviderRef || o.transactionNumber || 'Bachs'} (${o.payerInfo?.payerName || o.buyerName})`
               : o.refundTargetSummary,
             events: [...o.events, { title: resolutionMsg, time: nowLabel(), done: true }],
           }
@@ -1380,9 +1388,19 @@ export interface MultiVendorCheckoutPayload {
   isDemoTransaction?: boolean;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
   payerInfo?: PayerInfoRecord;
+  expectedPayerType?: 'self' | 'someone_else';
+  declaredPayerName?: string;
+  bachsCustomerName?: string;
+  bachsSenderName?: string | null;
+  customerVerifiedLegalNameSnapshot?: string;
+  vendorDiscountNaira?: number;
+  platformDiscountNaira?: number;
+  estimatedBachsProcessingFeeNaira?: number;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
   starterPacks?: StarterPackDto[];
+  precomputedQuote?: MultiVendorCheckoutQuote;
+  preorderPolicyVersionAccepted?: string | null;
   deliveryAddress: {
     fullName: string;
     phone: string;
@@ -1425,19 +1443,31 @@ export function createMultiVendorOrdersFromCheckout(
     }
   }
 
-  const quote = calculateMultiVendorCheckoutQuote({
-    cartItems: payload.cartItems,
-    deliveryMethod: payload.deliveryMethod,
-    listings: state.listings,
-    vendors: state.vendors,
-    starterPacks: payload.starterPacks,
-    feeConfig: state.feeConfig,
-    deliveryConfig: state.deliveryConfig,
-    referralDiscount: payload.referralDiscount || 0,
-  });
+  const quote =
+    payload.precomputedQuote ||
+    calculateMultiVendorCheckoutQuote({
+      cartItems: payload.cartItems,
+      deliveryMethod: payload.deliveryMethod,
+      listings: state.listings,
+      vendors: state.vendors,
+      starterPacks: payload.starterPacks,
+      feeConfig: state.feeConfig,
+      deliveryConfig: state.deliveryConfig,
+      referralDiscount: payload.referralDiscount || 0,
+      vendorDiscountNaira: payload.vendorDiscountNaira || 0,
+      platformDiscountNaira: payload.platformDiscountNaira || 0,
+      estimatedBachsProcessingFeeNaira: payload.estimatedBachsProcessingFeeNaira || 0,
+      isDemo: payload.isDemoTransaction !== false,
+    });
 
   if (quote.vendorGroups.length === 0) {
     throw new Error('Cannot create order from an empty cart.');
+  }
+  if (payload.isDemoTransaction === false && !quote.processingSplitReady) {
+    throw new Error(
+      quote.processingSplitBlockReason ||
+        'Live checkout blocked until Super Admin configures and approves the 3-party Bachs processing fee split.'
+    );
   }
 
   const parentOrderNumber = generateOrderId();
@@ -1445,6 +1475,35 @@ export function createMultiVendorOrdersFromCheckout(
   const parentOrderId = `pord-${Date.now()}`;
   const inspectionHours = Math.max(24, state.platformConfig.inspectionHours || 24);
   const isDemo = payload.isDemoTransaction !== false;
+  const feeConfigSnapshotJson: Record<string, unknown> = {
+    version: quote.feeConfigVersion,
+    customerFeeRate: quote.customerFeeRate,
+    customerFeeMinNaira: quote.customerFeeMinNaira,
+    customerFeeCapNaira: quote.customerFeeCapNaira,
+    customerFeeKobo: quote.customerFeeKobo,
+    customerFeeCalculatedBeforeClampKobo: quote.customerFeeCalculatedBeforeClampKobo,
+    customerFeeClampApplied: quote.customerFeeClampApplied,
+    defaultVendorFeeRate: state.feeConfig?.vendorFeeRate ?? SELLER_FEE_RATE,
+    vendorFeeMinNaira: state.feeConfig?.vendorFeeMinNaira ?? MIN_VENDOR_FEE_NAIRA,
+    vendorFeeCapNaira: state.feeConfig?.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA,
+    deliveryCapLimit: quote.deliveryCapLimit,
+    customerProcessingSharePct: quote.customerProcessingSharePct,
+    vendorProcessingSharePct: quote.vendorProcessingSharePct,
+    urplugProcessingSharePct: quote.urplugProcessingSharePct,
+    capturedAt: isoNow(),
+  };
+  const ninThresholdNairaSnapshot = state.ninThresholdConfig?.thresholdNaira ?? 1_000_000;
+  const expectedPayerType: 'self' | 'someone_else' =
+    payload.expectedPayerType ||
+    (payload.thirdPartyPayer && payload.thirdPartyPayer.relationship !== 'Self'
+      ? 'someone_else'
+      : 'self');
+  const declaredPayerName =
+    payload.declaredPayerName?.trim() ||
+    payload.thirdPartyPayer?.payerFullName?.trim() ||
+    payload.payerInfo?.payerName?.trim() ||
+    (expectedPayerType === 'self' ? payload.buyerName : undefined);
+
   const createdOrders: Order[] = [];
   const createdHolds: PaymentHold[] = [];
   const createdConvs: MessageConversation[] = [];
@@ -1452,7 +1511,7 @@ export function createMultiVendorOrdersFromCheckout(
   let updatedListings = [...state.listings];
   let auditCursor = state.auditLog;
 
-  let remainingReferralDiscount = quote.referralDiscount;
+  let remainingReferralDiscount = quote.platformDiscountNaira;
 
   quote.vendorGroups.forEach((group, idx) => {
     const orderId = `ord-${Date.now()}-${idx}`;
@@ -1467,12 +1526,22 @@ export function createMultiVendorOrdersFromCheckout(
     const subDiscount =
       idx === quote.vendorGroups.length - 1
         ? remainingReferralDiscount
-        : Math.min(remainingReferralDiscount, Math.round((group.vendorSubtotal / Math.max(1, quote.subtotal)) * quote.referralDiscount));
+        : Math.min(
+            remainingReferralDiscount,
+            Math.round(
+              (group.vendorEligibleSubtotal / Math.max(1, quote.eligibleSubtotalNaira)) *
+                quote.platformDiscountNaira
+            )
+          );
     remainingReferralDiscount = Math.max(0, remainingReferralDiscount - subDiscount);
 
     const subTotalAmount = Math.max(
       0,
-      group.vendorSubtotal + group.customerFeeShare + group.vendorDeliveryFee - subDiscount
+      group.vendorEligibleSubtotal +
+        group.customerFeeShare +
+        group.vendorDeliveryFee +
+        group.customerProcessingShareNaira -
+        subDiscount
     );
     const accessoriesAll = group.items.flatMap((i) => i.selectedAccessories || []);
     const accessoriesPrice = group.items.reduce((s, i) => s + i.accessoriesTotal, 0);
@@ -1532,6 +1601,7 @@ export function createMultiVendorOrdersFromCheckout(
         selectedVariation: item.selectedVariation
           ? JSON.parse(JSON.stringify(item.selectedVariation))
           : undefined,
+        selectedUnitId: item.selectedUnitId,
         quantity: item.quantity,
         selectedAccessories: item.selectedAccessories,
         includedFreeGift: item.listing.freeGift,
@@ -1553,6 +1623,10 @@ export function createMultiVendorOrdersFromCheckout(
       buyerPhone: payload.buyerPhone,
       payerInfo: payload.payerInfo,
       thirdPartyPayer: payload.thirdPartyPayer,
+      expectedPayerType,
+      declaredPayerName,
+      bachsCustomerName: payload.bachsCustomerName || payload.buyerName,
+      bachsSenderName: payload.bachsSenderName ?? null,
       isGift: Boolean(normalizedGiftDetails),
       giftDetails: normalizedGiftDetails,
       deliveryMethod: payload.deliveryMethod,
@@ -1573,11 +1647,31 @@ export function createMultiVendorOrdersFromCheckout(
       deliveryVerificationAttempts: [],
       itemPrice: unitPriceSumFromSubtotal(group.vendorSubtotal, accessoriesPrice),
       accessoriesPrice,
-      feeBaseAmount: group.vendorSubtotal,
+      feeBaseAmount: group.vendorEligibleSubtotal,
+      eligibleSubtotalNaira: group.vendorEligibleSubtotal,
+      eligibleSubtotalKobo: group.vendorEligibleSubtotalKobo,
+      vendorDiscountNaira: Math.max(0, group.vendorSubtotal - group.vendorEligibleSubtotal),
+      platformDiscountNaira: subDiscount,
       customerFeeRate: quote.customerFeeRate,
       customer_platform_service_fee: group.customerFeeShare,
+      customerFeeKobo: toKobo(group.customerFeeShare),
+      customerFeeCalculatedBeforeClampKobo: quote.customerFeeCalculatedBeforeClampKobo,
+      customerFeeClampApplied: quote.customerFeeClampApplied,
       vendorFeeRate: group.vendorFeeRate,
       vendor_platform_service_fee: group.vendor_platform_service_fee,
+      vendorFeeKobo: group.vendorFeeKobo,
+      vendorFeeCalculatedBeforeClampKobo: group.vendorFeeCalculatedBeforeClampKobo,
+      vendorFeeClampApplied: group.vendorFeeClampApplied,
+      vendorFeeMinNairaSnapshot: group.vendorFeeMinNaira,
+      vendorFeeCapNairaSnapshot: group.vendorFeeCapNaira,
+      netVendorPayout: group.netVendorPayout,
+      netVendorPayoutKobo: group.netVendorPayoutKobo,
+      customerProcessingShareNaira: group.customerProcessingShareNaira,
+      vendorProcessingShareNaira: group.vendorProcessingShareNaira,
+      urplugProcessingShareNaira: group.urplugProcessingShareNaira,
+      feeConfigVersion: quote.feeConfigVersion,
+      feeConfigSnapshotJson,
+      ninThresholdNairaSnapshot,
       buyerServiceCharge: group.customerFeeShare,
       deliveryFee: group.vendorDeliveryFee,
       fixedDeliveryFeeApplied: group.vendorDeliveryFee,
@@ -1619,6 +1713,24 @@ export function createMultiVendorOrdersFromCheckout(
       disputeStatus: 'None',
       refundTargetSummary,
       isReviewed: false,
+      fulfillmentType: group.fulfillmentType || 'ready_stock',
+      preorderStage: group.fulfillmentType === 'preorder' ? 'preorder_placed' : null,
+      preorderSourcingStatus:
+        group.fulfillmentType === 'preorder'
+          ? group.preorderSourcingStatus || 'not_yet_ordered'
+          : null,
+      sourcingMode: group.fulfillmentType === 'preorder' ? group.sourcingMode || 'international' : null,
+      shipmentNumber: group.shipmentNumber || idx + 1,
+      estimatedDeliveryStart: group.estimatedDeliveryStart || null,
+      estimatedDeliveryEnd: group.estimatedDeliveryEnd || null,
+      originalEstimatedDeliveryStart: group.estimatedDeliveryStart || null,
+      originalEstimatedDeliveryEnd: group.estimatedDeliveryEnd || null,
+      delayCount: 0,
+      isActionRequired: true,
+      preorderPolicyVersionAccepted:
+        group.fulfillmentType === 'preorder'
+          ? payload.preorderPolicyVersionAccepted || '2026.1'
+          : null,
     };
 
     createdOrders.push(vendorOrder);
@@ -1644,14 +1756,28 @@ export function createMultiVendorOrdersFromCheckout(
         : listingSnapshot.cosmeticGrade,
       grossAmount: subTotalAmount,
       amount: subTotalAmount,
+      eligibleSubtotalNaira: group.vendorEligibleSubtotal,
+      eligibleSubtotalKobo: group.vendorEligibleSubtotalKobo,
       platformFeeBuyer: group.customerFeeShare,
       platformFeeVendor: group.vendor_platform_service_fee,
       customer_platform_service_fee: group.customerFeeShare,
       vendor_platform_service_fee: group.vendor_platform_service_fee,
+      customerFeeKobo: toKobo(group.customerFeeShare),
+      vendorFeeKobo: group.vendorFeeKobo,
+      vendorFeeCalculatedBeforeClampKobo: group.vendorFeeCalculatedBeforeClampKobo,
+      vendorFeeClampApplied: group.vendorFeeClampApplied,
+      vendorFeeMinNairaSnapshot: group.vendorFeeMinNaira,
+      vendorFeeCapNairaSnapshot: group.vendorFeeCapNaira,
       customerFeeRate: quote.customerFeeRate,
       vendorFeeRate: group.vendorFeeRate,
+      customerProcessingShareNaira: group.customerProcessingShareNaira,
+      vendorProcessingShareNaira: group.vendorProcessingShareNaira,
+      urplugProcessingShareNaira: group.urplugProcessingShareNaira,
+      feeConfigVersion: quote.feeConfigVersion,
+      feeConfigSnapshotJson,
       deliveryFeeAllocated: group.vendorDeliveryFee,
       netVendorPayout: group.netVendorPayout,
+      netVendorPayoutKobo: group.netVendorPayoutKobo,
       paymentReceivedAt: nowLabel(),
       createdAt: nowLabel(),
       inspectionHours,
@@ -1812,8 +1938,9 @@ export function createMultiVendorOrdersFromCheckout(
     id: parentOrderId,
     parentOrderNumber,
     transactionNumber,
+    paymentProvider: isDemo ? 'demo' : 'bachs',
     paymentProviderRef: payload.paymentProviderRef,
-    paymentStatus: isDemo ? 'Paid (Demo Verified)' : 'Paid (Paystack Verified)',
+    paymentStatus: isDemo ? 'Paid (Demo Verified)' : 'Paid (Bachs Verified)',
     isDemoTransaction: isDemo,
     buyerId: payload.orderOwnerId || payload.buyerId,
     orderOwnerId: payload.orderOwnerId || payload.buyerId,
@@ -1830,8 +1957,32 @@ export function createMultiVendorOrdersFromCheckout(
     vendorCount: quote.vendorCount,
     totalItemsCount: quote.totalItemsCount,
     subtotalAmount: quote.subtotal,
+    eligibleSubtotalNaira: quote.eligibleSubtotalNaira,
+    eligibleSubtotalKobo: quote.eligibleSubtotalKobo,
+    vendorDiscountNaira: quote.vendorDiscountNaira,
+    platformDiscountNaira: quote.platformDiscountNaira,
     customerFeeRate: quote.customerFeeRate,
     customer_platform_service_fee: quote.customer_platform_service_fee,
+    customerFeeKobo: quote.customerFeeKobo,
+    customerFeeCalculatedBeforeClampKobo: quote.customerFeeCalculatedBeforeClampKobo,
+    customerFeeClampApplied: quote.customerFeeClampApplied,
+    customerFeeMinNairaSnapshot: quote.customerFeeMinNaira,
+    customerFeeCapNairaSnapshot: quote.customerFeeCapNaira,
+    customerProcessingSharePct: quote.customerProcessingSharePct,
+    customerProcessingShareNaira: quote.customerProcessingShareNaira,
+    vendorProcessingSharePct: quote.vendorProcessingSharePct,
+    vendorProcessingShareNaira: quote.vendorProcessingShareNaira,
+    urplugProcessingSharePct: quote.urplugProcessingSharePct,
+    urplugProcessingShareNaira: quote.urplugProcessingShareNaira,
+    feeConfigVersion: quote.feeConfigVersion,
+    feeConfigSnapshotJson,
+    ninThresholdNairaSnapshot,
+    expectedPayerType,
+    declaredPayerName,
+    bachsCustomerName: payload.bachsCustomerName || payload.buyerName,
+    bachsSenderName: payload.bachsSenderName ?? null,
+    customerDisplayNameSnapshot: payload.buyerName,
+    customerVerifiedLegalNameSnapshot: payload.customerVerifiedLegalNameSnapshot,
     deliveryFeeTotal: quote.deliveryFeeTotal,
     actualDeliveryCostTotal: quote.actualDeliveryCostTotal,
     deliverySubsidyTotal: quote.deliverySubsidyTotal,
@@ -2314,6 +2465,17 @@ export function adminUpdatePlatformFees(
   payload: {
     customerFeeRate: number;
     vendorFeeRate: number;
+    customerFeeMinNaira?: number;
+    vendorFeeMinNaira?: number;
+    customerFeeCapNaira?: number;
+    vendorFeeCapNaira?: number;
+    deliveryCapNaira?: number;
+    customerProcessingSharePct?: number;
+    vendorProcessingSharePct?: number;
+    urplugProcessingSharePct?: number;
+    processingSplitConfigured?: boolean;
+    processingSplitApproved?: boolean;
+    processingSplitApprovedBy?: string;
     vendorSpecificRates?: Record<string, number>;
     promotionalLabel?: string;
     effectiveDate?: string;
@@ -2323,37 +2485,101 @@ export function adminUpdatePlatformFees(
     adminName: string;
   }
 ): { state: MarketplaceState; errors: string[] } {
+  const prev = state.feeConfig;
+  const nextCustomerCap = Math.min(
+    MAX_CUSTOMER_FEE_NAIRA,
+    Math.max(0, Math.round(payload.customerFeeCapNaira ?? prev?.customerFeeCapNaira ?? MAX_CUSTOMER_FEE_NAIRA))
+  );
+  const nextVendorCap = Math.min(
+    MAX_VENDOR_FEE_NAIRA,
+    Math.max(0, Math.round(payload.vendorFeeCapNaira ?? prev?.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA))
+  );
+  const nextCustomerMin = Math.max(
+    0,
+    Math.round(payload.customerFeeMinNaira ?? prev?.customerFeeMinNaira ?? MIN_CUSTOMER_FEE_NAIRA)
+  );
+  const nextVendorMin = Math.max(
+    0,
+    Math.round(payload.vendorFeeMinNaira ?? prev?.vendorFeeMinNaira ?? MIN_VENDOR_FEE_NAIRA)
+  );
+
   const validation = validatePlatformFeeConfig({
     customerFeeRate: payload.customerFeeRate,
     vendorFeeRate: payload.vendorFeeRate,
+    customerFeeMinNaira: payload.customerFeeMinNaira !== undefined ? nextCustomerMin : undefined,
+    vendorFeeMinNaira: payload.vendorFeeMinNaira !== undefined ? nextVendorMin : undefined,
+    customerFeeCapNaira: payload.customerFeeCapNaira,
+    vendorFeeCapNaira: payload.vendorFeeCapNaira,
+    deliveryCapNaira: payload.deliveryCapNaira,
+    customerProcessingSharePct: payload.customerProcessingSharePct,
+    vendorProcessingSharePct: payload.vendorProcessingSharePct,
+    urplugProcessingSharePct: payload.urplugProcessingSharePct,
     vendorSpecificRates: payload.vendorSpecificRates,
+    effectiveDate: payload.effectiveDate,
   });
 
   if (!validation.valid) {
     return { state, errors: validation.errors };
   }
 
-  const prev = state.feeConfig;
   const effectiveDate = payload.effectiveDate || new Date().toISOString().slice(0, 10);
+  const splitProvided =
+    payload.customerProcessingSharePct !== undefined &&
+    payload.vendorProcessingSharePct !== undefined &&
+    payload.urplugProcessingSharePct !== undefined;
+
   const nextFeeConfig: PlatformFeeConfig = {
     customerFeeRate: payload.customerFeeRate,
     vendorFeeRate: payload.vendorFeeRate,
+    customerFeeMinNaira: Math.min(nextCustomerMin, nextCustomerCap),
+    vendorFeeMinNaira: Math.min(nextVendorMin, nextVendorCap),
+    customerFeeCapNaira: nextCustomerCap,
+    vendorFeeCapNaira: nextVendorCap,
     maxCustomerFeeRate: MAX_CUSTOMER_FEE_RATE,
     maxVendorFeeRate: MAX_VENDOR_FEE_RATE,
+    deliveryCapNaira: payload.deliveryCapNaira ?? prev?.deliveryCapNaira ?? 3500,
+    processingFeeSplit: splitProvided ? 'three_party_configurable' : prev?.processingFeeSplit,
+    customerProcessingSharePct: payload.customerProcessingSharePct ?? prev?.customerProcessingSharePct,
+    vendorProcessingSharePct: payload.vendorProcessingSharePct ?? prev?.vendorProcessingSharePct,
+    urplugProcessingSharePct: payload.urplugProcessingSharePct ?? prev?.urplugProcessingSharePct,
+    processingSplitConfigured: splitProvided ? true : prev?.processingSplitConfigured,
+    processingSplitApproved:
+      payload.processingSplitApproved !== undefined
+        ? payload.processingSplitApproved
+        : splitProvided
+        ? prev?.processingSplitApproved
+        : prev?.processingSplitApproved,
+    processingSplitApprovedBy: payload.processingSplitApproved
+      ? payload.adminName
+      : prev?.processingSplitApprovedBy,
+    processingSplitApprovedAt: payload.processingSplitApproved
+      ? isoNow()
+      : prev?.processingSplitApprovedAt,
+    version: `v${Date.now()}`,
     promotionalLabel: payload.promotionalLabel,
     effectiveDate,
     expiryDate: payload.expiryDate,
     eligibilityRules:
       payload.eligibilityRules ||
       prev?.eligibilityRules ||
-      'Applies to eligible product subtotal only. Delivery charges excluded.',
+      'Applies strictly to eligible discounted merchandise subtotal. Delivery charges, taxes, and gateway processing shares are excluded.',
     vendorSpecificRates: payload.vendorSpecificRates ?? prev?.vendorSpecificRates ?? {},
     updatedAt: isoNow(),
     updatedBy: payload.adminName,
   };
 
+  const prevCustomerMin = prev?.customerFeeMinNaira ?? MIN_CUSTOMER_FEE_NAIRA;
+  const prevCustomerCap = prev?.customerFeeCapNaira ?? MAX_CUSTOMER_FEE_NAIRA;
+  const prevVendorMin = prev?.vendorFeeMinNaira ?? MIN_VENDOR_FEE_NAIRA;
+  const prevVendorCap = prev?.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA;
+
   const newAuditEntries = [];
-  if (!prev || prev.customerFeeRate !== payload.customerFeeRate) {
+  if (
+    !prev ||
+    prev.customerFeeRate !== payload.customerFeeRate ||
+    prevCustomerMin !== nextFeeConfig.customerFeeMinNaira ||
+    prevCustomerCap !== nextFeeConfig.customerFeeCapNaira
+  ) {
     newAuditEntries.push({
       id: `faud-c-${Date.now()}`,
       timestamp: isoNow(),
@@ -2361,11 +2587,20 @@ export function adminUpdatePlatformFees(
       targetType: 'customer_default' as const,
       previousRate: prev?.customerFeeRate ?? BUYER_FEE_RATE,
       newRate: payload.customerFeeRate,
+      previousMinNaira: prevCustomerMin,
+      newMinNaira: nextFeeConfig.customerFeeMinNaira,
+      previousCapNaira: prevCustomerCap,
+      newCapNaira: nextFeeConfig.customerFeeCapNaira,
       effectiveDate,
-      reason: payload.reason || 'Admin updated default Service fee',
+      reason: payload.reason || 'Super Admin updated customer service fee schedule',
     });
   }
-  if (!prev || prev.vendorFeeRate !== payload.vendorFeeRate) {
+  if (
+    !prev ||
+    prev.vendorFeeRate !== payload.vendorFeeRate ||
+    prevVendorMin !== nextFeeConfig.vendorFeeMinNaira ||
+    prevVendorCap !== nextFeeConfig.vendorFeeCapNaira
+  ) {
     newAuditEntries.push({
       id: `faud-v-${Date.now() + 1}`,
       timestamp: isoNow(),
@@ -2373,8 +2608,12 @@ export function adminUpdatePlatformFees(
       targetType: 'vendor_default' as const,
       previousRate: prev?.vendorFeeRate ?? SELLER_FEE_RATE,
       newRate: payload.vendorFeeRate,
+      previousMinNaira: prevVendorMin,
+      newMinNaira: nextFeeConfig.vendorFeeMinNaira,
+      previousCapNaira: prevVendorCap,
+      newCapNaira: nextFeeConfig.vendorFeeCapNaira,
       effectiveDate,
-      reason: payload.reason || 'Admin updated default Vendor Platform Service Fee',
+      reason: payload.reason || 'Super Admin updated vendor service fee schedule',
     });
   }
 
@@ -2389,7 +2628,7 @@ export function adminUpdatePlatformFees(
         actorName: payload.adminName,
         actionType: 'fee_config_changed',
         entityRef: 'PlatformFeeConfig',
-        details: `Customer fee ${(payload.customerFeeRate * 100).toFixed(2)}%, Vendor fee ${(payload.vendorFeeRate * 100).toFixed(2)}%. Reason: ${payload.reason}`,
+        details: `Customer fee ${(payload.customerFeeRate * 100).toFixed(2)}% (min ₦${nextFeeConfig.customerFeeMinNaira?.toLocaleString('en-NG')}, cap ₦${nextFeeConfig.customerFeeCapNaira?.toLocaleString('en-NG')}), Vendor fee ${(payload.vendorFeeRate * 100).toFixed(2)}% (min ₦${nextFeeConfig.vendorFeeMinNaira?.toLocaleString('en-NG')}, cap ₦${nextFeeConfig.vendorFeeCapNaira?.toLocaleString('en-NG')}), effective ${effectiveDate}. Reason: ${payload.reason}`,
       }),
     },
   };

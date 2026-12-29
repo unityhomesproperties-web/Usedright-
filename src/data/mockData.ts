@@ -4565,7 +4565,7 @@ export const INITIAL_SELLER_PENDING_STATE: SellerVerificationState = {
 
 export const INITIAL_REFERRAL_STATE: ReferralState = {
   code: 'AYODELE88',
-  link: 'https://urplug.ng/ref/AYODELE88',
+  link: 'https://urplug.app/ref/AYODELE88',
   referrerReward: 2000,
   welcomeDiscount: 1000,
   totalReferrals: 3,

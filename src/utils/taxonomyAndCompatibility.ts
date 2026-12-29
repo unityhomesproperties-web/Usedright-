@@ -43,14 +43,26 @@ export const CATEGORY_TAXONOMY: Record<
   },
   accessories: {
     id: 'accessories',
-    label: 'Phone Accessories',
-    shortLabel: 'Phone Acc.',
+    label: 'Accessories',
+    shortLabel: 'Accessories',
     subcategories: [
-      { id: 'Chargers', label: 'Chargers' },
-      { id: 'Cases', label: 'Cases' },
+      { id: 'Phone Cases', label: 'Phone Cases' },
       { id: 'Screen Protectors', label: 'Screen Protectors' },
+      { id: 'Chargers', label: 'Chargers' },
       { id: 'Cables', label: 'Cables' },
       { id: 'Power Banks', label: 'Power Banks' },
+      { id: 'Watch Bands', label: 'Watch Bands' },
+      { id: 'Laptop Sleeves & Bags', label: 'Laptop Sleeves & Bags' },
+      { id: 'Laptop Chargers', label: 'Laptop Chargers' },
+      { id: 'Adapters & Hubs', label: 'Adapters & Hubs' },
+      { id: 'Keyboards & Mice', label: 'Keyboards & Mice' },
+      { id: 'Camera Lenses & Gear', label: 'Camera Lenses & Gear' },
+      { id: 'Tripods & Mounts', label: 'Tripods & Mounts' },
+      { id: 'Memory Cards & Storage', label: 'Memory Cards & Storage' },
+      { id: 'Controllers & Peripherals', label: 'Controllers & Peripherals' },
+      { id: 'Stands & Docks', label: 'Stands & Docks' },
+      { id: 'Cases', label: 'Cases & Pouches' },
+      { id: 'Other Accessories', label: 'Other Accessories' },
     ],
   },
   audio: {
@@ -58,9 +70,19 @@ export const CATEGORY_TAXONOMY: Record<
     label: 'Audio',
     shortLabel: 'Audio',
     subcategories: [
+      { id: 'Wireless Earbuds', label: 'Wireless Earbuds' },
+      { id: 'Wired Earphones', label: 'Wired Earphones' },
+      { id: 'Over-Ear Headphones', label: 'Over-Ear Headphones' },
+      { id: 'Bluetooth Speakers', label: 'Bluetooth Speakers' },
+      { id: 'Portable Speakers', label: 'Portable Speakers' },
+      { id: 'Soundbars', label: 'Soundbars' },
+      { id: 'Home Audio Systems', label: 'Home Audio Systems' },
+      { id: 'Microphones', label: 'Microphones' },
+      { id: 'Studio Equipment', label: 'Studio Equipment' },
       { id: 'Earbuds', label: 'Earbuds' },
       { id: 'Headphones', label: 'Headphones' },
       { id: 'Speakers', label: 'Speakers' },
+      { id: 'Other', label: 'Other' },
     ],
   },
   computer_accessories: {
@@ -70,8 +92,13 @@ export const CATEGORY_TAXONOMY: Record<
     subcategories: [
       { id: 'Mouse', label: 'Mouse' },
       { id: 'Keyboard', label: 'Keyboard' },
+      { id: 'Keyboards & Mice', label: 'Keyboards & Mice' },
       { id: 'Hub', label: 'Hub' },
+      { id: 'Adapters & Hubs', label: 'Adapters & Hubs' },
       { id: 'Laptop Sleeve', label: 'Laptop Sleeve' },
+      { id: 'Laptop Sleeves & Bags', label: 'Laptop Sleeves & Bags' },
+      { id: 'Laptop Chargers', label: 'Laptop Chargers' },
+      { id: 'Stands & Docks', label: 'Stands & Docks' },
     ],
   },
   smartwatches: {
@@ -81,6 +108,8 @@ export const CATEGORY_TAXONOMY: Record<
     subcategories: [
       { id: 'Apple Watch', label: 'Apple Watch' },
       { id: 'Samsung Watch', label: 'Samsung Watch' },
+      { id: 'Fitness Tracker', label: 'Fitness Tracker' },
+      { id: 'Sports Watch', label: 'Sports Watch' },
       { id: 'Other', label: 'Other' },
     ],
   },
@@ -100,8 +129,11 @@ export const CATEGORY_TAXONOMY: Record<
     shortLabel: 'Gaming',
     subcategories: [
       { id: 'Consoles', label: 'Consoles' },
+      { id: 'Handhelds', label: 'Handhelds' },
       { id: 'Controllers', label: 'Controllers' },
       { id: 'Gaming Accessories', label: 'Gaming Accessories' },
+      { id: 'Physical Games', label: 'Physical Games' },
+      { id: 'Other', label: 'Other' },
     ],
   },
   cameras: {
@@ -109,12 +141,113 @@ export const CATEGORY_TAXONOMY: Record<
     label: 'Cameras',
     shortLabel: 'Cameras',
     subcategories: [
+      { id: 'DSLR Camera', label: 'DSLR Camera' },
+      { id: 'Mirrorless Camera', label: 'Mirrorless Camera' },
+      { id: 'Compact Camera', label: 'Compact Camera' },
+      { id: 'Point-and-Shoot', label: 'Point-and-Shoot' },
+      { id: 'Action Camera', label: 'Action Camera' },
+      { id: 'Instant Camera', label: 'Instant Camera' },
+      { id: 'Camcorder', label: 'Camcorder' },
+      { id: 'Cinema / Pro Video Camera', label: 'Cinema / Pro Video Camera' },
       { id: 'Mirrorless & DSLR', label: 'Mirrorless & DSLR' },
       { id: 'Action Cameras', label: 'Action Cameras' },
       { id: 'Lenses & Gear', label: 'Lenses & Gear' },
+      { id: 'Other', label: 'Other' },
+    ],
+  },
+  monitors: {
+    id: 'monitors',
+    label: 'Monitors & Displays',
+    shortLabel: 'Monitors',
+    subcategories: [
+      { id: 'Gaming Monitor', label: 'Gaming Monitor' },
+      { id: 'Studio / Colour-Accurate Monitor', label: 'Studio / Colour-Accurate Monitor' },
+      { id: 'Office / Productivity Monitor', label: 'Office / Productivity Monitor' },
+      { id: 'Ultrawide Monitor', label: 'Ultrawide Monitor' },
+      { id: 'Portable Monitor', label: 'Portable Monitor' },
+      { id: 'Other', label: 'Other' },
+    ],
+  },
+  networking: {
+    id: 'networking',
+    label: 'Networking',
+    shortLabel: 'Network',
+    subcategories: [
+      { id: 'Wi-Fi Router', label: 'Wi-Fi Router' },
+      { id: 'Mesh System', label: 'Mesh System' },
+      { id: '5G / 4G CPE Modem', label: '5G / 4G CPE Modem' },
+      { id: 'Starlink Kit', label: 'Starlink Kit' },
+      { id: 'Switch & Access Point', label: 'Switch & Access Point' },
+      { id: 'Other', label: 'Other' },
+    ],
+  },
+  storage: {
+    id: 'storage',
+    label: 'Storage Drives',
+    shortLabel: 'Storage',
+    subcategories: [
+      { id: 'External SSD', label: 'External SSD' },
+      { id: 'Internal NVMe SSD', label: 'Internal NVMe SSD' },
+      { id: 'External HDD', label: 'External HDD' },
+      { id: 'SD / Memory Card', label: 'SD / Memory Card' },
+      { id: 'NAS Drive', label: 'NAS Drive' },
+      { id: 'Other', label: 'Other' },
     ],
   },
 };
+
+export const CAMERA_PRODUCT_TYPES = [
+  'DSLR Camera',
+  'Mirrorless Camera',
+  'Compact Camera',
+  'Point-and-Shoot',
+  'Action Camera',
+  'Instant Camera',
+  'Camcorder',
+  'Cinema / Pro Video Camera',
+  'Other',
+] as const;
+
+export const AUDIO_PRODUCT_TYPES = [
+  'Wireless Earbuds',
+  'Wired Earphones',
+  'Over-Ear Headphones',
+  'Bluetooth Speakers',
+  'Portable Speakers',
+  'Soundbars',
+  'Home Audio Systems',
+  'Microphones',
+  'Studio Equipment',
+  'Other',
+] as const;
+
+export const GAMING_PRODUCT_TYPES = [
+  'Consoles',
+  'Handhelds',
+  'Controllers',
+  'Gaming Accessories',
+  'Physical Games',
+  'Other',
+] as const;
+
+export const ALL_16_ACCESSORY_TYPES = [
+  'Phone Cases',
+  'Screen Protectors',
+  'Chargers',
+  'Cables',
+  'Power Banks',
+  'Watch Bands',
+  'Laptop Sleeves & Bags',
+  'Laptop Chargers',
+  'Adapters & Hubs',
+  'Keyboards & Mice',
+  'Camera Lenses & Gear',
+  'Tripods & Mounts',
+  'Memory Cards & Storage',
+  'Controllers & Peripherals',
+  'Stands & Docks',
+  'Other Accessories',
+] as const;
 
 export function getSubcategoriesForCategory(category: string): SubcategoryDefinition[] {
   return CATEGORY_TAXONOMY[category]?.subcategories || [];
@@ -145,19 +278,32 @@ export function inferListingSubcategory(listing: Pick<
       if (hay.includes('screen') || hay.includes('tempered') || hay.includes('protector') || hay.includes('guard')) {
         return 'Screen Protectors';
       }
-      if (hay.includes('case') || hay.includes('pouch') || hay.includes('magsafe armor')) return 'Cases';
+      if (hay.includes('watch band') || hay.includes('strap')) return 'Watch Bands';
+      if (hay.includes('laptop sleeve') || hay.includes('laptop bag')) return 'Laptop Sleeves & Bags';
+      if (hay.includes('laptop charger') || hay.includes('magsafe') && hay.includes('mac')) return 'Laptop Chargers';
+      if (hay.includes('hub') || hay.includes('adapter') || hay.includes('dongle')) return 'Adapters & Hubs';
+      if (hay.includes('keyboard') || hay.includes('mouse')) return 'Keyboards & Mice';
+      if (hay.includes('tripod') || hay.includes('mount') || hay.includes('gimbal')) return 'Tripods & Mounts';
+      if (hay.includes('sd card') || hay.includes('memory card') || hay.includes('ssd')) return 'Memory Cards & Storage';
+      if (hay.includes('stand') || hay.includes('dock')) return 'Stands & Docks';
+      if (hay.includes('lens')) return 'Camera Lenses & Gear';
+      if (hay.includes('case') || hay.includes('pouch') || hay.includes('magsafe armor')) return 'Phone Cases';
       if (hay.includes('cable') || hay.includes('cord')) return 'Cables';
       if (hay.includes('power bank') || hay.includes('powerbank')) return 'Power Banks';
       return 'Chargers';
     }
     case 'audio': {
       if (hay.includes('earbud') || hay.includes('airpod') || hay.includes('pods') || hay.includes('buds')) {
-        return 'Earbuds';
+        return 'Wireless Earbuds';
       }
+      if (hay.includes('wired')) return 'Wired Earphones';
+      if (hay.includes('soundbar')) return 'Soundbars';
+      if (hay.includes('mic') || hay.includes('microphone')) return 'Microphones';
+      if (hay.includes('studio') || hay.includes('monitor') || hay.includes('interface')) return 'Studio Equipment';
       if (hay.includes('speaker') || hay.includes('soundlink') || hay.includes('boom')) {
-        return 'Speakers';
+        return 'Bluetooth Speakers';
       }
-      return 'Headphones';
+      return 'Over-Ear Headphones';
     }
     case 'computer_accessories': {
       if (hay.includes('mouse')) return 'Mouse';
@@ -168,6 +314,8 @@ export function inferListingSubcategory(listing: Pick<
     case 'smartwatches': {
       if (hay.includes('apple') || hay.includes('watch series') || hay.includes('watch ultra')) return 'Apple Watch';
       if (hay.includes('samsung') || hay.includes('galaxy watch')) return 'Samsung Watch';
+      if (hay.includes('fitbit') || hay.includes('band') || hay.includes('tracker')) return 'Fitness Tracker';
+      if (hay.includes('garmin') || hay.includes('suunto')) return 'Sports Watch';
       return 'Other';
     }
     case 'tablets': {
@@ -177,15 +325,23 @@ export function inferListingSubcategory(listing: Pick<
     }
     case 'gaming': {
       if (hay.includes('controller') || hay.includes('dualsense')) return 'Controllers';
-      if (hay.includes('ps5') || hay.includes('xbox') || hay.includes('switch') || hay.includes('console')) {
+      if (hay.includes('switch') || hay.includes('steam deck') || hay.includes('rog ally') || hay.includes('handheld')) {
+        return 'Handhelds';
+      }
+      if (hay.includes('ps5') || hay.includes('xbox') || hay.includes('console')) {
         return 'Consoles';
       }
+      if (hay.includes('disc') || hay.includes('game')) return 'Physical Games';
       return 'Gaming Accessories';
     }
     case 'cameras': {
-      if (hay.includes('gopro') || hay.includes('action')) return 'Action Cameras';
+      if (hay.includes('gopro') || hay.includes('action') || hay.includes('osmo action')) return 'Action Camera';
+      if (hay.includes('instax') || hay.includes('polaroid') || hay.includes('instant')) return 'Instant Camera';
+      if (hay.includes('camcorder')) return 'Camcorder';
+      if (hay.includes('cinema') || hay.includes('fx3') || hay.includes('bmpcc')) return 'Cinema / Pro Video Camera';
+      if (hay.includes('eos') && !hay.includes('eos r') || hay.includes('nikon d')) return 'DSLR Camera';
       if (hay.includes('lens') || hay.includes('tripod') || hay.includes('mic')) return 'Lenses & Gear';
-      return 'Mirrorless & DSLR';
+      return 'Mirrorless Camera';
     }
     default:
       return '';
@@ -573,3 +729,97 @@ export function validateCustomisedDeviceIdentity(input: {
     errors,
   };
 }
+
+export const SCREEN_PROTECTOR_SUBTYPES = [
+  'Privacy',
+  'Tempered Glass',
+  'Matte',
+  'Hydrogel',
+] as const;
+
+export const CHARGER_CONNECTOR_TYPES = ['USB-C', 'Lightning', 'MagSafe', 'Universal'] as const;
+
+export interface AccessoryAttributeSummary {
+  subcategory: string;
+  screenProtectorType?: string;
+  compatibleDevices?: string;
+  material?: string;
+  magsafeCompatible?: boolean;
+  wattage?: string;
+  connectorType?: string;
+  capacityMah?: string;
+}
+
+export function extractAccessorySubcategoryAttributes(
+  listing: Pick<
+    DeviceListing,
+    'category' | 'subcategory' | 'brand' | 'model' | 'title' | 'description' | 'operatingSystem' | 'subcategorySpecs' | 'compatibilityProfile' | 'categorySpecs'
+  >
+): AccessoryAttributeSummary {
+  const sub = inferListingSubcategory(listing);
+  const hay = `${listing.title || ''} ${listing.model || ''} ${listing.description || ''} ${JSON.stringify(listing.categorySpecs || {})}`.toLowerCase();
+  const rawSpecs = (listing.subcategorySpecs || {}) as Record<string, unknown>;
+
+  let screenProtectorType =
+    typeof rawSpecs.screenProtectorType === 'string' ? rawSpecs.screenProtectorType : undefined;
+  if (!screenProtectorType && sub === 'Screen Protectors') {
+    if (hay.includes('privacy') || hay.includes('anti-spy')) screenProtectorType = 'Privacy';
+    else if (hay.includes('matte') || hay.includes('anti-glare')) screenProtectorType = 'Matte';
+    else if (hay.includes('hydrogel')) screenProtectorType = 'Hydrogel';
+    else if (hay.includes('tempered') || hay.includes('9h') || hay.includes('glass')) screenProtectorType = 'Tempered Glass';
+  }
+
+  const connectorType =
+    typeof rawSpecs.connectorType === 'string'
+      ? rawSpecs.connectorType
+      : listing.compatibilityProfile?.connectorType ||
+        (hay.includes('usb-c') || hay.includes('type-c')
+          ? 'USB-C'
+          : hay.includes('lightning')
+          ? 'Lightning'
+          : hay.includes('magsafe')
+          ? 'MagSafe'
+          : undefined);
+
+  const wattageMatch = hay.match(/\b(\d{2,3})\s*w\b/i);
+  const wattage =
+    typeof rawSpecs.wattage === 'string'
+      ? rawSpecs.wattage
+      : listing.compatibilityProfile?.wattageRating
+      ? `${listing.compatibilityProfile.wattageRating}W`
+      : wattageMatch
+      ? `${wattageMatch[1]}W`
+      : undefined;
+
+  const mahMatch = hay.match(/\b(\d{4,5})\s*mah\b/i);
+  const capacityMah =
+    typeof rawSpecs.capacityMah === 'string'
+      ? rawSpecs.capacityMah
+      : mahMatch
+      ? `${mahMatch[1]}mAh`
+      : undefined;
+
+  const magsafeCompatible =
+    typeof rawSpecs.magsafeCompatible === 'boolean'
+      ? rawSpecs.magsafeCompatible
+      : hay.includes('magsafe') || undefined;
+
+  const compatibleDevices =
+    typeof rawSpecs.compatibleDevices === 'string'
+      ? rawSpecs.compatibleDevices
+      : listing.compatibilityProfile?.deviceModels?.length
+      ? listing.compatibilityProfile.deviceModels.join(', ')
+      : undefined;
+
+  return {
+    subcategory: sub,
+    screenProtectorType,
+    compatibleDevices,
+    material: typeof rawSpecs.material === 'string' ? rawSpecs.material : undefined,
+    magsafeCompatible,
+    wattage,
+    connectorType,
+    capacityMah,
+  };
+}
+

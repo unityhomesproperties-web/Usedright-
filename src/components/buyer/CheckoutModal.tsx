@@ -6,7 +6,6 @@ import {
   AlertOctagon,
   MessageSquare,
   Smartphone,
-  ShoppingBag,
   Info,
   RefreshCw,
   Clock,
@@ -15,6 +14,9 @@ import {
   EyeOff,
   ExternalLink,
   CheckCircle2,
+  ShieldCheck,
+  Eye,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   DeliverToMe3DIcon,
@@ -29,6 +31,7 @@ import {
 } from '../common/UrPlug3DIcons';
 import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
 import { formatVariationAttributesSummary } from '../../utils/productConfig';
+import { resolveListingPackageContents } from '../../utils/packageContents';
 import {
   AccessoryItem,
   CartItem,
@@ -39,6 +42,7 @@ import {
   DeviceListing,
   GiftOrderDetails,
   GiftSenderVisibility,
+  NinThresholdConfig,
   Order,
   ParentOrderRecord,
   PlatformFeeConfig,
@@ -48,10 +52,12 @@ import {
 } from '../../types/marketplace';
 import {
   calculateMultiVendorCheckoutQuote,
+  DEFAULT_NIN_THRESHOLD_NAIRA,
   DEMO_OTP_CODE,
   formatNaira,
   generateRandomUrlToken,
   isValidNigerianPhone,
+  MAX_CHECKOUT_DELIVERY_FEE,
   MAX_GIFT_MESSAGE_LENGTH,
   sanitizeGiftMessage,
   sha256Hex,
@@ -62,12 +68,18 @@ import { createMultiVendorOrdersFromCheckout } from '../../utils/transactionEngi
 import { createInitialMarketplaceState } from '../../data/marketplaceCatalog';
 import { toSimpleEnglish } from '../../utils/simpleEnglish';
 import { filterActualDisclosedIssues } from '../../utils/deviceCondition';
-import { NIGERIAN_COMMERCIAL_HUBS } from '../../utils/nigerianStates';
+import { NIGERIA_ALL_STATES } from '../../utils/nigerianStates';
+import { formatPreorderSourcingLabel } from '../../utils/preorderEngine';
+import { usePreferredDeliveryLocation } from '../../hooks/usePreferredDeliveryLocation';
 import {
   CampaignCheckoutEvaluation,
   cancelPaymentSessionApi,
+  confirmNinIdentityApi,
+  fetchAuthoritativeQuote,
   fetchCampaignCheckoutQuoteApi,
   initializeCheckoutPayment,
+  reportNinMismatchApi,
+  submitNinVerificationApi,
   verifyCheckoutPayment,
 } from '../../utils/apiClient';
 import { SmartImage } from '../common/SmartImage';
@@ -94,10 +106,15 @@ interface CheckoutModalProps {
   directListing: DeviceListing | null;
   directAccessories: AccessoryItem[];
   directVariation: ProductVariation | null;
+  directUnitId?: string | null;
   listings?: DeviceListing[];
   vendors?: VendorStorefront[];
   feeConfig?: PlatformFeeConfig;
   deliveryConfig?: DeliveryConfig;
+  ninThresholdConfig?: NinThresholdConfig;
+  customerNinStatus?: string;
+  customerVerifiedLegalName?: string | null;
+  onProfileSync?: () => void;
   savedAddresses?: CustomerAddress[];
   onSaveAddress?: (address: CustomerAddress) => void;
   inspectionHours?: number;
@@ -132,10 +149,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   directListing,
   directAccessories,
   directVariation,
+  directUnitId,
   listings = [],
   vendors = [],
   feeConfig,
   deliveryConfig,
+  ninThresholdConfig,
+  customerNinStatus,
+  customerVerifiedLegalName,
+  onProfileSync,
   savedAddresses = [],
   onSaveAddress,
   inspectionHours = 24,
@@ -146,6 +168,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onOpenGiftRecipientPortal,
   onOpenFeeInfo,
 }) => {
+  void onOpenFeeInfo;
   const defaultSavedAddr = savedAddresses.find((a) => a.isDefault) || savedAddresses[0];
 
   const [localDeliveryMethod, setLocalDeliveryMethod] = useState<DeliveryMethod>('usedright_delivery');
@@ -172,12 +195,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [giftSenderDisplayName, setGiftSenderDisplayName] = useState(buyerInfo.name);
   const [giftError, setGiftError] = useState<string | null>(null);
 
-  // Third-party payer declaration & payment account name matching guidance
-  const [usingThirdPartyPayer, setUsingThirdPartyPayer] = useState(false);
-  const [payerRelationship, setPayerRelationship] = useState<ThirdPartyPayerDeclaration['relationship']>('Parent');
-  const [payerFullName, setPayerFullName] = useState('');
-  const [payerNote, setPayerNote] = useState('');
-  const [acknowledgedNameGuidance, setAcknowledgedNameGuidance] = useState(true);
+  // Payment-payer separation ("Who will make this payment?")
+  const [expectedPayerType, setExpectedPayerType] = useState<'self' | 'someone_else'>('self');
+  const [declaredPayerName, setDeclaredPayerName] = useState('');
+
+  // Conditional NIN verification dialog state (orders >= thresholdNaira only)
+  const [showNinModal, setShowNinModal] = useState(false);
+  const [ninInput, setNinInput] = useState('');
+  const [showNinChars, setShowNinChars] = useState(false);
+  const [ninConsentChecked, setNinConsentChecked] = useState(false);
+  const [ninBusy, setNinBusy] = useState(false);
+  const [ninError, setNinError] = useState<string | null>(null);
+  const [ninPendingNameConfirm, setNinPendingNameConfirm] = useState<string | null>(null);
+  const [ninMismatchReported, setNinMismatchReported] = useState(false);
+  const [verifiedNinThisSession, setVerifiedNinThisSession] = useState(false);
 
   const deliveryMethod = draft?.deliveryMethod ?? localDeliveryMethod;
   const fullName = draft?.fullName ?? localFullName;
@@ -209,14 +240,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   useEffect(() => {
-    if (isOpen && viewerRole !== 'visitor' && defaultSavedAddr && !draft?.street) {
+    if (isOpen && viewerRole !== 'visitor' && defaultSavedAddr && (!draft?.street || !draft?.phone)) {
       setSelectedAddressId(defaultSavedAddr.id);
       updateField({
-        fullName: defaultSavedAddr.fullName,
-        phone: defaultSavedAddr.phone,
-        street: defaultSavedAddr.street,
-        city: defaultSavedAddr.city,
-        stateName: defaultSavedAddr.state,
+        fullName: draft?.fullName || defaultSavedAddr.fullName,
+        phone: draft?.phone || defaultSavedAddr.phone,
+        street: draft?.street || defaultSavedAddr.street,
+        city: draft?.city || defaultSavedAddr.city,
+        stateName: draft?.stateName || defaultSavedAddr.state,
       });
       setLandmark(defaultSavedAddr.landmark || '');
     }
@@ -232,12 +263,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [addressError, setAddressError] = useState<string | null>(null);
 
   // Payment Simulator & Idempotency State
-  const [demoOutcome, setDemoOutcome] = useState<'success' | 'pending' | 'failed'>('success');
+  const [demoOutcome, setDemoOutcome] = useState<'success' | 'pending' | 'failed' | 'cancelled'>('success');
   const [idempotencyKey, setIdempotencyKey] = useState<string>(
     `idem-${Date.now()}-${Math.floor(Math.random() * 10000)}`
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [pendingRef, setPendingRef] = useState<string | null>(null);
+  const [bachsCheckoutUrl, setBachsCheckoutUrl] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
   // Promo Code & Non-Withdrawable Promotional Credits State
@@ -246,6 +278,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [applyPromoCredits, setApplyPromoCredits] = useState(false);
   const [campaignEval, setCampaignEval] = useState<CampaignCheckoutEvaluation | null>(null);
   const [promoQuoteLoading, setPromoQuoteLoading] = useState(false);
+  const [showServiceFeeWhy, setShowServiceFeeWhy] = useState(false);
+  const { location: preferredLoc } = usePreferredDeliveryLocation();
+  const [checkoutBatchQuotes, setCheckoutBatchQuotes] = useState<Record<string, any>>({});
+  const [serverQuoteState, setServerQuoteState] = useState<{
+    deliveryPricingMode?: string;
+    destinationState?: string | null;
+    deliveryFeeTotal?: number;
+    totalAmount?: number;
+    unavailableDestinations: Array<{ vendorId: string; vendorName: string; reason: string }>;
+  } | null>(null);
 
   const [completedResult, setCompletedResult] = useState<{
     parentOrder: ParentOrderRecord;
@@ -261,6 +303,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           id: `buy-now-${directListing.id}`,
           listing: directListing,
           selectedVariation: directVariation || undefined,
+          selectedUnitId: directUnitId || undefined,
           quantity: 1,
           selectedAccessories: directAccessories || [],
           includedFreeGift: directListing.freeGift,
@@ -268,7 +311,39 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       ];
     }
     return cartItems;
-  }, [directListing, directVariation, directAccessories, cartItems]);
+  }, [directListing, directVariation, directUnitId, directAccessories, cartItems]);
+
+  const checkoutListingIdsKey = useMemo(
+    () =>
+      Array.from(new Set(effectiveCartItems.map((it) => it.listing?.id).filter(Boolean)))
+        .sort()
+        .join(','),
+    [effectiveCartItems]
+  );
+
+  useEffect(() => {
+    if (!isOpen || !checkoutListingIdsKey || !stateName) return;
+    let active = true;
+    fetch('/api/delivery/quotes/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        destinationState: stateName || preferredLoc.state || 'Lagos State',
+        destinationCity: city || preferredLoc.city || null,
+        listingIds: checkoutListingIdsKey.split(','),
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.quotesByListingId) {
+          setCheckoutBatchQuotes(data.quotesByListingId);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, checkoutListingIdsKey, stateName, city, preferredLoc.state, preferredLoc.city]);
 
   const quote = useMemo(
     () =>
@@ -279,23 +354,50 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         vendors,
         feeConfig,
         deliveryConfig,
+        isDemo: isDemoMode,
       }),
-    [effectiveCartItems, deliveryMethod, listings, vendors, feeConfig, deliveryConfig]
+    [effectiveCartItems, deliveryMethod, listings, vendors, feeConfig, deliveryConfig, isDemoMode]
   );
 
   useEffect(() => {
     if (!isOpen || effectiveCartItems.length === 0) return;
     let cancelled = false;
     setPromoQuoteLoading(true);
-    void fetchCampaignCheckoutQuoteApi({
-      cartItems: effectiveCartItems,
-      deliveryMethod,
-      promoCode: appliedPromoCode,
-      applyPromoCredits,
-    })
-      .then((res) => {
-        if (!cancelled && res.ok && res.data?.evaluation) {
-          setCampaignEval(res.data.evaluation);
+    const destState = deliveryMethod === 'physical_pickup' ? undefined : stateName || undefined;
+    const destCity = deliveryMethod === 'physical_pickup' ? undefined : city || undefined;
+    void Promise.all([
+      fetchCampaignCheckoutQuoteApi({
+        cartItems: effectiveCartItems,
+        deliveryMethod,
+        promoCode: appliedPromoCode,
+        applyPromoCredits,
+      }),
+      fetchAuthoritativeQuote({
+        cartItems: effectiveCartItems,
+        deliveryMethod,
+        destinationState: destState,
+        destinationCity: destCity,
+        promoCode: appliedPromoCode,
+        applyPromoCredits,
+      }),
+    ])
+      .then(([campRes, authRes]) => {
+        if (cancelled) return;
+        if (campRes.ok && campRes.data?.evaluation) {
+          setCampaignEval(campRes.data.evaluation);
+        }
+        if (authRes.ok && authRes.data?.quote) {
+          const q = authRes.data.quote;
+          setServerQuoteState({
+            deliveryPricingMode: authRes.data.deliveryPricingMode || q.deliveryPricingMode,
+            destinationState: authRes.data.destinationState || q.destinationState || destState || null,
+            deliveryFeeTotal: q.deliveryFeeTotal,
+            totalAmount: q.totalAmount,
+            unavailableDestinations:
+              authRes.data.unavailableDestinations || q.unavailableDestinations || [],
+          });
+        } else {
+          setServerQuoteState(null);
         }
       })
       .finally(() => {
@@ -304,14 +406,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, effectiveCartItems, deliveryMethod, appliedPromoCode, applyPromoCredits]);
+  }, [isOpen, effectiveCartItems, deliveryMethod, stateName, city, appliedPromoCode, applyPromoCredits]);
 
   if (!isOpen) return null;
   if (!completedResult && effectiveCartItems.length === 0) return null;
 
   const isGuestSession = viewerRole === 'visitor' && !otpVerified;
-  const finalPayableNaira = campaignEval ? campaignEval.finalPayableNaira : quote.totalAmount;
-  const feePctText = `${(quote.customerFeeRate * 100).toFixed(1).replace(/\.0$/, '')}%`;
+  const effectiveQuote = campaignEval?.recalculatedQuote || quote;
+  const unavailableDestinations =
+    deliveryMethod === 'physical_pickup'
+      ? []
+      : serverQuoteState?.unavailableDestinations || [];
+  const hasUnavailableDestination = unavailableDestinations.length > 0;
+  const isVendorManagedDelivery =
+    deliveryMethod !== 'physical_pickup' &&
+    serverQuoteState?.deliveryPricingMode === 'vendor_managed' &&
+    typeof serverQuoteState.deliveryFeeTotal === 'number';
+  const displayedDeliveryFeeTotal = isVendorManagedDelivery
+    ? serverQuoteState!.deliveryFeeTotal!
+    : quote.deliveryFeeTotal;
+  const deliveryFeeDelta = isVendorManagedDelivery
+    ? displayedDeliveryFeeTotal - quote.deliveryFeeTotal
+    : 0;
+  const basePayableNaira = campaignEval ? campaignEval.finalPayableNaira : effectiveQuote.totalAmount;
+  const finalPayableNaira = Math.max(0, basePayableNaira + deliveryFeeDelta);
+  const ninThresholdNaira = ninThresholdConfig?.thresholdNaira ?? DEFAULT_NIN_THRESHOLD_NAIRA;
+  const ninThresholdEnabled = ninThresholdConfig?.enabled !== false;
+  const isAlreadyNinVerified =
+    verifiedNinThisSession ||
+    customerNinStatus === 'verified' ||
+    customerNinStatus === 'passed';
+  const requiresNinVerification =
+    ninThresholdEnabled && finalPayableNaira >= ninThresholdNaira && !isAlreadyNinVerified;
 
   const disclosedIssues = filterActualDisclosedIssues(
     Array.from(
@@ -381,8 +507,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     });
   };
 
-  const handleSubmitCheckout = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executePaymentSubmission = async (skipNinGate = false) => {
     setPaymentError(null);
     setAddressError(null);
 
@@ -392,8 +517,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
     setPhoneError(null);
 
-    if (usingThirdPartyPayer && payerFullName.trim().length < 3) {
-      setPaymentError('Enter the full name on the bank account or card paying for this order.');
+    if (expectedPayerType === 'someone_else' && declaredPayerName.trim().length < 2) {
+      setPaymentError("Enter the payer's full name as it appears on their payment account.");
       return;
     }
 
@@ -427,6 +552,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       return;
     }
 
+    if (hasUnavailableDestination) {
+      setPaymentError(
+        `Delivery is unavailable to ${stateName} for ${unavailableDestinations
+          .map((d) => d.vendorName)
+          .join(', ')}. Choose another state or switch to In-Store Pickup.`
+      );
+      return;
+    }
+
+    if (!isDemoMode && finalPayableNaira > 0 && !quote.processingSplitReady) {
+      setPaymentError(
+        quote.processingSplitBlockReason ||
+          'Live checkout is blocked until Super Admin configures and explicitly approves the 3-party Bachs processing fee allocation.'
+      );
+      return;
+    }
+
+    if (!skipNinGate && requiresNinVerification) {
+      setNinError(null);
+      setNinPendingNameConfirm(customerVerifiedLegalName || null);
+      setShowNinModal(true);
+      return;
+    }
+
+    if (isDemoMode && demoOutcome === 'cancelled') {
+      setPaymentError(
+        'Payment cancelled in Bachs checkout. Your cart and delivery details are preserved — switch outcome or retry safely.'
+      );
+      setIdempotencyKey(`idem-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const addressPayload =
@@ -447,20 +604,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               landmark: landmark.trim() || undefined,
             };
 
-      const thirdPartyPayload: ThirdPartyPayerDeclaration = usingThirdPartyPayer
-        ? {
-            relationship: payerRelationship,
-            payerFullName: payerFullName.trim(),
-            note: payerNote.trim() || undefined,
-            acknowledgedNameGuidance,
-            requiresVerificationFlag: payerRelationship === 'Approved Third-Party Payer',
-          }
-        : {
-            relationship: 'Self',
-            payerFullName: fullName.trim() || buyerInfo.name,
-            acknowledgedNameGuidance,
-            requiresVerificationFlag: false,
-          };
+      const thirdPartyPayload: ThirdPartyPayerDeclaration =
+        expectedPayerType === 'someone_else'
+          ? {
+              relationship: 'Approved Third-Party Payer',
+              payerFullName: declaredPayerName.trim(),
+              acknowledgedNameGuidance: true,
+              requiresVerificationFlag: false,
+            }
+          : {
+              relationship: 'Self',
+              payerFullName: buyerInfo.name || fullName.trim(),
+              acknowledgedNameGuidance: true,
+              requiresVerificationFlag: false,
+            };
 
       let giftPayload: GiftOrderDetails | undefined;
       if (isGiftOrder) {
@@ -503,6 +660,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           vendors: vendors.length > 0 ? vendors : baseState.vendors,
           feeConfig: feeConfig || baseState.feeConfig,
           deliveryConfig: deliveryConfig || baseState.deliveryConfig,
+          ninThresholdConfig: ninThresholdConfig || baseState.ninThresholdConfig,
           platformConfig: {
             ...baseState.platformConfig,
             inspectionHours: Math.max(24, inspectionHours || baseState.platformConfig.inspectionHours),
@@ -515,6 +673,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           buyerEmail: buyerInfo.email,
           buyerPhone: buyerInfo.phone || phone.trim(),
           thirdPartyPayer: thirdPartyPayload,
+          expectedPayerType,
+          declaredPayerName:
+            expectedPayerType === 'someone_else' ? declaredPayerName.trim() : buyerInfo.name,
           isGift: isGiftOrder,
           giftDetails: giftPayload,
           cartItems: effectiveCartItems,
@@ -536,13 +697,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         buyerEmail: buyerInfo.email,
         buyerPhone: buyerInfo.phone || phone.trim(),
         thirdPartyPayer: thirdPartyPayload,
+        expectedPayerType,
+        declaredPayerName:
+          expectedPayerType === 'someone_else' ? declaredPayerName.trim() : buyerInfo.name,
         isGift: isGiftOrder,
         giftDetails: giftPayload,
         deliveryAddress: addressPayload,
         promoCode: appliedPromoCode,
         applyPromoCredits,
         idempotencyKey,
-        demoOutcome,
+        demoOutcome: demoOutcome === 'cancelled' ? 'failed' : demoOutcome,
         forceDemoMode: isDemoMode,
         acceptedPriceChanges: true,
       });
@@ -556,7 +720,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         }
         if (demoOutcome === 'failed') {
           setPaymentError(
-            'Simulated Paystack payment declined. Your cart is preserved — switch outcome or retry safely.'
+            'Simulated Bachs payment declined. Your cart is preserved — switch outcome or retry safely.'
           );
           setIdempotencyKey(`idem-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
           return;
@@ -570,6 +734,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       }
 
       if (!initRes.ok || !initRes.data) {
+        if (initRes.status === 428 || initRes.code === 'NIN_REQUIRED') {
+          setNinError(null);
+          setNinPendingNameConfirm(customerVerifiedLegalName || null);
+          setShowNinModal(true);
+          return;
+        }
         setPaymentError(
           initRes.error || 'Payment initialization failed. No order was created and you were not charged.'
         );
@@ -579,7 +749,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       if (initRes.data.status === 'failed') {
         setPaymentError(
           initRes.data.message ||
-            'Simulated Paystack payment declined. Your cart is preserved — switch outcome or retry safely.'
+            'Simulated Bachs payment declined. Your cart is preserved — switch outcome or retry safely.'
         );
         setIdempotencyKey(`idem-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
         return;
@@ -587,6 +757,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
       if (initRes.data.status === 'pending') {
         setPendingRef(initRes.data.reference);
+        return;
+      }
+
+      const hostedUrl = initRes.data.checkoutUrl || initRes.data.authorizationUrl;
+      if (
+        hostedUrl &&
+        initRes.data.mode !== 'demo_isolated' &&
+        initRes.data.mode !== 'promo_credits_settled'
+      ) {
+        setPendingRef(initRes.data.reference);
+        setBachsCheckoutUrl(hostedUrl);
         return;
       }
 
@@ -602,9 +783,82 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         return;
       }
 
+      setBachsCheckoutUrl(null);
       finalizeVerifiedOrder(verifyRes.data.parentOrder, verifyRes.data.childOrders);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleSubmitCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executePaymentSubmission(false);
+  };
+
+  const handleVerifyNinInCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNinError(null);
+    const cleanNin = ninInput.replace(/\D/g, '');
+    if (!/^\d{11}$/.test(cleanNin)) {
+      setNinError('Enter a valid 11-digit NIN (leading zeroes are preserved).');
+      return;
+    }
+    if (!ninConsentChecked) {
+      setNinError('Please review and accept the NDPA identity verification consent before proceeding.');
+      return;
+    }
+    setNinBusy(true);
+    try {
+      const res = await submitNinVerificationApi({
+        nin: cleanNin,
+        subjectRole: 'customer',
+        consentAccepted: true,
+      });
+      if (!res.ok || !res.data?.ok) {
+        setNinError(res.error || res.data?.error || 'NIN check could not be completed.');
+        return;
+      }
+      const legalName = res.data.ninVerifiedName || buyerInfo.name;
+      setNinPendingNameConfirm(legalName);
+      setNinInput('');
+      setNinMismatchReported(false);
+      onProfileSync?.();
+    } finally {
+      setNinBusy(false);
+    }
+  };
+
+  const handleConfirmNinAndContinue = async () => {
+    setNinBusy(true);
+    setNinError(null);
+    try {
+      const res = await confirmNinIdentityApi();
+      if (!res.ok) {
+        setNinError(res.error || 'Could not confirm identity match.');
+        return;
+      }
+      setVerifiedNinThisSession(true);
+      setShowNinModal(false);
+      onProfileSync?.();
+      await executePaymentSubmission(true);
+    } finally {
+      setNinBusy(false);
+    }
+  };
+
+  const handleReportNinMismatchInCheckout = async () => {
+    setNinBusy(true);
+    setNinError(null);
+    try {
+      const res = await reportNinMismatchApi('Customer reported legal name mismatch during checkout verification.');
+      if (!res.ok) {
+        setNinError(res.error || 'Could not log mismatch report.');
+        return;
+      }
+      setNinMismatchReported(true);
+      onProfileSync?.();
+    } finally {
+      setNinBusy(false);
     }
   };
 
@@ -683,7 +937,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       aria-modal="true"
       aria-label="Protected UrPlug checkout"
       data-testid="fullscreen-checkout-view"
-      className="fixed inset-0 z-50 bg-[#FAF8F4] overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-[70] bg-[#FAF8F4] overflow-y-auto overflow-x-hidden overscroll-contain"
     >
       {/* Sticky Full-Screen Header */}
       <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-sm border-b border-[#EAE6F0]">
@@ -706,7 +960,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 {completedResult ? 'Order Confirmed & Payment Verified' : 'UrPlug Checkout'}
               </h2>
               <p className="text-xs text-[#716B7B] truncate">
-                Server-verified order summary · Delivery PIN &amp; {inspectionHours}-hour inspection protection
+                Server-verified order summary · Delivery PIN &amp; {inspectionHours}-hour inspection window
               </p>
             </div>
           </div>
@@ -721,8 +975,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         </div>
       </header>
 
-      <div className="max-w-3xl mx-auto px-3 sm:px-6 py-5 sm:py-6 pb-20">
-        <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm p-4 sm:p-6 space-y-5 relative">
+      <div className="max-w-3xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-20 min-w-0">
+        <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-sm p-3.5 sm:p-6 space-y-5 relative min-w-0 overflow-hidden">
 
         {completedResult ? (
           <div className="space-y-4 py-1">
@@ -803,11 +1057,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="flex justify-between">
                 <span className="text-[#716B7B]">
                   {(completedResult.parentOrder.deliverySubsidyTotal ?? 0) > 0
-                    ? 'Fixed Delivery Total (₦5,000 Cap Applied)'
-                    : 'Fixed Delivery Total'}
+                    ? `Delivery Total (${formatNaira(quote.deliveryCapLimit || MAX_CHECKOUT_DELIVERY_FEE)} Parent Cap Applied)`
+                    : 'Delivery Total'}
                 </span>
                 <span className="tabular-nums">{formatNaira(completedResult.parentOrder.deliveryFeeTotal)}</span>
               </div>
+              {(completedResult.parentOrder.customerProcessingShareNaira ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[#716B7B]">Payment Processing Share</span>
+                  <span className="tabular-nums">
+                    {formatNaira(completedResult.parentOrder.customerProcessingShareNaira || 0)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-semibold text-[#211B2B] pt-1.5 border-t border-[#EAE6F0]">
                 <span>Total Paid</span>
                 <span data-testid="confirmation-total-paid" className="tabular-nums">
@@ -956,65 +1218,180 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             )}
 
-            {/* Multi-Vendor Itemized Breakdown */}
+            {/* Multi-Vendor / Fulfilment-Grouped Itemized Breakdown */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-[#211B2B]">
                   Order Summary ({quote.totalItemsCount} {quote.totalItemsCount === 1 ? 'item' : 'items'} across{' '}
-                  {quote.vendorCount} {quote.vendorCount === 1 ? 'vendor' : 'vendors'})
+                  {quote.vendorCount} {quote.vendorCount === 1 ? 'shipment' : 'shipments'})
                 </span>
               </div>
 
-              {quote.vendorGroups.map((group) => (
+              {quote.isMixedCart && (
                 <div
-                  key={group.vendorId}
+                  data-testid="checkout-mixed-shipment-banner"
+                  className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F] space-y-0.5"
+                >
+                  <div className="font-semibold">
+                    Mixed Checkout: Ready-for-Delivery &amp; Pre-order Shipments Separated
+                  </div>
+                  <p className="text-[#574D66]">
+                    Paid together under one checkout (with the ₦3,500 maximum delivery cap), tracked and fulfilled independently with separate timelines and inspection timers.
+                  </p>
+                </div>
+              )}
+
+              {quote.hasPreorderItems && (
+                <div
+                  data-testid="checkout-preorder-disclosure-notice"
+                  className="p-3 rounded-xl bg-[#FEF3C7]/60 border border-[#FDE68A] text-[11px] text-[#92400E] space-y-0.5"
+                >
+                  <div className="font-semibold">Pre-order Fulfilment Disclosure</div>
+                  <p>
+                    Pre-order items are sourced after checkout confirmation and follow milestone tracking. Estimated windows are not guaranteed exact dates. Your 24-hour inspection window starts only after verified physical receipt.
+                  </p>
+                </div>
+              )}
+
+              {quote.vendorGroups.map((group) => {
+                const isPreorderGroup = group.fulfillmentType === 'preorder';
+                return (
+                <div
+                  key={group.shipmentKey || group.vendorId}
+                  data-testid={`checkout-shipment-group-${isPreorderGroup ? 'preorder' : 'ready'}`}
                   className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs pb-2 border-b border-[#EAE6F0]">
-                    <div className="flex items-center gap-2 font-semibold text-[#211B2B]">
-                      <VendorStore3DIcon className="w-6 h-6 shrink-0" />
-                      <span>{group.vendorName}</span>
+                  <div className="space-y-1.5 text-xs pb-2 border-b border-[#EAE6F0] min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0">
+                      <div className="flex items-center gap-2 font-semibold text-[#211B2B] min-w-0 flex-1">
+                        <VendorStore3DIcon className="w-6 h-6 shrink-0" />
+                        <span className="truncate">{group.vendorName}</span>
+                      </div>
+                      {(() => {
+                        const firstId = group.items[0]?.listing?.id;
+                        const bq = firstId ? checkoutBatchQuotes[firstId] : null;
+                        const est = bq?.deliveryEstimate;
+                        const unavail = bq?.authoritative && est?.available === false;
+                        const authFee =
+                          bq?.authoritative && est?.available !== false && typeof est?.totalDeliveryFeeNaira === 'number'
+                            ? est.totalDeliveryFeeNaira
+                            : group.vendorDeliveryFee;
+                        return (
+                          <span
+                            data-testid={`checkout-shipment-fee-${group.vendorId}`}
+                            className={`text-[11px] font-semibold tabular-nums ${
+                              unavail
+                                ? 'text-rose-700'
+                                : deliveryMethod === 'physical_pickup' || authFee === 0
+                                ? 'text-emerald-700'
+                                : 'text-[#4B4457]'
+                            }`}
+                          >
+                            {deliveryMethod === 'physical_pickup'
+                              ? 'Pickup Fee: ₦0'
+                              : unavail
+                              ? 'Unavailable to this state'
+                              : authFee === 0
+                              ? 'Free Delivery'
+                              : `Delivery: ${formatNaira(authFee)}`}
+                          </span>
+                        );
+                      })()}
                     </div>
-                    <span className="text-[11px] text-[#716B7B]">
-                      {deliveryMethod === 'physical_pickup'
-                        ? 'Pickup Fee: ₦0'
-                        : `Vendor Delivery: ${formatNaira(group.vendorDeliveryFee)}`}
-                    </span>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] min-w-0">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded font-semibold tracking-wide max-w-full truncate ${
+                          isPreorderGroup
+                            ? 'bg-[#30102F] text-white'
+                            : 'bg-[#ECFDF5] border border-[#A7F3D0] text-[#238653]'
+                        }`}
+                      >
+                        Shipment {group.shipmentNumber || 1} ·{' '}
+                        {(() => {
+                          if (!isPreorderGroup) return 'READY FOR DELIVERY';
+                          const firstId = group.items[0]?.listing?.id;
+                          const bq = firstId ? checkoutBatchQuotes[firstId] : null;
+                          const meta = (group.items[0]?.listing as any)?.preorderMeta;
+                          return `PRE-ORDER | ${
+                            bq?.preorderSourcingLabel ||
+                            formatPreorderSourcingLabel(meta?.sourcingStatus, { short: true })
+                          }`;
+                        })()}
+                      </span>
+                      <span className="text-[#716B7B]">
+                        {(() => {
+                          const firstId = group.items[0]?.listing?.id;
+                          const bq = firstId ? checkoutBatchQuotes[firstId] : null;
+                          return (
+                            bq?.deliveryEstimate?.estimatedArrivalLabel ||
+                            bq?.deliveryEstimate?.etaLabel ||
+                            group.estimatedDeliveryWindow
+                          );
+                        })()}
+                      </span>
+                    </div>
                   </div>
 
-                  {group.items.map((item) => (
-                    <div key={item.cartItemId} className="flex gap-3 items-center">
-                      <SmartImage
-                        src={item.selectedVariation?.images?.[0] || item.listing.images[0]}
-                        alt={item.starterPackTitle || item.listing.title}
-                        category={item.listing.category}
-                        className="w-12 h-12 rounded-lg object-cover border border-[#EAE6F0] shrink-0"
-                      />
-                      <div className="flex-1 min-w-0 text-xs">
-                        <div className="font-medium text-[#211B2B] truncate">
-                          {item.starterPackTitle || item.listing.title}
+                  {group.items.map((item) => {
+                    const pkg = resolveListingPackageContents(item.listing);
+                    return (
+                      <div key={item.cartItemId} className="flex gap-3 items-start">
+                        <SmartImage
+                          src={item.selectedVariation?.images?.[0] || item.listing.images[0]}
+                          alt={item.starterPackTitle || item.listing.title}
+                          category={item.listing.category}
+                          className="w-12 h-12 rounded-lg object-cover border border-[#EAE6F0] shrink-0"
+                        />
+                        <div className="flex-1 min-w-0 text-xs space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-[#211B2B] truncate">
+                              {item.starterPackTitle || item.listing.title}
+                            </span>
+                            {(item.listing as { availabilityType?: string }).availabilityType === 'preorder' ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#30102F] text-white text-[9px] font-semibold tracking-wide shrink-0">
+                                PRE-ORDER
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#238653] text-[9px] font-semibold tracking-wide shrink-0">
+                                READY FOR DELIVERY
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[#716B7B] truncate">
+                            {item.starterPackId
+                              ? `Starter Pack (${item.starterPackItems?.length || 1} items) · Qty ${item.quantity}`
+                              : `${
+                                  formatVariationAttributesSummary(
+                                    item.selectedVariation
+                                      ? { ...item.selectedVariation, category: item.listing.category }
+                                      : item.listing,
+                                    item.listing.category
+                                  ) ||
+                                  `${item.listing.color} · ${formatCustomerConditionLabel(item.listing.cosmeticGrade)}`
+                                } · Qty ${item.quantity}`}
+                          </div>
+                          {!item.starterPackId && (
+                            <div
+                              data-testid="checkout-package-contents"
+                              className="text-[10px] text-[#716B7B] truncate"
+                            >
+                              {pkg.kind === 'device_only'
+                                ? 'Package: Device only'
+                                : pkg.kind === 'combo_deal'
+                                  ? `Includes: ${pkg.items.join(' + ')}`
+                                  : `Includes: ${pkg.items.length > 0 ? pkg.items.join(', ') : pkg.summaryLabel}`}
+                            </div>
+                          )}
                         </div>
-                        <div className="text-[11px] text-[#716B7B] truncate">
-                          {item.starterPackId
-                            ? `Starter Pack (${item.starterPackItems?.length || 1} items) · Qty ${item.quantity}`
-                            : `${
-                                formatVariationAttributesSummary(
-                                  item.selectedVariation
-                                    ? { ...item.selectedVariation, category: item.listing.category }
-                                    : item.listing,
-                                  item.listing.category
-                                ) ||
-                                `${item.listing.color} · ${formatCustomerConditionLabel(item.listing.cosmeticGrade)}`
-                              } · Qty ${item.quantity}`}
+                        <div className="text-xs font-semibold text-[#211B2B] tabular-nums shrink-0">
+                          {formatNaira(item.lineSubtotal)}
                         </div>
                       </div>
-                      <div className="text-xs font-semibold text-[#211B2B] tabular-nums shrink-0">
-                        {formatNaira(item.lineSubtotal)}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {disclosedIssues.length > 0 && (
@@ -1045,7 +1422,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <DeliveryTruck3DIcon className="w-8 h-8 shrink-0" />
                   <div className="font-semibold text-[#211B2B]">Vendor-Managed Delivery</div>
                   <div className="text-[11px] text-[#716B7B]">
-                    {formatNaira(quote.fixedDeliveryFeePerVendor)} per vendor · Code protected
+                    {quote.vendorCount > 1
+                      ? `${formatNaira(quote.deliveryFeeTotal)} total (${formatNaira(quote.deliveryCapLimit || MAX_CHECKOUT_DELIVERY_FEE)} parent checkout cap)`
+                      : `${formatNaira(quote.fixedDeliveryFeePerVendor)} · Code protected`}
                   </div>
                 </button>
                 <button
@@ -1244,11 +1623,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         id="checkout-state"
                         value={stateName}
                         onChange={(e) => updateField({ stateName: e.target.value })}
-                        className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs scroll-mb-24"
+                        className="w-full min-w-0 max-w-full truncate px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs scroll-mb-24"
                       >
-                        {NIGERIAN_COMMERCIAL_HUBS.map((hub) => (
-                          <option key={hub.value} value={hub.value}>
-                            {hub.label}
+                        {NIGERIA_ALL_STATES.map((st) => (
+                          <option key={st.value} value={st.value}>
+                            {st.label}
                           </option>
                         ))}
                       </select>
@@ -1280,7 +1659,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     <span>Vendor Pickup Locations &amp; Collection Instructions</span>
                   </div>
                   {quote.vendorGroups.map((group) => (
-                    <div key={group.vendorId} className="p-2.5 rounded-lg bg-white border border-[#EAE6F0] space-y-0.5">
+                    <div key={group.shipmentKey || group.vendorId} className="p-2.5 rounded-lg bg-white border border-[#EAE6F0] space-y-0.5">
                       <div className="font-semibold text-[#211B2B]">{group.vendorName}</div>
                       <div className="text-[11px] text-[#4A4356]">{group.pickupLocation}</div>
                       <div className="text-[11px] text-[#716B7B]">Hours: {group.pickupHours}</div>
@@ -1301,12 +1680,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   data-testid="checkout-gift-options-card"
                   className="p-4 rounded-xl bg-[#FAF9FC] border border-[#D0BCFC] space-y-3"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#211B2B] flex items-center gap-1.5">
-                      <Gift className="w-4 h-4 text-[#A981FF]" />
-                      Gift Delivery Instructions, Note &amp; Privacy
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                    <span className="font-semibold text-[#211B2B] flex items-center gap-1.5 min-w-0">
+                      <Gift className="w-4 h-4 text-[#A981FF] shrink-0" />
+                      <span className="truncate">Gift Delivery Instructions, Note &amp; Privacy</span>
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F5F0FF] text-[#30102F] font-medium">
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F5F0FF] text-[#30102F] font-medium shrink-0">
                       Prices Hidden From Box
                     </span>
                   </div>
@@ -1433,92 +1812,71 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               )}
             </div>
 
-            {/* Payment Account Name Guidance & Optional Third-Party Payer Declaration */}
-            <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5 text-xs">
-              <div className="p-2.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[11px] text-[#30102F] flex items-start gap-2">
-                <Info className="w-4 h-4 text-[#A981FF] shrink-0 mt-0.5" />
-                <span>
-                  <strong className="font-semibold text-[#24212B]">
-                    Payment Account Name Guidance:
-                  </strong>{' '}
-                  To avoid automated payment verification holds, use your own bank account or card matching your UrPlug name ({fullName || buyerInfo.name}). If someone else is paying for this order, declare them below.
-                </span>
+            {/* Payment-Payer Separation ("Who will make this payment?") */}
+            <div
+              data-testid="checkout-payer-separation"
+              className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-3 text-xs"
+            >
+              <div className="font-semibold text-[#211B2B]">Who will make this payment?</div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  data-testid="checkout-payer-self"
+                  onClick={() => {
+                    setExpectedPayerType('self');
+                    setPaymentError(null);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-colors ${
+                    expectedPayerType === 'self'
+                      ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#30102F]'
+                      : 'border-[#EAE6F0] bg-white text-[#211B2B] hover:border-[#D0BCFC]'
+                  }`}
+                >
+                  <div className="font-semibold">I will make the payment.</div>
+                  <div className="text-[11px] text-[#716B7B] mt-0.5">
+                    Paying from your own bank account or card
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="checkout-payer-someone-else"
+                  onClick={() => {
+                    setExpectedPayerType('someone_else');
+                    setPaymentError(null);
+                  }}
+                  className={`p-3 rounded-xl border text-left transition-colors ${
+                    expectedPayerType === 'someone_else'
+                      ? 'border-2 border-[#A981FF] bg-[#F5F0FF] text-[#30102F]'
+                      : 'border-[#EAE6F0] bg-white text-[#211B2B] hover:border-[#D0BCFC]'
+                  }`}
+                >
+                  <div className="font-semibold">Someone else will make the payment.</div>
+                  <div className="text-[11px] text-[#716B7B] mt-0.5">
+                    A relative, friend, or sponsor is paying for you
+                  </div>
+                </button>
               </div>
 
-              <label className="flex items-start gap-2 text-[11px] text-[#211B2B] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={acknowledgedNameGuidance}
-                  onChange={(e) => setAcknowledgedNameGuidance(e.target.checked)}
-                  className="mt-0.5 rounded border-[#D0BCFC] accent-[#A981FF] shrink-0"
-                />
-                <span>
-                  I understand payment verification works fastest when the account name matches my profile or is declared below.
-                </span>
-              </label>
-
-              <label className="flex items-center gap-2 text-xs font-medium text-[#211B2B] cursor-pointer pt-1 border-t border-[#EAE6F0]">
-                <input
-                  type="checkbox"
-                  checked={usingThirdPartyPayer}
-                  onChange={(e) => setUsingThirdPartyPayer(e.target.checked)}
-                  className="rounded border-[#D0BCFC] accent-[#A981FF]"
-                />
-                <span>Someone else is paying for this order (Declare Third-Party Payer)</span>
-              </label>
-
-              {usingThirdPartyPayer && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                  <div>
-                    <label htmlFor="checkout-payer-relationship" className="block font-medium text-[#211B2B] mb-1">
-                      Payer Relationship
-                    </label>
-                    <select
-                      id="checkout-payer-relationship"
-                      value={payerRelationship}
-                      onChange={(e) =>
-                        setPayerRelationship(
-                          e.target.value as ThirdPartyPayerDeclaration['relationship']
-                        )
-                      }
-                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
-                    >
-                      <option value="Parent">Parent / Guardian</option>
-                      <option value="Spouse">Spouse</option>
-                      <option value="Joint Account">Joint Account Holder</option>
-                      <option value="Authorised Business">Authorised Business / Employer</option>
-                      <option value="Approved Third-Party Payer">
-                        Approved Third-Party Payer (Additional Review)
-                      </option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="checkout-payer-name" className="block font-medium text-[#211B2B] mb-1">
-                      Full Name on Paying Account / Card
-                    </label>
-                    <input
-                      id="checkout-payer-name"
-                      type="text"
-                      required={usingThirdPartyPayer}
-                      value={payerFullName}
-                      onChange={(e) => setPayerFullName(e.target.value)}
-                      placeholder="e.g. Chinedu Olayinka"
-                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label htmlFor="checkout-payer-note" className="block font-medium text-[#211B2B] mb-1">
-                      Payment Note for Verification (Optional)
-                    </label>
-                    <input
-                      id="checkout-payer-note"
-                      type="text"
-                      value={payerNote}
-                      onChange={(e) => setPayerNote(e.target.value)}
-                      placeholder="e.g. Gift purchase from brother's GTBank account"
-                      className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
-                    />
-                  </div>
+              {expectedPayerType === 'someone_else' && (
+                <div className="pt-1 space-y-1.5">
+                  <label htmlFor="checkout-declared-payer-name" className="block font-medium text-[#211B2B]">
+                    Payer’s full name *
+                  </label>
+                  <input
+                    id="checkout-declared-payer-name"
+                    data-testid="checkout-declared-payer-name"
+                    type="text"
+                    required
+                    value={declaredPayerName}
+                    onChange={(e) => setDeclaredPayerName(e.target.value)}
+                    placeholder="e.g. Chinedu Olayinka"
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white text-base sm:text-xs"
+                  />
+                  <p className="text-[11px] text-[#716B7B]">
+                    Enter the name on the person’s payment account. This helps us identify and reconcile the payment.
+                  </p>
                 </div>
               )}
             </div>
@@ -1623,34 +1981,69 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <span className="text-[#716B7B]">Product Subtotal</span>
                 <span className="tabular-nums">{formatNaira(quote.subtotal)}</span>
               </div>
-              <div className="flex justify-between items-center">
-                <span className="text-[#716B7B] inline-flex items-center gap-1">
-                  <span>Service fee ({feePctText})</span>
-                  {onOpenFeeInfo && (
+              <div className="space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-[#716B7B] inline-flex items-center gap-1.5">
+                    <span>Service fee</span>
                     <button
                       type="button"
-                      onClick={onOpenFeeInfo}
-                      aria-label="Learn about Service fee"
-                      className="text-[#A981FF] hover:text-[#7E4EF2]"
+                      aria-label="About service fee"
+                      aria-expanded={showServiceFeeWhy}
+                      onClick={() => setShowServiceFeeWhy((prev) => !prev)}
+                      data-testid="checkout-service-fee-info-btn"
+                      className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#7E4EF2] hover:bg-[#F5F0FF] transition-colors"
                     >
                       <Info className="w-3.5 h-3.5" />
                     </button>
-                  )}
-                </span>
-                <span className="tabular-nums">{formatNaira(quote.customer_platform_service_fee)}</span>
+                  </span>
+                  <span data-testid="checkout-service-fee" className="tabular-nums">
+                    {formatNaira(effectiveQuote.customer_platform_service_fee)}
+                  </span>
+                </div>
+                {showServiceFeeWhy && (
+                  <p
+                    data-testid="checkout-service-fee-popover"
+                    className="text-[11px] text-[#30102F] bg-white border border-[#D0BCFC] rounded-xl px-3 py-2 leading-relaxed"
+                  >
+                    Supports secure transaction processing, order coordination, buyer support, and marketplace operations.
+                  </p>
+                )}
               </div>
               <div className="flex justify-between">
                 <span className="text-[#716B7B]">
                   {deliveryMethod === 'physical_pickup'
                     ? 'In-Store Pickup'
+                    : isVendorManagedDelivery
+                    ? `Vendor Delivery to ${serverQuoteState?.destinationState || stateName}`
                     : quote.deliveryCapApplied && quote.deliverySubsidyTotal > 0
-                    ? `Vendor-Managed Delivery (₦5,000 cap · ${formatNaira(quote.deliverySubsidyTotal)} subsidized)`
+                    ? `Vendor-Managed Delivery (${formatNaira(quote.deliveryCapLimit || MAX_CHECKOUT_DELIVERY_FEE)} parent checkout cap · ${formatNaira(quote.deliverySubsidyTotal)} subsidized)`
                     : `Vendor-Managed Delivery (${formatNaira(quote.fixedDeliveryFeePerVendor)} × ${quote.vendorCount})`}
                 </span>
-                <span className="tabular-nums">
-                  {quote.deliveryFeeTotal === 0 ? 'Free (₦0)' : formatNaira(quote.deliveryFeeTotal)}
+                <span
+                  data-testid="checkout-delivery-fee"
+                  className={`tabular-nums ${
+                    !hasUnavailableDestination && displayedDeliveryFeeTotal === 0
+                      ? 'font-semibold text-[#166534]'
+                      : ''
+                  }`}
+                >
+                  {hasUnavailableDestination
+                    ? 'Unavailable'
+                    : displayedDeliveryFeeTotal === 0
+                    ? 'Free (₦0)'
+                    : formatNaira(displayedDeliveryFeeTotal)}
                 </span>
               </div>
+              {quote.customerProcessingShareNaira > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-[#716B7B]">
+                    Payment Processing Share ({quote.customerProcessingSharePct}%)
+                  </span>
+                  <span className="tabular-nums">
+                    {formatNaira(quote.customerProcessingShareNaira)}
+                  </span>
+                </div>
+              )}
               {(campaignEval?.campaignDiscountTotal || 0) > 0 && (
                 <div className="flex justify-between text-[#238653] font-medium">
                   <span>Campaign Discounts</span>
@@ -1682,6 +2075,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               )}
             </div>
 
+            {requiresNinVerification && (
+              <div
+                data-testid="checkout-nin-threshold-notice"
+                className="p-3 rounded-xl bg-[#FEF3C7]/60 border border-[#FDE68A] text-[11px] text-[#92400E] flex items-start gap-2"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[#92400E]" />
+                <span>
+                  Single checkouts of <strong>{formatNaira(ninThresholdNaira)}</strong> or above require quick NIN identity confirmation before payment. You can verify in seconds right after reviewing your order total.
+                </span>
+              </div>
+            )}
+
             {/* Isolated Demo Payment Simulator (Shown only in authorized Demo / Preview / Admin mode) */}
             {isDemoMode && (
               <div
@@ -1691,28 +2096,30 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[#211B2B] flex items-center gap-2">
                     <PaymentCard3DIcon className="w-6 h-6 shrink-0" />
-                    Paystack Payment Outcome
+                    Bachs Payment Outcome
                   </span>
                   <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#F5F0FF] text-[#30102F] font-medium whitespace-nowrap shrink-0">
                     Preview Simulator
                   </span>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(
                     [
                       { id: 'success', label: 'Success' },
                       { id: 'pending', label: 'Pending' },
                       { id: 'failed', label: 'Failed' },
+                      { id: 'cancelled', label: 'Cancelled' },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
+                      data-testid={`checkout-demo-outcome-${opt.id}`}
                       onClick={() => {
                         setDemoOutcome(opt.id);
                         setPaymentError(null);
                       }}
-                      className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
+                      className={`py-2 px-2 rounded-lg border text-xs font-medium transition-colors min-h-[40px] ${
                         demoOutcome === opt.id
                           ? 'border-[#A981FF] bg-[#A981FF] text-white'
                           : 'border-[#EAE6F0] bg-white text-[#211B2B]'
@@ -1729,12 +2136,26 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#A981FF] text-xs space-y-2">
                 <div className="font-semibold text-[#30102F] flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-[#A981FF]" />
-                  Payment Pending Confirmation ({pendingRef})
+                  {bachsCheckoutUrl
+                    ? `Bachs Hosted Checkout Ready (${pendingRef})`
+                    : `Payment Pending Confirmation (${pendingRef})`}
                 </div>
                 <p className="text-[#4A4356]">
-                  Payment has not cleared yet — no paid order has been issued. Re-verify once bank transfer completes or cancel to release your reserved stock.
+                  {bachsCheckoutUrl
+                    ? 'Complete your NGN card or bank transfer on Bachs, then return here and click Verify Completed Payment.'
+                    : 'Payment has not cleared yet — no paid order has been issued. Re-verify once bank transfer completes or cancel to release your reserved stock.'}
                 </p>
                 <div className="flex flex-wrap gap-2">
+                  {bachsCheckoutUrl && (
+                    <a
+                      href={bachsCheckoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#30102F] text-white font-semibold"
+                    >
+                      Open Bachs Checkout
+                    </a>
+                  )}
                   <button
                     type="button"
                     disabled={isSubmitting}
@@ -1752,6 +2173,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         await cancelPaymentSessionApi(pendingRef);
                       }
                       setPendingRef(null);
+                      setBachsCheckoutUrl(null);
                       setIdempotencyKey(`idem-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
                     }}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#EAE6F0] bg-white text-[#211B2B] font-medium"
@@ -1778,16 +2200,36 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </span>
             </div>
 
+            {hasUnavailableDestination && (
+              <div
+                data-testid="checkout-unavailable-destination-banner"
+                role="alert"
+                className="p-3 rounded-xl bg-[#FFF5F5] border border-[#FEB2B2] text-xs text-[#9B2C2C] space-y-1"
+              >
+                <div className="font-semibold">
+                  Delivery unavailable to {stateName}
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  {unavailableDestinations.map((d) => `${d.vendorName}: ${d.reason}`).join(' · ')}
+                </p>
+                <p className="text-[11px]">
+                  Please select a different delivery state or switch to In-Store Pickup to continue.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-2">
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={isSubmitting || hasUnavailableDestination}
                 data-testid="checkout-submit-payment"
-                className="w-full py-3 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 min-h-[48px] tabular-nums"
+                className="w-full py-3 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center justify-center gap-2 min-h-[48px] tabular-nums"
               >
                 <Lock className="w-4 h-4" />
                 {isSubmitting
                   ? 'Verifying Payment...'
+                  : hasUnavailableDestination
+                  ? `Delivery Unavailable to ${stateName}`
                   : isGuestSession
                   ? `Verify Phone & Continue (${formatNaira(finalPayableNaira)})`
                   : finalPayableNaira === 0
@@ -1813,7 +2255,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Enter 4-digit SMS verification code"
-            className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4"
+            className="fixed inset-0 z-[75] bg-black/50 flex items-center justify-center p-4"
           >
             <form
               onSubmit={handleVerifyOtp}
@@ -1875,6 +2317,166 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 Verify &amp; Continue Checkout
               </button>
             </form>
+          </div>
+        )}
+        {/* Conditional High-Value Order NIN Verification Modal (>= thresholdNaira) */}
+        {showNinModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Verify your identity"
+            data-testid="checkout-nin-modal"
+            className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4"
+          >
+            <div className="bg-white rounded-2xl max-w-md w-full border border-[#D0BCFC] shadow-2xl p-5 space-y-4 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-[#F5F0FF] text-[#A981FF] flex items-center justify-center shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#211B2B]">
+                      Verify your identity
+                    </h3>
+                    <p className="text-[11px] text-[#716B7B]">
+                      Required for purchases of {formatNaira(ninThresholdNaira)} or above
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNinModal(false)}
+                  aria-label="Close identity verification"
+                  className="p-1.5 rounded-lg text-[#716B7B] hover:bg-[#FAF9FC]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#4A4356] leading-relaxed">
+                Your order total is <strong>{formatNaira(finalPayableNaira)}</strong>. To protect high-value transactions and comply with Nigerian identity rules, please confirm your 11-digit National Identification Number (NIN) before payment.
+              </p>
+
+              {ninMismatchReported ? (
+                <div className="p-3.5 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] space-y-2">
+                  <div className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4" />
+                    Legal name mismatch reported
+                  </div>
+                  <p className="text-[11px]">
+                    We have flagged this NIN check for review and kept your order details intact. No payment was charged. Contact Support@urplug.app or complete a purchase under {formatNaira(ninThresholdNaira)}.
+                  </p>
+                </div>
+              ) : ninPendingNameConfirm ? (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F] space-y-1">
+                    <div className="text-[11px] font-medium">Verified Legal Name Returned by NIMC Check</div>
+                    <div className="text-sm font-semibold text-[#211B2B]">{ninPendingNameConfirm}</div>
+                    <div className="text-[11px] text-[#4A4356]">
+                      Confirm that this legal name belongs to you to proceed straight to payment.
+                    </div>
+                  </div>
+                  {ninError && (
+                    <div className="p-2.5 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] font-medium">
+                      {ninError}
+                    </div>
+                  )}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      disabled={ninBusy}
+                      data-testid="checkout-nin-confirm-btn"
+                      onClick={handleConfirmNinAndContinue}
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-semibold min-h-[42px]"
+                    >
+                      {ninBusy ? 'Confirming...' : `Confirm & Pay ${formatNaira(finalPayableNaira)}`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={ninBusy}
+                      data-testid="checkout-nin-mismatch-btn"
+                      onClick={handleReportNinMismatchInCheckout}
+                      className="py-2.5 px-3.5 rounded-xl border border-[#FED7D7] bg-white text-[#C53030] font-medium min-h-[42px]"
+                    >
+                      Report Mismatch
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleVerifyNinInCheckout} className="space-y-3">
+                  <div>
+                    <label htmlFor="checkout-nin-input" className="block font-medium text-[#211B2B] mb-1">
+                      11-Digit National Identification Number (NIN)
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="checkout-nin-input"
+                        data-testid="checkout-nin-input"
+                        type={showNinChars ? 'text' : 'password'}
+                        inputMode="numeric"
+                        maxLength={11}
+                        required
+                        value={ninInput}
+                        onChange={(e) => {
+                          setNinError(null);
+                          setNinInput(e.target.value.replace(/\D/g, '').slice(0, 11));
+                        }}
+                        placeholder="Enter 11 digits (e.g. 01234567890)"
+                        className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#D0BCFC] bg-white font-mono text-sm text-[#211B2B] focus:outline-none focus:border-[#A981FF]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNinChars((v) => !v)}
+                        aria-label={showNinChars ? 'Hide NIN digits' : 'Show NIN digits'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#716B7B] hover:text-[#211B2B]"
+                      >
+                        {showNinChars ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <label className="flex items-start gap-2 text-[11px] text-[#4A4356] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="checkout-nin-consent"
+                      checked={ninConsentChecked}
+                      onChange={(e) => {
+                        setNinError(null);
+                        setNinConsentChecked(e.target.checked);
+                      }}
+                      className="mt-0.5 rounded border-[#D0BCFC] accent-[#A981FF] shrink-0"
+                    />
+                    <span>
+                      I consent under NDPA to UrPlug Tech Ltd. verifying my 11-digit NIN against an authorised NIMC identity verification provider solely for high-value order protection.
+                    </span>
+                  </label>
+
+                  {ninError && (
+                    <div className="p-2.5 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] font-medium">
+                      {ninError}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={ninBusy}
+                      data-testid="checkout-nin-submit"
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-semibold min-h-[42px]"
+                    >
+                      {ninBusy ? 'Verifying...' : 'Verify my identity'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowNinModal(false)}
+                      className="py-2.5 px-4 rounded-xl border border-[#EAE6F0] bg-white text-[#211B2B] font-medium"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
         )}
         </div>

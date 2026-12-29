@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Comparison of iPhone regional suffixes LL/A, B/A, ZP/A, and CH/A showing Nano-SIM tray versus eSIM hardware">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <!-- Top Conceptual Header -->
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="142" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="135" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">PART SUFFIX GUIDE</text>
+  <text x="226" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Apple Model Part Number Suffixes (/A)</text>
+  <text x="226" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Original packaging region &amp; SIM slot layout — verify Carrier Lock separately</text>
+
+  <!-- Card 1: LL/A -->
+  <rect x="44" y="122" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <rect x="64" y="142" width="76" height="32" rx="8" fill="#24212B"/>
+  <text x="102" y="163" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" fill="#FFFFFF">LL/A</text>
+  <text x="154" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">United States</text>
+  <text x="154" y="175" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">iPhone 14 series &amp; newer</text>
+  <!-- Dual eSIM chips graphic -->
+  <rect x="64" y="192" width="142" height="44" rx="10" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <rect x="76" y="205" width="22" height="18" rx="4" fill="#A981FF"/>
+  <path d="M82 214h10M87 209v10" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="108" y="218" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#30102F">Dual eSIM Only</text>
+  <rect x="218" y="192" width="150" height="44" rx="10" fill="#FFF5F5" stroke="#FECACA" stroke-width="1.5"/>
+  <text x="293" y="218" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#C53030">No Physical SIM Tray</text>
+  <text x="64" y="262" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Supported by MTN &amp; Airtel eSIM profiles</text>
+
+  <!-- Card 2: B/A -->
+  <rect x="412" y="122" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="432" y="142" width="76" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="470" y="163" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" fill="#30102F">B/A</text>
+  <text x="522" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">UK &amp; Ireland</text>
+  <text x="522" y="175" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Single physical + eSIM</text>
+  <rect x="432" y="192" width="150" height="44" rx="10" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.5"/>
+  <path d="M446 204h16l5 5v15h-21z" fill="#238653"/>
+  <text x="476" y="218" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#166534">1x Nano-SIM</text>
+  <rect x="594" y="192" width="142" height="44" rx="10" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="665" y="218" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#30102F">+ Active eSIM</text>
+  <text x="432" y="262" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Easy physical SIM swaps + secondary eSIM</text>
+
+  <!-- Card 3: ZP/A -->
+  <rect x="44" y="302" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="322" width="76" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="102" y="343" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" font-weight="700" fill="#30102F">ZP/A</text>
+  <text x="154" y="338" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">Hong Kong &amp; Macau</text>
+  <text x="154" y="355" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Multi-SIM physical tray</text>
+  <rect x="64" y="372" width="304" height="44" rx="10" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.5"/>
+  <path d="M78 384h14l4 4v14H78zM102 384h14l4 4v14h-18z" fill="#238653"/>
+  <text x="132" y="399" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#166534">Dual Physical Nano-SIM (No eSIM)</text>
+  <text x="64" y="442" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Two physical SIM cards inserted back-to-back</text>
+
+  <!-- Card 4: CH/A & J/A -->
+  <rect x="412" y="302" width="344" height="162" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="432" y="322" width="76" height="32" rx="8" fill="#FFF8EB" stroke="#FCD34D" stroke-width="1.5"/>
+  <text x="470" y="343" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#B45309">CH/A</text>
+  <text x="522" y="338" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">China / Japan (J/A)</text>
+  <text x="522" y="355" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Regional firmware nuances</text>
+  <rect x="432" y="372" width="304" height="44" rx="10" fill="#FFF8EB" stroke="#FCD34D" stroke-width="1.5"/>
+  <text x="448" y="392" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#92400E">CH/A: Dual Physical SIM · No eSIM / FT Audio</text>
+  <text x="448" y="408" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" fill="#B45309">J/A: Physical + eSIM · Active camera shutter</text>
+  <text x="432" y="442" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Verify Carrier Lock = No SIM restrictions</text>
+</svg>

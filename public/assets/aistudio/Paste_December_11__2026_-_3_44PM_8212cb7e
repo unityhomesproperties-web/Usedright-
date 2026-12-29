@@ -1,0 +1,1175 @@
+URPLUG: FINAL END-TO-END VENDOR UPLOAD, DEVICE TRANSPARENCY, CATEGORY-SPECIFIC MARKETPLACE AND CUSTOMER EXPERIENCE IMPLEMENTATION
+
+YOUR ROLE
+
+Work as a senior product designer, UX researcher, digital marketer, marketplace product manager, full-stack engineer, database architect and quality-assurance engineer.
+
+I have provided two screen-recording reference videos:
+
+1. Vendor product-upload process.
+2. Customer-facing product-detail page.
+
+Watch both recordings from beginning to end. Study every visible screen, form, selection, product image, button, navigation item and customer-facing detail.
+
+Do not skim the recordings. Compare what the vendor enters with what the customer eventually sees.
+
+Your assignment is to audit and improve the existing UrPlug application comprehensively. I do not want another design proposal, a static prototype or a list of recommendations. I want the necessary changes implemented in the existing application, connected to the actual backend and tested.
+
+This is an improvement of the existing UrPlug project, not a rebuild.
+
+Preserve the current project architecture, existing working functionality, database relationships, authentication, checkout, payments, inventory, orders and other established features. Continue using the existing Express, Drizzle ORM and PostgreSQL architecture where it is already in place. Do not introduce a new framework or replace working systems unnecessarily.
+
+Do not invent functionality and pretend it is implemented. Inspect the actual code before making changes.
+
+⸻
+
+PART 1: FIX THE ENTIRE VENDOR PRODUCT-UPLOAD EXPERIENCE
+
+1. Make product selection intelligent
+
+Currently, the vendor has to select a product model and then manually enter colour information.
+
+This is unnecessary work.
+
+When a vendor selects a product model, UrPlug should automatically retrieve the available product information from its product catalogue.
+
+For example, when a vendor selects:
+
+Apple iPhone 14 Pro Max
+
+The system should automatically make the relevant official options available, including:
+
+* Available official colours.
+* Available storage capacities.
+* Brand.
+* Model name.
+* Product series.
+* Screen size.
+* Processor/chip.
+* Release information.
+* Other specifications already stored in the catalogue.
+
+The vendor should not have to type the colour name manually.
+
+For example, display the colours as selectable options with colour swatches and names. The vendor simply selects the colours they actually have in stock.
+
+The same applies to storage capacities.
+
+Important rules:
+
+* Only display colours and configurations supported by the selected product model.
+* Do not show colours belonging to another product model.
+* Do not automatically create every possible colour-and-storage combination.
+* The vendor must select only the combinations they actually have.
+* Allow a vendor to request a missing model, colour or specification.
+* A requested catalogue addition must be reviewed or approved before becoming an official selectable option.
+* Do not turn the missing-colour request into a free-text publishing system.
+
+The catalogue must be manageable by authorised administrators. Administrators should be able to add and update models, specifications, colours, storage options, model identifiers and supported regional variants.
+
+Use manufacturer specifications or other reliable reference data. Do not invent product colours, technical specifications or model compatibility.
+
+2. Make the four-stage upload process easier
+
+Preserve the existing guided upload process, but improve its usability.
+
+Stage 1: Choose Product Model
+
+The vendor should:
+
+1. Select a category.
+2. Search for a product.
+3. Select the correct product model.
+4. Review the model details automatically retrieved by UrPlug.
+
+Remove unnecessary manual specification entry.
+
+Do not make vendors repeatedly enter information that already exists in the product catalogue.
+
+Remove the confusing public-facing wording that makes the vendor choose between a standard foreign-used device and a customised/body-converted build.
+
+UrPlug’s marketplace is for genuine products. Do not create a route that makes counterfeit, cloned, body-converted or unauthorised modified products appear to be acceptable inventory.
+
+Pre-owned does not mean fake or refurbished.
+
+Stage 2: Select Available Options
+
+After choosing the product model, automatically display the available:
+
+* Colours.
+* Storage capacities.
+* Other relevant configurations for that category.
+
+The vendor selects the combinations available in their inventory.
+
+Example:
+
+Product: Apple iPhone 14 Pro Max
+
+Available catalogue options might include:
+
+* Deep Purple.
+* Silver.
+* Gold.
+* Space Black.
+
+Available storage options might include:
+
+* 128GB.
+* 256GB.
+* 512GB.
+* 1TB.
+
+These are example options. Use the actual supported catalogue data for the selected model.
+
+Do not force vendors to type colour names.
+
+The interface should clearly show which options the vendor has selected.
+
+Stage 3: Add Actual Physical Devices
+
+Each individual physical device must have its own inventory record.
+
+For every physical unit, the vendor should be able to select its exact colour and storage configuration, enter its selling price and disclose its individual condition.
+
+Preserve the existing parent listing, configuration and individual physical-unit architecture.
+
+Stock must be calculated from actual inventory records. Never create stock merely because a vendor selected a colour or storage option.
+
+For example, if a vendor has:
+
+* One Deep Purple 128GB device.
+* Two Silver 256GB devices.
+
+The customer must see the exact available stock for those configurations. Other combinations must not be invented.
+
+Each physical unit must have its own:
+
+* Price.
+* Cosmetic grade.
+* Battery information where applicable.
+* Regional/model version information where applicable.
+* IMEI and/or serial information.
+* Functional test results.
+* Repair and replaced-component disclosures.
+* Actual photographs.
+
+Do not make the vendor fill in information that can be automatically populated from the selected model.
+
+Stage 4: Description, Warranty and Publish
+
+Generate the product description using the information the vendor has already entered.
+
+The vendor should not have to repeat the same specifications manually.
+
+Allow the vendor to add optional notes about the device, its condition and included accessories.
+
+AI-generated descriptions must use only actual catalogue data and vendor-provided information. Do not invent test results, originality claims, warranties, accessories or product features.
+
+Keep the final preview easy to understand before publishing.
+
+⸻
+
+PART 2: ADD REGIONAL VERSION AND MODEL IDENTIFICATION
+
+This is a major missing part of UrPlug’s product transparency.
+
+Customers should be able to see the version of the phone they are buying.
+
+Examples:
+
+* US Version.
+* China Version.
+* Global Version.
+* Japan Version.
+* Hong Kong Version.
+* UAE/MEA Version.
+* Other supported regional versions.
+* Region Not Confirmed.
+
+These are regional model variants, not authenticity grades.
+
+A China-version iPhone can be completely genuine and original. A US-version iPhone can also be completely genuine and original.
+
+Do not suggest that a device is fake simply because it is a China version or another regional version.
+
+Capture the correct identifiers
+
+Do not combine all device identifiers into one field.
+
+For Apple devices, provide separate fields for:
+
+1. Hardware Model Number, such as Axxxx.
+2. Apple Part Number, including its regional suffix, such as LL/A.
+3. Serial Number.
+4. IMEI 1.
+5. IMEI 2, where applicable.
+
+For Android and other manufacturers, use the appropriate manufacturer-specific model and regional identifiers.
+
+Do not apply Apple’s LL/A format to Samsung or other manufacturers.
+
+The regional version must be identified using the appropriate model/part-number reference for that brand and model.
+
+Important: Do not try to determine a phone’s region solely from its serial number or IMEI. Those are device identifiers, not universal regional-version fields.
+
+Where a reliable mapping exists, use it to generate the customer-facing regional label. Where the mapping cannot be established, display “Region Not Confirmed” rather than guessing.
+
+For each regional identification, store its source and identification status.
+
+Customer-facing presentation
+
+Make the regional version visible near the product name, not buried at the bottom of the specifications.
+
+Example:
+
+Apple iPhone 14 Pro Max
+
+ · LL/A
+
+The actual badge should use the detected or supported regional version.
+
+Include a small explanation:
+
+“Regional version identifies the market variant of this device. It does not determine whether the device is genuine. SIM, eSIM and network compatibility may differ.”
+
+Customers should be able to expand the details to see the full model identifier and relevant compatibility information.
+
+Do not use wording such as “Made in USA” when the information only identifies a US-market version.
+
+Do not display the full IMEI or serial number publicly. Encrypt sensitive identifiers, mask them in the interface, restrict access and never place them in application logs. Customers should receive sufficient regional and compatibility information without exposing sensitive device identifiers.
+
+⸻
+
+PART 3: ADD BATTERY CYCLE COUNT (CC)
+
+Battery health and battery cycle count are two different things.
+
+They must be captured and displayed separately.
+
+Add a specific field called:
+
+Battery Cycle Count (CC)
+
+Explain it to vendors in simple language:
+
+“Battery cycle count shows how many equivalent full charge cycles the battery has completed.”
+
+Keep the existing battery health field.
+
+Example customer display:
+
+Battery Health: 89%
+
+Battery Cycle Count: 420 CC
+
+These are separate measurements. Never use battery cycle count to calculate battery health, and never use battery health as a substitute for cycle count.
+
+Requirements:
+
+* Accept valid non-negative cycle-count values.
+* Keep battery health as a separate percentage.
+* Do not automatically invent or estimate cycle count.
+* If the device does not expose reliable cycle-count information, allow “Not Available”.
+* If the vendor cannot establish the figure, allow “Not Disclosed”.
+* Store the source and disclosure status.
+* Display both measurements clearly on relevant product pages.
+
+Use category-specific battery fields. Laptops, tablets, phones and watches may have different available battery information.
+
+⸻
+
+PART 4: IMPROVE THE VENDOR DEVICE-TESTING FORM
+
+The current form has useful sections, but the experience is not as easy as it should be.
+
+I do not want vendors to feel as though they are completing an examination.
+
+Make the form easier using clear groups, short descriptions, sensible defaults and selectable statuses.
+
+For phones, organise the testing information into:
+
+A. Display and Screen
+
+* Touchscreen.
+* Display condition.
+* Original or replaced screen.
+* Display faults.
+* Dead pixels, lines or other known defects.
+
+B. Cameras
+
+* Front camera.
+* Rear camera.
+* Camera focus.
+* Flash.
+* Camera functionality.
+
+C. Biometrics and Sensors
+
+* Face ID or equivalent biometric functionality.
+* Fingerprint sensor.
+* Other relevant sensors.
+
+D. Connectivity
+
+* Network/SIM status.
+* Carrier or network lock.
+* Wi-Fi.
+* Bluetooth.
+* Physical SIM support.
+* eSIM support.
+* Dual-SIM configuration where applicable.
+
+E. Battery
+
+* Battery health.
+* Battery cycle count (CC), where available.
+* Original or replaced battery.
+* Battery performance information.
+
+F. Other Features
+
+* Speakers.
+* Microphone.
+* Charging port.
+* Buttons.
+* Vibration.
+* Account or device management lock.
+* Other model-specific functionality.
+
+Use understandable statuses consistently:
+
+* Working / Passed.
+* Not Working / Failed.
+* Replaced.
+* Not Tested.
+* Not Disclosed.
+* Not Applicable.
+
+Do not make “Not Tested” look like “Passed”.
+
+Do not show a product as “Fully Functional” when critical features are marked “Not Tested”, “Not Disclosed” or “Not Working”.
+
+Calculate the summary status from the actual underlying test results.
+
+For example:
+
+If the camera, touchscreen and network have not been tested, do not display a green “Fully Functional” badge.
+
+Use an honest summary such as “Partially Tested” or “Some Checks Not Completed”.
+
+Every status must be connected to the underlying inventory record. The customer-facing summary and full breakdown must never contradict each other.
+
+Keep the vendor’s responsibility clear: vendor-reported information is not the same as an independent inspection performed by UrPlug.
+
+⸻
+
+PART 5: MAKE PRODUCT PHOTOGRAPHY RELIABLE
+
+The videos show a serious problem: unrelated images appear in the iPhone product gallery, including screenshots and a chair.
+
+This must be corrected.
+
+Every physical device must have its own actual photographs.
+
+For phones, require clear photographs of:
+
+* Front.
+* Back.
+* Side/frame.
+
+A defect photograph should be required when a defect is disclosed, not when no defect exists.
+
+Allow additional photographs for:
+
+* Scratches.
+* Cracks.
+* Camera condition.
+* Screen condition.
+* Replaced components.
+* Other visible issues.
+
+For every actual unit:
+
+* Show upload previews.
+* Allow replacement and removal before publishing.
+* Allow vendors to reorder photographs.
+* Associate each photograph with the correct physical unit and colour.
+* Never reuse a photo belonging to another device or configuration.
+* Never show stock images or placeholder illustrations as genuine unit photographs.
+* Never publish empty image references or broken image URLs.
+* Do not label a photograph “Actual Unit Photo” when it is only a generic placeholder.
+
+If an uploaded image is clearly a test image or does not show the advertised product, do not allow the listing to publish as though the image represents the physical device.
+
+Where an image-classification service already exists, it may flag potentially unrelated photographs for review. Do not invent an AI verification system or claim that image authenticity is guaranteed.
+
+If reliable automated image checking is unavailable, use an honest vendor confirmation and an appropriate manual review process.
+
+The vendor must confirm that the photographs represent the exact physical unit being listed.
+
+⸻
+
+PART 6: BUILD CATEGORY-SPECIFIC PRODUCT INFORMATION
+
+This is one of the most important marketplace improvements.
+
+UrPlug must not treat every product as a phone.
+
+A phone, laptop, tablet, camera, PlayStation, smartwatch, charger, phone pouch and screen protector have different specifications, buying considerations and customer expectations.
+
+Build a reusable category-aware product system.
+
+The selected product category should determine:
+
+* The vendor upload fields.
+* The required product specifications.
+* The relevant condition/grade options.
+* The testing checklist.
+* The product photographs required.
+* The customer-facing specifications.
+* The filters and category-specific recommendations.
+* The product-card information.
+
+Do not display irrelevant phone fields on laptops, cameras or accessories.
+
+A. Phones
+
+Show relevant details such as:
+
+* Brand and model.
+* Regional version.
+* Hardware model number.
+* Part number/region code.
+* Storage.
+* Colour.
+* Battery health.
+* Battery cycle count (CC).
+* SIM/network compatibility.
+* eSIM/physical SIM information.
+* Screen condition.
+* Camera condition.
+* Biometrics.
+* Repairs.
+* Replaced components.
+* Cosmetic grade.
+
+B. Laptops
+
+Show relevant details such as:
+
+* Brand and model.
+* Processor and generation.
+* RAM.
+* Storage type and capacity.
+* Graphics.
+* Screen size and resolution.
+* Keyboard layout.
+* Operating system.
+* Battery health and cycle count, where available.
+* Battery condition.
+* Ports and connectivity.
+* Webcam, microphone and speakers.
+* Charger and included accessories.
+* Cosmetic condition and functionality.
+* Repair history and replaced components.
+
+C. Tablets
+
+Show:
+
+* Model.
+* Storage.
+* RAM, where relevant.
+* Screen size.
+* Wi-Fi or cellular version.
+* SIM/eSIM support where applicable.
+* Battery health and cycle count where available.
+* Screen condition.
+* Camera.
+* Biometrics.
+* Stylus compatibility and inclusion.
+* Repairs and replaced components.
+
+D. Smartwatches
+
+Show:
+
+* Brand and model.
+* Size.
+* Case material.
+* Colour.
+* GPS or cellular version.
+* Battery health where available.
+* Battery condition.
+* Strap/band condition.
+* Charger included.
+* Account/activation lock status.
+* Screen condition.
+* Functionality and cosmetic grade.
+
+E. Audio Devices
+
+Show:
+
+* Brand and model.
+* Product type.
+* Headphone, earbuds or speaker category.
+* Connectivity.
+* Noise cancellation where applicable.
+* Microphone functionality.
+* Battery condition and runtime information where available.
+* Charging case information where applicable.
+* Included accessories.
+* Physical condition.
+* Relevant functional tests.
+
+F. Cameras
+
+Show:
+
+* Brand and model.
+* Camera type.
+* Sensor information.
+* Lens mount.
+* Included lens and accessories.
+* Megapixels where relevant.
+* Video capability.
+* Autofocus.
+* Stabilisation.
+* Screen and viewfinder condition.
+* Shutter count where supported.
+* Lens condition, including scratches, haze or fungus.
+* Sensor condition.
+* Battery information where available.
+* Connectivity.
+* Ports.
+* Cosmetic grade and repair history.
+
+Do not force shutter count for camera models that do not expose reliable shutter-count information.
+
+G. Gaming Consoles and PlayStation
+
+Show:
+
+* Console model and generation.
+* Model/revision number.
+* Digital or disc edition.
+* Storage.
+* Controller availability.
+* Disc-drive functionality where applicable.
+* HDMI and USB ports.
+* Connectivity.
+* Overheating or fan issues.
+* Controller button/analogue-stick functionality.
+* Account and console lock status.
+* Included cables and accessories.
+* Cosmetic and functional condition.
+
+H. Accessories
+
+Accessories must have their own product pages, filters and specifications.
+
+This includes:
+
+* Chargers.
+* Charging adapters.
+* Cables.
+* Power banks.
+* Phone cases.
+* Pouches.
+* Screen protectors.
+* Tempered glass.
+* Privacy screen protectors.
+* Matte protectors.
+* Hydrogel/film protectors.
+* Other compatible accessories.
+
+For chargers, show wattage, connector type, charging standard, output and compatible devices.
+
+For cases and pouches, show supported phone models, material, design and relevant features.
+
+For screen protectors, separate the types clearly. A customer should be able to distinguish privacy protection, tempered glass, matte protection, hydrogel and other relevant types.
+
+Do not make a screen protector listing look like a phone listing.
+
+Do not make a charger listing look like a phone listing.
+
+Each accessory must display its own actual photographs, product description, compatibility information, price and available stock.
+
+⸻
+
+PART 7: REDESIGN THE CUSTOMER PRODUCT EXPERIENCE
+
+Use the information gathered during vendor upload to create a clearer customer experience.
+
+The customer should understand what they are buying without needing to become a technician.
+
+Phones
+
+The top of the phone detail page should prioritise:
+
+1. Product photographs.
+2. Product name.
+3. Regional version badge.
+4. Price.
+5. Vendor information.
+6. Colour selection.
+7. Storage selection.
+8. Condition/grade.
+9. Battery health.
+10. Battery cycle count (CC), where available.
+11. Exact available physical unit.
+12. Important network/SIM compatibility information.
+
+Place the regional version close to the phone’s name.
+
+Example:
+
+Apple iPhone 14 Pro Max
+
+US Version · LL/A
+
+Battery Health: 89%
+
+Battery Cycle Count: 420 CC
+
+The values above are illustrative. Populate actual listings from their saved device data.
+
+Keep the layout easy to scan. Customers should not need to scroll through an enormous specification table just to find battery information or regional version.
+
+Provide an expandable detailed specification and testing section for people who need more technical information.
+
+Clearly label information by source:
+
+* Manufacturer catalogue information.
+* Vendor-provided information.
+* Independently verified information, only where that verification actually occurred.
+* Not tested or not disclosed.
+
+Never use a green verification badge merely because a vendor entered information.
+
+Laptops, cameras, watches, consoles and other gadgets
+
+Use the appropriate category-specific customer layout.
+
+A laptop page should prioritise processor, RAM, storage, display and battery information.
+
+A camera page should prioritise sensor, lens, shutter count where available, camera condition and functionality.
+
+A watch page should prioritise model, size, connectivity, battery and activation-lock information.
+
+A console page should prioritise model, edition, storage, controller and functionality.
+
+Do not use the same generic phone-style detail page for all products.
+
+⸻
+
+PART 8: BUILD PROPER ACCESSORY SHOPPING EXPERIENCES
+
+The marketplace must understand what the customer is trying to buy.
+
+For example:
+
+When a customer selects Chargers, show chargers.
+
+When a customer selects Phone Cases and Pouches, show phone cases and pouches.
+
+When a customer selects Screen Protectors, show screen protectors only.
+
+When a customer selects Cameras, show cameras.
+
+When a customer selects Laptops, show laptops.
+
+Every category should have its own:
+
+* Category heading.
+* Product cards.
+* Filters.
+* Relevant attributes.
+* Product descriptions.
+* Images.
+* Sorting.
+* Search results.
+* Product-detail layout.
+
+For example, the screen-protector section should allow customers to distinguish privacy protectors from tempered glass and other protector types.
+
+Phone cases should be filterable by the phone model they fit.
+
+Chargers should be filterable by connector, wattage, brand and other relevant compatibility details.
+
+Do not mix unrelated categories simply because they are all listed under accessories.
+
+Compatible recommendations
+
+On a phone product page, show optional accessories that genuinely work with or complement that phone.
+
+Use compatibility data rather than guessing.
+
+Recommendations must not show products that do not fit the selected model.
+
+Where relevant, prioritise products from the same vendor, but do not sacrifice compatibility or product relevance.
+
+If a customer clicks a particular accessory category, show that category as the primary shopping experience. Do not redirect the customer into a phone-focused page.
+
+⸻
+
+PART 9: MAKE VENDOR UPLOAD QUICKER AND MORE UNDERSTANDABLE
+
+The current form has too many opportunities for repetitive manual entry.
+
+Improve it using the following principles:
+
+* Automatically populate model specifications.
+* Use selectable options instead of free-text fields wherever possible.
+* Group related technical information.
+* Explain technical terms in ordinary language.
+* Use short helper text and tooltips.
+* Make non-applicable fields disappear.
+* Allow “Not Tested”, “Not Available” and “Not Disclosed” where appropriate.
+* Show which fields are mandatory and why.
+* Give vendors a clear progress indicator.
+* Preserve entered data when moving between stages.
+* Make draft saving reliable.
+* Allow vendors to edit information before publishing.
+
+Do not overwhelm vendors with every possible specification at once.
+
+Use progressive disclosure: show the important information first, with optional advanced details expandable when necessary.
+
+The objective is to make accurate listings easier to create, not to make vendors complete a lengthy technical examination.
+
+⸻
+
+PART 10: FIX MOBILE SCREEN ZOOMING AND FORM STABILITY
+
+The first recording shows that the page zooms whenever a vendor taps an input field to type.
+
+This is a major mobile usability problem.
+
+Fix it across all vendor upload forms and other relevant input screens.
+
+For iPhone Safari:
+
+* Ensure input, select and textarea text is at least 16px to prevent automatic focus zoom.
+* Use responsive input widths.
+* Ensure controls do not exceed the available screen width.
+* Use the correct responsive viewport configuration.
+* Prevent unnecessary layout shifts when the keyboard opens.
+* Preserve the user’s scroll position.
+* Keep the focused field visible.
+* Ensure sticky buttons do not cover the keyboard or active input.
+* Make the form comfortable to type into without manual pinch-zooming.
+
+Do not solve this by disabling accessibility zoom or preventing users from manually enlarging the page.
+
+Test the complete upload process on mobile widths of 360px, 390px and 430px, including iPhone Safari.
+
+Also test tablet and desktop layouts.
+
+⸻
+
+PART 11: REMOVE THE TWO REPEATED POLICY/LEGAL UI ELEMENTS
+
+I have marked two repeated elements in the reference design that I no longer want appearing throughout the interface.
+
+Inspect the annotated reference image if available and identify the exact two elements.
+
+Remove those redundant repeated in-page or floating shortcuts from the screens where they keep appearing.
+
+The relevant rules, privacy information, terms and policies should remain accessible through:
+
+* The website footer.
+* The user’s account/profile area.
+
+Do not delete the underlying policy pages or remove legally necessary disclosures.
+
+Do not remove a unique piece of information a customer needs to make a purchase decision. Remove the repeated shortcuts/elements, not the actual policies.
+
+If the red annotations are not available in the project attachments, inspect the current implementation and identify duplicated policy/legal shortcuts rather than guessing which unrelated controls should be removed.
+
+⸻
+
+PART 12: CORRECT PRODUCT AUTHENTICITY, CONDITION AND TRUST LANGUAGE
+
+UrPlug is a marketplace for genuine, original devices and gadgets.
+
+Do not allow:
+
+* Counterfeit devices.
+* Fake or cloned products.
+* Products falsely described as genuine.
+* Refurbished or reconditioned products presented as ordinary original pre-owned stock.
+* Unauthorised body-converted/customised builds presented as standard original devices.
+
+A genuine regional version must not be treated as counterfeit simply because it is from China, the US or another market.
+
+Keep authenticity separate from cosmetic grade, technical functionality, regional version and repair history.
+
+A genuine pre-owned phone can still have a replaced component or a disclosed repair history. The interface must disclose this accurately. Do not describe a device with replaced parts as having all factory-original components.
+
+Apply UrPlug’s actual product eligibility rules consistently. If an unusual repair or modification requires an administrator decision, hold the listing for review rather than silently approving or misclassifying it.
+
+Do not use unsupported claims such as:
+
+* Independently inspected by UrPlug.
+* UrPlug certified.
+* Fully verified device.
+* Guaranteed original parts.
+
+Only display those claims where an actual verification process supports them.
+
+Vendor-provided information must remain clearly identified as vendor-reported.
+
+⸻
+
+PART 13: CORRECT WARRANTY, RETURNS, REVIEWS AND CUSTOMER DISCLOSURES
+
+The second recording exposes a warranty inconsistency.
+
+The vendor upload shows a three-month vendor warranty, while the customer page displays a six-month vendor warranty.
+
+This must be fixed.
+
+There must be one reliable source of truth for warranty duration and terms.
+
+The customer page must display the actual warranty selected and approved for the relevant listing/vendor.
+
+Do not hardcode a six-month warranty into the customer product page.
+
+Do not display a warranty that the vendor has not actually offered.
+
+Keep vendor warranty separate from UrPlug’s buyer-protection and eligible-return policies.
+
+Preserve the applicable 30-day eligible returns policy and its terms.
+
+Preserve the 24-hour post-delivery inspection process. The countdown must start only after verified physical delivery or pickup is confirmed by the customer or the authorised delivery-confirmation process. A vendor must not be able to start the timer.
+
+Do not imply that a buyer has a guaranteed return for every reason if the actual policy only covers eligible circumstances.
+
+Reviews
+
+The recording shows a review form even though the page indicates zero verified buyer reviews.
+
+Reviews should only be accepted from eligible customers who successfully completed the relevant purchase.
+
+* Hide the review submission form from ineligible visitors.
+* Require authentication.
+* Confirm successful purchase eligibility on the backend.
+* Tie the review to the purchased product or physical unit.
+* Prevent vendors from creating or editing buyer reviews.
+* Do not let a user enter “Verified Customer” as a substitute for verification.
+* Do not create fake ratings or review counts.
+
+Display real review totals and verified-buyer status only where the database supports them.
+
+⸻
+
+PART 14: BACKEND AND DATABASE IMPLEMENTATION
+
+Do not implement this as frontend-only design work.
+
+Audit the existing database schema and backend before changing anything.
+
+Implement the necessary model and migration changes using the existing Drizzle/PostgreSQL setup.
+
+Use a reusable category-aware product specification system rather than building unrelated hardcoded forms for every product.
+
+The data model must properly support:
+
+* Product categories and subcategories.
+* Product model catalogue.
+* Model-specific colours.
+* Model-specific storage/configuration options.
+* Manufacturer specifications.
+* Model and part numbers.
+* Regional-version mapping.
+* Individual physical-device inventory records.
+* IMEI and serial identifiers stored securely.
+* Battery health and battery cycle count.
+* Device functionality/test results.
+* Repair and replaced-component disclosures.
+* Category-specific attributes.
+* Actual device photographs.
+* Configuration-specific price and stock.
+* Warranty terms.
+* Historical product and order snapshots.
+
+Preserve existing data and relationships.
+
+Do not destroy existing listings or inventory while migrating.
+
+Use safe migrations and appropriate backfills.
+
+The backend must remain the source of truth for:
+
+* Stock.
+* Product availability.
+* Prices.
+* Product configurations.
+* Warranty duration.
+* Device disclosures.
+* Order snapshots.
+
+Prevent overselling and prevent vendors from editing an inventory unit that has already been sold or reserved in a way that would corrupt an active order.
+
+Every customer-facing specification must be retrieved from the saved listing/unit data or the appropriate product catalogue. Do not hardcode sample data into production screens.
+
+Protect sensitive identifiers through encryption, access controls and secure logging practices.
+
+⸻
+
+PART 15: VISUAL AND PRODUCT DESIGN STANDARD
+
+Use UrPlug’s existing brand identity:
+
+* Primary purple: #A981FF
+* Secondary purple: #B796FE
+* Light purple: #D0BCFC
+* White: #FFFFFF
+* Off-white surfaces: #FAF8F4
+* Dark text: #24212B
+
+Keep the design premium, clean, modern and easy to use.
+
+Do not make the application look like a generic AI-generated dashboard.
+
+Avoid:
+
+* Excessive gradients.
+* Unnecessary shadows.
+* Oversized typography.
+* Too many cards.
+* Repeated information.
+* Crowded technical tables.
+* Long forms with no grouping.
+* Unnecessary animations.
+
+Preserve the existing mobile-first approach and two-column mobile product grid where appropriate.
+
+Use clear hierarchy, sensible spacing, easy-to-read labels and helpful empty states.
+
+The vendor should understand what to do without needing instructions from UrPlug support.
+
+The customer should understand the product without needing to ask the vendor basic questions that the listing should already answer.
+
+⸻
+
+PART 16: DIGITAL MARKETING AND CONVERSION REVIEW
+
+Review the product experience as a professional digital marketer, not just as a designer.
+
+The aim is to reduce hesitation caused by missing information and make it easier for buyers to compare products and complete purchases.
+
+For every category, ask:
+
+* Does the product title clearly identify what is being sold?
+* Can the customer identify the exact model?
+* Is the regional version clear where relevant?
+* Are the important specifications visible?
+* Are the real product photographs clear?
+* Is the condition easy to understand?
+* Are known faults and replaced parts disclosed?
+* Is the price clear?
+* Are compatibility details easy to find?
+* Are warranty and return terms accurately presented?
+* Are related-product recommendations relevant?
+* Is the purchase action easy to reach on mobile?
+
+Use simple, direct product language.
+
+Do not use marketing copy to conceal missing information.
+
+Do not make unsupported guarantees.
+
+UrPlug’s central promise remains:
+
+Know Exactly What You’re Buying.
+
+The entire experience should support that promise.
+
+⸻
+
+PART 17: TEST THE COMPLETE VENDOR-TO-CUSTOMER JOURNEY
+
+Do not declare this work complete after visually checking the pages.
+
+Run complete end-to-end tests.
+
+At minimum, test the following scenarios:
+
+Test 1: Phone upload
+
+Select an actual iPhone model.
+
+Confirm that UrPlug automatically loads its supported colours and storage options.
+
+Confirm that the vendor cannot freely type arbitrary colour names into the official colour selector.
+
+Select one colour and one storage configuration.
+
+Add one actual physical unit with a unique price, condition and photographs.
+
+Confirm that stock is calculated from the physical inventory record.
+
+Test 2: Regional version
+
+Enter a supported Apple part number containing an LL/A suffix and the relevant hardware model number.
+
+Confirm that the system identifies the appropriate regional variant using reliable model-specific mapping.
+
+Confirm that the customer sees the regional-version badge near the phone’s name.
+
+Confirm that the system does not display “Made in USA”.
+
+Confirm that full IMEI and serial identifiers are not exposed publicly.
+
+Test an unrecognised regional code and confirm that the system displays “Region Not Confirmed” rather than inventing a result.
+
+Test 3: Battery information
+
+Enter battery health and cycle count separately.
+
+Confirm that the vendor sees two independent fields.
+
+Confirm that the customer sees both values separately.
+
+Test unavailable cycle-count information and ensure that the system does not invent a value.
+
+Test 4: Device checks
+
+Mark some features as Working and some as Not Tested.
+
+Confirm that the customer-facing summary does not falsely claim the phone is Fully Functional.
+
+Check that the detailed breakdown matches the summary.
+
+Test 5: Product images
+
+Upload actual device photographs.
+
+Confirm that each photograph is associated with the correct physical unit and colour.
+
+Try to publish without the required real-device photographs.
+
+Confirm that the listing cannot display placeholder or unrelated photographs as actual unit photos.
+
+Confirm that replacing or deleting an image updates the customer page correctly.
+
+Test 6: Mobile typing
+
+Open the vendor upload process on an iPhone-sized screen.
+
+Tap every type of input field.
+
+Confirm that the page does not automatically zoom, jump, become unstable or hide the focused field behind the keyboard.
+
+Test 7: Warranty
+
+Select the actual three-month vendor warranty.
+
+Confirm that the customer page also shows three months.
+
+Change the warranty to another supported duration and confirm that the customer page updates correctly.
+
+There must be no hardcoded six-month display.
+
+Test 8: Category-specific experiences
+
+Create a test listing for each of these:
+
+* Phone.
+* Laptop.
+* Smartwatch.
+* Camera.
+* PlayStation.
+* Charger.
+* Phone case.
+* Screen protector.
+
+Confirm that every category displays its own appropriate fields, specifications, photos and customer-facing shopping experience.
+
+Confirm that clicking Screen Protectors does not show ordinary phones or unrelated accessories as the primary product results.
+
+Test 9: Stock and selection
+
+Select colour, storage and condition combinations.
+
+Confirm that only genuine available configurations are selectable.
+
+Confirm that selling one physical unit reduces only the corresponding inventory stock.
+
+Confirm that sold-out options remain visible where appropriate but cannot be purchased.
+
+Test 10: Reviews and disclosures
+
+Confirm that only eligible successful buyers can submit reviews.
+
+Confirm that no fake review counts or unsupported verification badges appear.
+
+Confirm that policy links remain accessible through the footer and account profile after the redundant repeated shortcuts have been removed.
+
+⸻
+
+PART 18: FINAL QUALITY ASSURANCE AND DELIVERY
+
+Before finishing:
+
+1. Inspect every affected frontend route.
+2. Inspect every affected backend endpoint.
+3. Inspect every database migration.
+4. Test vendor uploads and edits.
+5. Test customer-facing product pages.
+6. Test category browsing and filters.
+7. Test inventory and stock updates.
+8. Test mobile, tablet and desktop layouts.
+9. Test image storage and retrieval.
+10. Test product information consistency between vendor and customer views.
+11. Run the project’s available build, type-check, lint and automated test commands.
+12. Fix any regression introduced by these changes.
+
+Do not replace functioning application logic with static demo values.
+
+Do not claim a test passed unless it was actually run.
+
+Do not silently ignore failed tests.
+
+Do not leave unfinished buttons, dead links, fake data, temporary placeholder images or disconnected form fields.
+
+If a specific model catalogue entry or external verification source is unavailable, make the system handle that honestly and provide an administrator workflow to complete it. Do not fabricate model information.
+
+FINAL DELIVERABLE
+
+I expect the existing UrPlug application to have:
+
+* A much easier vendor upload process.
+* Automatic product-specific colour and storage options.
+* Less repetitive manual specification entry.
+* Regional version and model identification.
+* Separate battery health and battery cycle count.
+* Better device testing and disclosure.
+* Reliable actual-device photographs.
+* Category-specific vendor forms.
+* Category-specific customer product pages.
+* Proper accessory shopping experiences.
+* Stable mobile form inputs.
+* Correct warranty and condition information.
+* No false verification or functionality claims.
+* Correct inventory and backend behaviour.
+* Removal of the two redundant repeated policy/legal UI elements.
+
+Do not stop at an audit or a redesign proposal. Implement the necessary corrections in the existing codebase.
+
+When finished, give me a clear implementation report containing:
+
+1. What you changed.
+2. Which frontend components and pages changed.
+3. Which backend services and database tables changed.
+4. Which migrations were created and applied.
+5. Which automated and manual tests were actually completed.
+6. Any genuine launch blockers that remain.
+7. Any model data or external service that still requires a reliable source.
+
+My expectation is one complete, carefully implemented improvement pass. Do not make superficial changes and leave the underlying problems in place. Study the existing project, make the necessary decisions, implement them properly and verify the complete customer and vendor experience before declaring completion.

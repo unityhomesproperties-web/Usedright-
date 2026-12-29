@@ -1,0 +1,57 @@
+name: UrPlug CI
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, Typecheck, Tests & Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Production Vite build
+        run: npm run build
+
+      - name: Frontend bundle secret-leak scan
+        run: |
+          if grep -rnE "BEGIN PRIVATE KEY|sk_live_|sk_sandbox_|BACHS_WEBHOOK_SECRET|OTP_HMAC_SECRET|FIREBASE_PRIVATE_KEY|RESEND_API_KEY|TERMII_API_KEY|R2_SECRET_ACCESS_KEY|SQL_PASSWORD" dist/; then
+            echo "ERROR: Potential server secret reference detected in dist/ bundle."
+            exit 1
+          fi
+          echo "OK: dist/ bundle passed secret-leak scan."
+
+      - name: Pure unit & Phase 2.2/2.3 preflight tests
+        run: |
+          npx tsx --test \
+            src/utils/deviceSpecs.test.ts \
+            src/utils/productUpgrade.test.ts \
+            src/utils/marketplace.test.ts \
+            src/utils/vendorUploadOverhaul.test.ts \
+            src/utils/scopeAB.test.ts \
+            src/server/phase22Infra.test.ts \
+            src/server/phase23Preflight.test.ts
+
+      - name: Dependency vulnerability audit (high/critical prod deps)
+        run: npm audit --omit=dev --audit-level=high

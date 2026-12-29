@@ -12,6 +12,7 @@ import {
   resolveColorGalleryImages,
 } from './productConfig';
 import { generateReviewedCombinationDrafts } from './vendorBulk';
+import { RICH_NIGERIAN_CATALOG_ITEMS } from '../data/richNigerianCatalog';
 
 function makePhoneListing(variations: ProductVariation[]): DeviceListing {
   return {
@@ -336,3 +337,78 @@ test('Controlled vendor combination generator initializes rows with 0 stock unti
   assert.equal(drafts[0].caseSize, '49mm');
   assert.equal(drafts[0].storage, '');
 });
+
+test('iPhone 16 Pre-Owned Demo has 45 variants, exact pricing matrix, 5 inspectable sold-out combos, and colour galleries', () => {
+  const ip16 = RICH_NIGERIAN_CATALOG_ITEMS.find((l) => l.id === 'ur-demo-iphone-16');
+  assert.ok(ip16, 'ur-demo-iphone-16 listing must exist');
+  assert.equal(ip16.allowSoldOutSelection, true);
+  assert.equal(ip16.variations?.length, 45);
+
+  const colors = ['Black', 'White', 'Pink', 'Teal', 'Ultramarine'];
+  const expectedPrices: Record<string, Record<string, number>> = {
+    '128GB': { 'Grade A': 500000, 'Grade B': 480000, 'Grade C': 455000 },
+    '256GB': { 'Grade A': 580000, 'Grade B': 555000, 'Grade C': 530000 },
+    '512GB': { 'Grade A': 680000, 'Grade B': 650000, 'Grade C': 620000 },
+  };
+
+  for (const color of colors) {
+    const gallery = resolveColorGalleryImages(ip16, ip16.variations!, color);
+    assert.equal(gallery.hasDedicatedColorImages, true);
+    assert.equal(gallery.images.length, 3);
+    assert.ok(gallery.images[0].includes(`iphone_16_${color.toLowerCase()}.jpg`));
+
+    for (const [storage, gradeMap] of Object.entries(expectedPrices)) {
+      for (const [grade, expectedPrice] of Object.entries(gradeMap)) {
+        const foundVariant: ProductVariation | undefined = ip16.variations!.find(
+          (v) => v.color === color && v.storage === storage && v.grade === grade
+        );
+        assert.ok(foundVariant, `Missing variation ${color} ${storage} ${grade}`);
+        assert.equal(foundVariant.price, expectedPrice);
+      }
+    }
+  }
+
+  const soldOut = ip16.variations!.filter((v) => !v.isAvailable || v.stockQuantity <= 0);
+  assert.equal(soldOut.length, 5);
+
+  // Selecting sold-out Black 128GB Grade A keeps axes intact and disables purchase
+  const initial = getInitialVariantSelection(ip16, ip16.variations!);
+  let step = applyVariantAxisSelection(ip16, ip16.variations!, initial, 'color', 'Black');
+  step = applyVariantAxisSelection(ip16, ip16.variations!, step.selection, 'storage', '128GB');
+  step = applyVariantAxisSelection(ip16, ip16.variations!, step.selection, 'grade', 'Grade A');
+  const resolvedSoldOut = resolveCategoryVariantSelection(ip16, ip16.variations!, step.selection);
+  assert.equal(resolvedSoldOut.isSelectionComplete, true);
+  assert.equal(resolvedSoldOut.isPurchaseAllowed, false);
+  assert.equal(resolvedSoldOut.matchedVariation?.stockQuantity, 0);
+
+  // Good (Grade C) 256GB discloses Screen replaced (tested) with Face ID Working
+  let good256 = applyVariantAxisSelection(ip16, ip16.variations!, initial, 'color', 'Teal');
+  good256 = applyVariantAxisSelection(ip16, ip16.variations!, good256.selection, 'storage', '256GB');
+  good256 = applyVariantAxisSelection(ip16, ip16.variations!, good256.selection, 'grade', 'Grade C');
+  const resolvedGood256 = resolveCategoryVariantSelection(ip16, ip16.variations!, good256.selection);
+  assert.equal(resolvedGood256.isPurchaseAllowed, true);
+  assert.equal(resolvedGood256.matchedVariation?.price, 530000);
+  assert.equal(resolvedGood256.matchedVariation?.screenReplaced, true);
+  assert.equal(resolvedGood256.matchedUnit?.faceIdStatus, 'Working');
+  assert.ok(resolvedGood256.matchedUnit?.disclosedIssues.some((i) => /screen replaced/i.test(i.label)));
+});
+
+test('3-item Apple Bundle enforces category-aware spec isolation without IMEI/SIM bleed', () => {
+  const bundle = RICH_NIGERIAN_CATALOG_ITEMS.find((l) => l.id === 'ur-bundle-ip15pm-ultra-airpods');
+  assert.ok(bundle?.bundleItems);
+  assert.equal(bundle.bundleItems.length, 3);
+
+  const phoneItem = bundle.bundleItems[0];
+  const watchItem = bundle.bundleItems[1];
+  const audioItem = bundle.bundleItems[2];
+
+  assert.equal(phoneItem.category, 'phones');
+  assert.equal(watchItem.category, 'smartwatches');
+  assert.equal(audioItem.category, 'audio');
+
+  const watchText = JSON.stringify(watchItem.specs || {});
+  assert.equal(/imei|face id|physical sim/i.test(watchText), false);
+  const audioText = JSON.stringify(audioItem.specs || {});
+  assert.equal(/imei|face id|cellular|sim/i.test(audioText), false);
+});
+

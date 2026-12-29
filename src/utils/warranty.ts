@@ -11,10 +11,21 @@ export const DEFAULT_WARRANTY_COVERED_TERMS: string[] = [
   'Hardware failures not caused by accidental impact or physical misuse',
   'Unexpected device shutdowns or motherboard failure under normal use',
   'Display failure not caused by cracked glass or external pressure',
-  'Battery failure beyond normal wear and expected foreign-used health tolerance',
+  'Battery failure beyond normal wear and expected pre-owned health tolerance',
   'Internal component failure (charging port, speakers, mic, Face ID, or Wi-Fi/Bluetooth) present or emerging under normal use',
   'Material undisclosed technical defects present at delivery',
 ];
+
+export function formatCustomerConditionLabel(condition?: string | null): string {
+  const raw = String(condition || '').trim().toLowerCase();
+  if (!raw) return 'Pre-owned';
+  if (raw === 'brand-new' || raw === 'brand new' || raw === 'new') return 'New';
+  if (raw.includes('foreign') || raw.includes('uk') || raw.includes('us') || raw.includes('pre-owned') || raw.includes('used')) {
+    return 'Pre-owned';
+  }
+  if (raw.includes('open box') || raw.includes('open-box')) return 'Open Box';
+  return String(condition);
+}
 
 export const DEFAULT_WARRANTY_EXCLUDED_TERMS: string[] = [
   'Accidental drops, cracked screens, bent frames, or impact damage after delivery',
@@ -174,12 +185,20 @@ export function createOrderWarrantySnapshot(params: {
 }): OrderWarrantyRecord {
   const { orderId, orderNumber, listing, vendor, warrantyConfig, deliveredAtIso } = params;
   const cfg = warrantyConfig || DEFAULT_WARRANTY_POLICY_CONFIG;
+  const explicitListingMonths =
+    listing.warrantyMonths !== undefined &&
+    listing.warrantyMonths !== null &&
+    Number.isFinite(Number(listing.warrantyMonths))
+      ? Math.max(0, Math.round(Number(listing.warrantyMonths)))
+      : undefined;
   const vendorMonths =
     vendor?.additionalWarrantyMonths !== undefined && vendor?.additionalWarrantyMonths !== null
       ? Math.max(0, Number(vendor.additionalWarrantyMonths))
       : undefined;
   const months =
-    vendorMonths !== undefined
+    explicitListingMonths !== undefined
+      ? explicitListingMonths
+      : vendorMonths !== undefined
       ? vendorMonths
       : Math.max(0, cfg.defaultDurationMonths ?? 3);
   const vendorNumber = vendor?.vendorNumber || 'U-0001';
@@ -286,13 +305,19 @@ export function resolveListingWarrantyDisplay(
   vendor?: VendorStorefront | null
 ): ListingWarrantyDisplay {
   const vendorName = vendor?.name || listing.sellerName || 'Vendor';
+  const hasExplicitListingMonths =
+    listing.warrantyMonths !== undefined &&
+    listing.warrantyMonths !== null &&
+    Number.isFinite(Number(listing.warrantyMonths));
   const hasExplicitVendorMonths =
     vendor?.additionalWarrantyMonths !== undefined &&
     vendor?.additionalWarrantyMonths !== null &&
     Number.isFinite(Number(vendor.additionalWarrantyMonths));
 
-  if (hasExplicitVendorMonths) {
-    const months = Math.max(0, Math.round(Number(vendor!.additionalWarrantyMonths)));
+  if (hasExplicitListingMonths || hasExplicitVendorMonths) {
+    const months = hasExplicitListingMonths
+      ? Math.max(0, Math.round(Number(listing.warrantyMonths)))
+      : Math.max(0, Math.round(Number(vendor!.additionalWarrantyMonths)));
     if (months === 0) {
       return {
         hasVendorWarranty: false,

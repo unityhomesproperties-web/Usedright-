@@ -8,19 +8,24 @@ import {
   Lock,
   LogIn,
   Mail,
-  Plus,
   RotateCcw,
   ShieldCheck,
   Store,
-  Trash2,
   User,
   UserPlus,
   X,
 } from 'lucide-react';
 import { DemoRole, VendorSocialLink } from '../../types/marketplace';
 import { Logo } from '../common/Logo';
+import { PasswordInput } from '../common/PasswordInput';
+import {
+  SocialAccountFieldErrors,
+  SocialAccountFormEntry,
+  SocialAccountsFields,
+} from '../common/SocialAccountsFields';
+import { validateTwoDistinctSocialAccounts } from '../../utils/socialVerification';
 import { CustomerAccount3DIcon, ProtectionShield3DIcon, VendorRegister3DIcon } from '../common/UrPlug3DIcons';
-import { NIGERIAN_COMMERCIAL_HUBS } from '../../utils/nigerianStates';
+import { NIGERIA_ALL_STATES, NIGERIAN_COMMERCIAL_HUBS } from '../../utils/nigerianStates';
 import { shouldShowDemoControls } from '../../utils/homeUiPolicy';
 import { signInWithGooglePopup } from '../../lib/firebase';
 import {
@@ -28,8 +33,10 @@ import {
   demoPersonaLoginApi,
   fetchLegalDocumentApi,
   firebaseLoginApi,
+  forgotPasswordApi,
   loginWithPasswordApi,
   registerAccountApi,
+  resetPasswordApi,
   setAuthSessionToken,
 } from '../../utils/apiClient';
 import { LegalMarkdownViewer } from '../legal/LegalMarkdownViewer';
@@ -60,15 +67,6 @@ interface AuthModalProps {
   contextMessage?: string;
   onResetDemoData?: () => void;
 }
-
-const SOCIAL_PLATFORMS: VendorSocialLink['platform'][] = [
-  'Instagram',
-  'Facebook',
-  'TikTok',
-  'X (Twitter)',
-  'Website',
-  'LinkedIn',
-];
 
 const CAC_TYPES: Array<{ value: 'BN' | 'RC' | 'IT' | 'LP' | 'LLP' | 'OTHER'; label: string }> = [
   { value: 'BN', label: 'BN (Business Name)' },
@@ -127,9 +125,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [applicantFullName, setApplicantFullName] = useState('');
   const [applicantPosition, setApplicantPosition] = useState('Director / Authorised Representative');
   const [authorityConfirmed, setAuthorityConfirmed] = useState(false);
-  const [socialRows, setSocialRows] = useState<Array<{ platform: VendorSocialLink['platform']; url: string }>>([
-    { platform: 'Instagram', url: '' },
-  ]);
+  const [socialAccount1, setSocialAccount1] = useState<SocialAccountFormEntry>({
+    platform: 'Instagram',
+    value: '',
+  });
+  const [socialAccount2, setSocialAccount2] = useState<SocialAccountFormEntry>({
+    platform: 'Facebook',
+    value: '',
+  });
+  const [socialFieldErrors, setSocialFieldErrors] = useState<SocialAccountFieldErrors>({});
+  const [operatingModel, setOperatingModel] = useState<'available_for_delivery' | 'preorder_only' | 'hybrid'>('available_for_delivery');
+  const [operatingCountry, setOperatingCountry] = useState('Nigeria');
+  const [sourcingRegionsInput, setSourcingRegionsInput] = useState('');
+  const [nigerianPartnerName, setNigerianPartnerName] = useState('');
   const [vendorAgreementAccepted, setVendorAgreementAccepted] = useState(false);
   const [returnPolicy30DayAccepted, setReturnPolicy30DayAccepted] = useState(false);
   const [additionalWarrantyMonths, setAdditionalWarrantyMonths] = useState<0 | 3 | 6 | 12>(3);
@@ -150,6 +158,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [authSuccess, setAuthSuccess] = useState(false);
   const [authFeedback, setAuthFeedback] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [passwordResetView, setPasswordResetView] = useState<'none' | 'request' | 'confirm'>('none');
+  const [resetTokenInput, setResetTokenInput] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetInfoMessage, setResetInfoMessage] = useState<string | null>(null);
 
   const demoModeEnabled = shouldShowDemoControls({
     role: 'visitor',
@@ -160,7 +172,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   useEffect(() => {
     setMode(initialMode);
     setInlineNotice(null);
+    setResetInfoMessage(null);
     setIsSubmitting(false);
+    if (isOpen && typeof window !== 'undefined') {
+      const qsToken = new URLSearchParams(window.location.search).get('resetToken')?.trim();
+      if (qsToken) {
+        setMode('login');
+        setResetTokenInput(qsToken);
+        setPasswordResetView('confirm');
+        return;
+      }
+    }
+    setPasswordResetView('none');
   }, [initialMode, isOpen]);
 
   if (!isOpen) return null;
@@ -291,9 +314,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         const pubStore = storeName.trim() || regBiz;
         const cleanCac = cacNumber.trim().toUpperCase();
         const cleanApplicant = applicantFullName.trim();
-        const nonEmptyLinks = socialRows
-          .map((r) => ({ platform: r.platform, url: r.url.trim() }))
-          .filter((r) => r.url.length > 0);
 
         if (regBiz.length < 2) {
           setInlineNotice('Enter your Registered Business Name.');
@@ -323,8 +343,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setInlineNotice('Confirm you are authorised to apply on behalf of this business.');
           return;
         }
-        if (nonEmptyLinks.length < 1) {
-          setInlineNotice('Provide at least one active business social-media or website URL for administrative verification.');
+
+        const socialValidation = validateTwoDistinctSocialAccounts(socialAccount1, socialAccount2);
+        if (!socialValidation.valid || !socialValidation.accounts) {
+          setSocialFieldErrors(socialValidation.fieldErrors);
+          setInlineNotice(
+            socialValidation.formError ||
+              'Please provide two active business social media accounts on two different platforms.'
+          );
+          return;
+        }
+        setSocialFieldErrors({});
+
+        if (operatingCountry !== 'Nigeria' && sourcingRegionsInput.trim().length < 2) {
+          setInlineNotice('Specify your sourcing regions (e.g. Shenzhen, Dubai, London) for overseas operations.');
           return;
         }
         if (!returnPolicy30DayAccepted) {
@@ -340,17 +372,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           return;
         }
 
-        const formattedLinks = nonEmptyLinks.map((item, idx) => {
-          const withScheme = /^https?:\/\//i.test(item.url) ? item.url : `https://${item.url}`;
-          return {
-            id: `soc-${idx + 1}-${Date.now()}`,
-            platform: item.platform,
-            url: withScheme,
-            handleOrUrl: withScheme,
-            normalizedUrl: withScheme,
-            verified: false,
-          };
-        });
+        const formattedLinks = socialValidation.accounts;
 
         const regRes = await registerAccountApi({
           email: email.trim(),
@@ -372,6 +394,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           applicantPosition: applicantPosition.trim() || 'Authorised Representative',
           authorityConfirmed: true,
           businessType: 'registered_business',
+          socialAccounts: formattedLinks.map((acc) => ({
+            platform: acc.platform,
+            value: acc.submittedValue,
+            handle: acc.handle,
+            url: acc.normalizedUrl,
+          })),
           socialLinks: formattedLinks,
           agreementAccepted: true,
           returnPolicy30DayAccepted: true,
@@ -379,6 +407,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           warrantyCoverage: warrantyCoverage.trim(),
           warrantyExclusions: warrantyExclusions.trim(),
           warrantyCommitmentConfirmed: true,
+          operatingModel,
+          country: operatingCountry.trim() || 'Nigeria',
+          sourcingRegions: sourcingRegionsInput
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          nigerianPartnerName: nigerianPartnerName.trim() || undefined,
         });
 
         if (!regRes.ok || !regRes.data) {
@@ -423,9 +458,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           fullName: cName,
           phone: phone.trim(),
           state: selectedState,
+          preferredDeliveryState: selectedState,
           accountType: 'customer',
           termsAccepted: true,
-        });
+        } as any);
 
         if (!regRes.ok || !regRes.data) {
           setInlineNotice(regRes.error || 'Unable to create customer account.');
@@ -579,51 +615,233 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <div className="flex-1 border-t border-[#EAE6F0]" />
                 </div>
 
-                <form onSubmit={handleFormSubmit} className="space-y-3">
-                  <div>
-                    <label htmlFor="auth-email" className="block text-xs font-medium text-[#211B2B] mb-1">
-                      Email Address
-                    </label>
-                    <div className="relative">
-                      <Mail className="w-4 h-4 text-[#716B7B] absolute left-3 top-1/2 -translate-y-1/2" />
+                {passwordResetView === 'request' ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setInlineNotice(null);
+                      setResetInfoMessage(null);
+                      setIsSubmitting(true);
+                      try {
+                        const res = await forgotPasswordApi(email.trim());
+                        if (!res.ok || !res.data) {
+                          setInlineNotice(res.error || 'Unable to process password reset request.');
+                          return;
+                        }
+                        setResetInfoMessage(res.data.message);
+                        if (res.data.demoPreviewResetToken) {
+                          setResetTokenInput(res.data.demoPreviewResetToken);
+                          setResetInfoMessage(
+                            `${res.data.message} Email delivery is not configured in this demo environment — use the preview token pre-filled below.`
+                          );
+                          setPasswordResetView('confirm');
+                        }
+                      } finally {
+                        setIsSubmitting(false);
+                      }
+                    }}
+                    className="space-y-3"
+                    data-testid="forgot-password-form"
+                  >
+                    <p className="text-xs text-[#4A4356] leading-relaxed">
+                      Enter the email address for your account to request a single-use password reset token.
+                    </p>
+                    {resetInfoMessage && (
+                      <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B]">
+                        {resetInfoMessage}
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor="reset-email" className="block text-xs font-medium text-[#211B2B] mb-1">
+                        Email Address
+                      </label>
                       <input
-                        id="auth-email"
+                        id="reset-email"
                         type="email"
                         required
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="your.email@example.com"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                        className="w-full px-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
                       />
                     </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="auth-password" className="block text-xs font-medium text-[#211B2B] mb-1">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-[#716B7B] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-sm font-medium transition-colors min-h-[44px] disabled:opacity-60"
+                    >
+                      {isSubmitting ? 'Sending...' : 'Request Reset Link'}
+                    </button>
+                    <div className="flex items-center justify-between text-xs pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordResetView('confirm');
+                          setInlineNotice(null);
+                        }}
+                        className="text-[#5B37B7] hover:underline"
+                      >
+                        I have a reset token
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasswordResetView('none');
+                          setInlineNotice(null);
+                          setResetInfoMessage(null);
+                        }}
+                        className="text-[#716B7B] hover:text-[#211B2B]"
+                      >
+                        Back to Log In
+                      </button>
+                    </div>
+                  </form>
+                ) : passwordResetView === 'confirm' ? (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setInlineNotice(null);
+                      setResetInfoMessage(null);
+                      setIsSubmitting(true);
+                      try {
+                        const res = await resetPasswordApi({
+                          token: resetTokenInput.trim(),
+                          newPassword: resetNewPassword,
+                        });
+                        if (!res.ok || !res.data) {
+                          setInlineNotice(res.error || 'Unable to reset password.');
+                          return;
+                        }
+                        setResetInfoMessage(res.data.message);
+                        setPassword('');
+                        setResetNewPassword('');
+                        setResetTokenInput('');
+                        setPasswordResetView('none');
+                      } finally {
+                        setIsSubmitting(false);
+                      }
+                    }}
+                    className="space-y-3"
+                    data-testid="reset-password-form"
+                  >
+                    {resetInfoMessage && (
+                      <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B]">
+                        {resetInfoMessage}
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor="reset-token" className="block text-xs font-medium text-[#211B2B] mb-1">
+                        Reset Token
+                      </label>
                       <input
+                        id="reset-token"
+                        type="text"
+                        required
+                        value={resetTokenInput}
+                        onChange={(e) => setResetTokenInput(e.target.value)}
+                        placeholder="urpw_..."
+                        className="w-full px-3 py-2.5 text-sm font-mono rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reset-new-password" className="block text-xs font-medium text-[#211B2B] mb-1">
+                        New Password
+                      </label>
+                      <PasswordInput
+                        id="reset-new-password"
+                        toggleTestId="toggle-reset-new-password"
+                        required
+                        minLength={8}
+                        value={resetNewPassword}
+                        onChange={(e) => setResetNewPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        autoComplete="new-password"
+                        className="w-full px-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white text-[#24212B] focus:outline-none focus:border-[#A981FF] focus:ring-2 focus:ring-[#D0BCFC]/60"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-sm font-medium transition-colors min-h-[44px] disabled:opacity-60"
+                    >
+                      {isSubmitting ? 'Updating...' : 'Update Password'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasswordResetView('none');
+                        setInlineNotice(null);
+                      }}
+                      className="w-full text-xs text-[#716B7B] hover:text-[#211B2B] py-1"
+                    >
+                      Back to Log In
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleFormSubmit} className="space-y-3">
+                    {resetInfoMessage && (
+                      <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-xs text-[#211B2B]">
+                        {resetInfoMessage}
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor="auth-email" className="block text-xs font-medium text-[#211B2B] mb-1">
+                        Email Address
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-[#716B7B] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="auth-email"
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="your.email@example.com"
+                          className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="auth-password" className="block text-xs font-medium text-[#211B2B]">
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          data-testid="forgot-password-link"
+                          onClick={() => {
+                            setPasswordResetView('request');
+                            setInlineNotice(null);
+                            setResetInfoMessage(null);
+                          }}
+                          className="text-[11px] font-medium text-[#5B37B7] hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
+                      <PasswordInput
                         id="auth-password"
-                        type="password"
+                        toggleTestId="toggle-login-password"
+                        leadingIcon={<Lock className="w-4 h-4" />}
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                        autoComplete="current-password"
+                        className="w-full py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white text-[#24212B] focus:outline-none focus:border-[#A981FF] focus:ring-2 focus:ring-[#D0BCFC]/60"
                       />
                     </div>
-                  </div>
 
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-sm font-medium transition-colors min-h-[44px] disabled:opacity-60"
-                  >
-                    {isSubmitting ? 'Signing In...' : 'Log In to Account'}
-                  </button>
-                </form>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-sm font-medium transition-colors min-h-[44px] disabled:opacity-60"
+                    >
+                      {isSubmitting ? 'Signing In...' : 'Log In to Account'}
+                    </button>
+                  </form>
+                )}
 
                 {demoModeEnabled && (
                   <div className="pt-4 border-t border-[#EAE6F0] space-y-3">
@@ -712,6 +930,49 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           </div>
                         </div>
 
+                        {/* Section 1b: Multi-Category Fulfilment Demo Credentials (standard login required — no bypass) */}
+                        <div
+                          data-testid="demo-fulfilment-credentials-card"
+                          className="rounded-xl border border-[#D0BCFC] bg-[#FAF8F4] p-3 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                            <span className="font-semibold text-[#30102F]">
+                              Fulfilment Model Demo Accounts (Use Login Form Above)
+                            </span>
+                            <span className="text-[#574D66] font-mono text-[10px]">
+                              Password: UrPlugDemo!2026
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                            {[
+                              { label: 'Demo A · Ready-Stock', name: 'Lekki Ready Gadgets', email: 'ready.vendor@usedright.demo' },
+                              { label: 'Demo B · Pre-order Only', name: 'GlobalSource Direct', email: 'preorder.vendor@usedright.demo' },
+                              { label: 'Demo C · Hybrid', name: 'Kora Hybrid Tech Hub', email: 'hybrid.vendor@usedright.demo' },
+                              { label: 'Demo Buyer', name: 'Chidi Demo Buyer', email: 'demo.buyer@usedright.demo' },
+                            ].map((acct) => (
+                              <div
+                                key={acct.email}
+                                className="rounded-lg bg-white border border-[#EAE6F0] px-2.5 py-1.5 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[#24212B] truncate">{acct.label}</div>
+                                  <div className="text-[10px] text-[#574D66] truncate">{acct.email}</div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEmail(acct.email);
+                                    setInlineNotice(`Email pre-filled for ${acct.name}. Enter your password above to sign in.`);
+                                  }}
+                                  className="shrink-0 text-[10px] font-semibold text-[#4C2DA1] hover:underline"
+                                >
+                                  Fill Email
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
                         {/* Section 2: Admin Workspaces */}
                         <div className="space-y-2 pt-1">
                           <div className="text-[11px] font-semibold text-[#716B7B] flex items-center gap-1.5">
@@ -767,7 +1028,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   >
                     <VendorRegister3DIcon className="w-9 h-9 shrink-0" />
                     <div className="font-semibold text-[#211B2B] leading-snug">Register as Vendor</div>
-                    <div className="text-[11px] text-[#716B7B] leading-snug">Sell verified products</div>
+                    <div className="text-[11px] text-[#716B7B] leading-snug">Sell pre-owned tech &amp; accessories</div>
                   </button>
                 </div>
 
@@ -819,7 +1080,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </div>
                         <div>
                           <label htmlFor="auth-customer-state" className="block text-xs font-medium text-[#211B2B] mb-1">
-                            State
+                            Preferred Delivery State
                           </label>
                           <select
                             id="auth-customer-state"
@@ -827,9 +1088,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             onChange={(e) => setSelectedState(e.target.value)}
                             className="w-full px-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
                           >
-                            {NIGERIAN_COMMERCIAL_HUBS.map((hub) => (
-                              <option key={hub.value} value={hub.value}>
-                                {hub.label}
+                            {NIGERIA_ALL_STATES.map((st) => (
+                              <option key={st.value} value={st.value}>
+                                {st.label}
                               </option>
                             ))}
                           </select>
@@ -839,15 +1100,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <label htmlFor="cust-password" className="block text-xs font-medium text-[#211B2B] mb-1">
                           Password
                         </label>
-                        <input
+                        <PasswordInput
                           id="cust-password"
-                          type="password"
+                          toggleTestId="toggle-customer-password"
                           required
                           minLength={8}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="At least 8 characters"
-                          className="w-full px-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] focus:outline-none focus:border-[#A981FF]"
+                          autoComplete="new-password"
+                          className="w-full px-3 py-2.5 text-sm rounded-xl border border-[#EAE6F0] bg-white text-[#24212B] focus:outline-none focus:border-[#A981FF] focus:ring-2 focus:ring-[#D0BCFC]/60"
                         />
                       </div>
 
@@ -1029,6 +1291,89 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             />
                           </div>
                         </div>
+
+                        {/* Fulfilment Operating Model & Country */}
+                        <div className="pt-2 border-t border-[#EAE6F0] space-y-3">
+                          <div>
+                            <label htmlFor="vend-operating-model" className="block text-xs font-medium text-[#211B2B] mb-1">
+                              Store Operating Model
+                            </label>
+                            <select
+                              id="vend-operating-model"
+                              data-testid="vendor-operating-model-select"
+                              value={operatingModel}
+                              onChange={(e) =>
+                                setOperatingModel(e.target.value as 'available_for_delivery' | 'preorder_only' | 'hybrid')
+                              }
+                              className="w-full px-3 py-2 text-xs rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                            >
+                              <option value="available_for_delivery">Ready for Delivery (In-stock local dispatch)</option>
+                              <option value="preorder_only">Pre-order / Sourcing (Source on demand after order)</option>
+                              <option value="hybrid">Both — Ready for Delivery &amp; Pre-order / Sourcing</option>
+                            </select>
+                            {operatingModel !== 'available_for_delivery' && (
+                              <p className="text-[11px] text-[#5B37B7] mt-1">
+                                Pre-order publishing remains locked until Admin verifies your CAC, sourcing profile, and private Instagram handles.
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label htmlFor="vend-country" className="block text-xs font-medium text-[#211B2B] mb-1">
+                                Country of Operation
+                              </label>
+                              <select
+                                id="vend-country"
+                                data-testid="vendor-country-select"
+                                value={operatingCountry}
+                                onChange={(e) => setOperatingCountry(e.target.value)}
+                                className="w-full px-3 py-2 text-xs rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                              >
+                                <option value="Nigeria">Nigeria</option>
+                                <option value="China">China</option>
+                                <option value="United Arab Emirates">United Arab Emirates (Dubai)</option>
+                                <option value="United Kingdom">United Kingdom</option>
+                                <option value="United States">United States</option>
+                                <option value="Other">Other International Hub</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label htmlFor="vend-sourcing-regions" className="block text-xs font-medium text-[#211B2B] mb-1">
+                                Sourcing Regions {operatingCountry !== 'Nigeria' || operatingModel !== 'available_for_delivery' ? '(Comma-separated)' : '(Optional)'}
+                              </label>
+                              <input
+                                id="vend-sourcing-regions"
+                                type="text"
+                                value={sourcingRegionsInput}
+                                onChange={(e) => setSourcingRegionsInput(e.target.value)}
+                                placeholder="e.g. Shenzhen, Dubai, London"
+                                className="w-full px-3 py-2 text-xs rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                              />
+                            </div>
+                          </div>
+
+                          {operatingCountry !== 'Nigeria' && (
+                            <div className="p-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] space-y-2">
+                              <p className="text-[11px] text-[#92400E] leading-relaxed">
+                                <strong>Overseas Sourcing Eligibility Policy:</strong> UrPlug’s current programme eligibility policy requires eligible Nigerian CAC registration details (legal entity, responsible person, and any authorised Nigerian representative relationship). Cross-border entity arrangements are subject to manual legal review before approval.
+                              </p>
+                              <div>
+                                <label htmlFor="vend-ng-partner" className="block text-[11px] font-medium text-[#211B2B] mb-1">
+                                  Nigerian Registered Partner / Authorised Representative Name (Where Applicable)
+                                </label>
+                                <input
+                                  id="vend-ng-partner"
+                                  type="text"
+                                  value={nigerianPartnerName}
+                                  onChange={(e) => setNigerianPartnerName(e.target.value)}
+                                  placeholder="e.g. Lagos Clearing & Distribution Partner Ltd"
+                                  className="w-full px-3 py-1.5 text-xs rounded-lg border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       {/* Applicant Information */}
@@ -1098,15 +1443,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           <label htmlFor="vend-password" className="block text-xs font-medium text-[#211B2B] mb-1">
                             Password
                           </label>
-                          <input
+                          <PasswordInput
                             id="vend-password"
-                            type="password"
+                            toggleTestId="toggle-vendor-password"
                             required
                             minLength={8}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="At least 8 characters"
-                            className="w-full px-3 py-2 text-sm rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                            autoComplete="new-password"
+                            className="w-full px-3 py-2 text-sm rounded-xl border border-[#EAE6F0] bg-white text-[#24212B] focus:outline-none focus:border-[#A981FF] focus:ring-2 focus:ring-[#D0BCFC]/60"
                           />
                         </div>
                         <label className="flex items-start gap-2 text-[11px] text-[#211B2B] cursor-pointer">
@@ -1122,81 +1468,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </label>
                       </div>
 
-                      {/* Private Social Media Verification */}
-                      <div className="space-y-2.5 p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="text-xs font-semibold text-[#211B2B]">
-                              Active Business Social Links (Admin Review Only)
-                            </div>
-                            <p className="text-[11px] text-[#716B7B] mt-0.5">
-                              Used strictly for private administrative verification — never shown publicly on your store. No OAuth or social passwords requested.
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          {socialRows.map((row, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              <select
-                                aria-label={`Social platform ${idx + 1}`}
-                                value={row.platform}
-                                onChange={(e) => {
-                                  const nextVal = e.target.value as VendorSocialLink['platform'];
-                                  setSocialRows((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, platform: nextVal } : item))
-                                  );
-                                }}
-                                className="px-2.5 py-2 text-xs rounded-xl border border-[#EAE6F0] bg-white"
-                              >
-                                {SOCIAL_PLATFORMS.map((p) => (
-                                  <option key={p} value={p}>
-                                    {p}
-                                  </option>
-                                ))}
-                              </select>
-                              <input
-                                type="url"
-                                required={idx === 0}
-                                aria-label={`Business social URL ${idx + 1}`}
-                                value={row.url}
-                                onChange={(e) => {
-                                  const nextUrl = e.target.value;
-                                  setSocialRows((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, url: nextUrl } : item))
-                                  );
-                                }}
-                                placeholder="https://instagram.com/yourstore"
-                                className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
-                              />
-                              {socialRows.length > 1 && (
-                                <button
-                                  type="button"
-                                  aria-label="Remove social link"
-                                  onClick={() =>
-                                    setSocialRows((prev) => prev.filter((_, i) => i !== idx))
-                                  }
-                                  className="p-2 rounded-lg border border-[#EAE6F0] bg-white text-[#716B7B] hover:text-[#C53030]"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        {socialRows.length < 8 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSocialRows((prev) => [...prev, { platform: 'TikTok', url: '' }])
-                            }
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#5B37B7] hover:underline"
-                          >
-                            <Plus className="w-3.5 h-3.5" /> Add another link
-                          </button>
-                        )}
-                      </div>
+                      {/* Mandatory Two-Platform Social Media Verification */}
+                      <SocialAccountsFields
+                        idPrefix="vendor-social"
+                        account1={socialAccount1}
+                        account2={socialAccount2}
+                        errors={socialFieldErrors}
+                        onChangeAccount1={(next) => {
+                          setSocialAccount1(next);
+                          if (socialFieldErrors.platform1 || socialFieldErrors.value1 || socialFieldErrors.platform2) {
+                            setSocialFieldErrors((prev) => ({
+                              ...prev,
+                              platform1: undefined,
+                              value1: undefined,
+                              platform2: undefined,
+                            }));
+                          }
+                        }}
+                        onChangeAccount2={(next) => {
+                          setSocialAccount2(next);
+                          if (socialFieldErrors.platform2 || socialFieldErrors.value2) {
+                            setSocialFieldErrors((prev) => ({
+                              ...prev,
+                              platform2: undefined,
+                              value2: undefined,
+                            }));
+                          }
+                        }}
+                      />
 
                       {/* Mandatory 30-Day Return & Store Additional Warranty */}
                       <div className="space-y-3 p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">

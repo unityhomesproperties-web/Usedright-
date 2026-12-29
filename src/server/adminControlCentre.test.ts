@@ -300,17 +300,17 @@ test('Admin Control Centre, 7 RBAC roles, CAC-only onboarding, NIN HMAC, Livenes
     });
     assert.equal(auditCreateCase.status, 403);
 
-    // Department scoping: ordersOps cannot view finance ledger or manage staff or verify Paystack
+    // Department scoping: ordersOps cannot view finance ledger or manage staff or verify Bachs
     const opsLedger = await apiJson(baseUrl, '/api/admin/finance/ledger', {
       token: ordersOps.token,
     });
     assert.equal(opsLedger.status, 403);
 
-    const opsPaystackVerify = await apiJson(baseUrl, '/api/admin/system/verify-paystack', {
+    const opsBachsVerify = await apiJson(baseUrl, '/api/admin/system/verify-bachs', {
       method: 'POST',
       token: ordersOps.token,
     });
-    assert.equal(opsPaystackVerify.status, 403);
+    assert.equal(opsBachsVerify.status, 403);
 
     // Technical staff lacks finance approve capability for settlement release
     const techSettle = await apiJson(baseUrl, '/api/admin/finance/settlements/hold-1/release', {
@@ -382,7 +382,7 @@ test('Admin Control Centre, 7 RBAC roles, CAC-only onboarding, NIN HMAC, Livenes
     );
     assert.equal(forgedTokenView.status, 403);
 
-    // Non-demo user cannot trigger forceDemoMode on Paystack initialize
+    // Non-demo user cannot trigger forceDemoMode on Bachs initialize
     const forceDemoRes = await apiJson(baseUrl, '/api/payments/initialize', {
       method: 'POST',
       token: userASession.token,
@@ -430,6 +430,12 @@ test('Admin Control Centre, 7 RBAC roles, CAC-only onboarding, NIN HMAC, Livenes
         businessType: 'registered_business',
         businessName: `Obi Gadgets Ltd ${runSuffix}`,
         cacNumber: 'RC1234567',
+        socialAccounts: [
+          { platform: 'Instagram', value: '@obigadgets_ng' },
+          { platform: 'Facebook', value: 'obigadgetsltd' },
+        ],
+        agreementAccepted: true,
+        returnPolicy30DayAccepted: true,
       },
     });
     assert.equal(cacSignup.status, 201);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Store } from 'lucide-react';
 import {
   AccessoryItem,
   AppNotification,
@@ -41,12 +41,12 @@ import {
   DEMO_ADMIN_CREDENTIALS,
   DEMO_BUYER,
 } from './data/marketplaceCatalog';
-import { INITIAL_REVIEWS } from './data/mockData';
 import { VENDOR_REGISTRATION_DECLARATIONS } from './data/policiesCatalog';
 import {
   addOrMergeCartItem,
   applyCatalogToolbarFilters,
   BUYER_FEE_RATE,
+  calculateSellerServiceCharge,
   CatalogToolbarFilters,
   DEFAULT_CATALOG_TOOLBAR_FILTERS,
   filterListings,
@@ -110,6 +110,7 @@ import {
   createVendorListingApi,
   demoPersonaLoginApi,
   fetchActivePublicCampaignsApi,
+  fetchCurrentUserApi,
   fetchLegalDocumentApi,
   fetchMyLegalAcceptancesApi,
   fetchNotificationsApi,
@@ -140,8 +141,12 @@ import {
   updateAdminDisputeApi,
   updateVendorListingApi,
   updateWishlistPrefsApi,
+  acceptOrderEarlyApi,
+  reportDeliveryProblemApi,
+  updateOrderStatusApi,
   verifyDeliveryOtpApi,
 } from './utils/apiClient';
+import { buildVendorPath, parseVendorPathname } from './utils/vendorRoutes';
 import { useRealtimeEvents } from './hooks/useRealtimeEvents';
 import type { DepartmentScope, StaffProfileDto } from './server/governance';
 import { Navbar, VendorNavTab } from './components/common/Navbar';
@@ -150,6 +155,7 @@ import { BuyerHome } from './components/buyer/BuyerHome';
 import { CustomiseView } from './components/buyer/CustomiseView';
 import { ExploreView } from './components/buyer/ExploreView';
 import { ProductDetailsView } from './components/buyer/ProductDetailsView';
+import { ProductQuickViewModal } from './components/buyer/ProductQuickViewModal';
 import { CatalogFilterBar } from './components/buyer/CatalogFilterBar';
 import { LiveSearchOverlay } from './components/buyer/LiveSearchOverlay';
 import { CartDrawer } from './components/buyer/CartDrawer';
@@ -171,6 +177,8 @@ import { PolicyCentreModal } from './components/policy/PolicyCentreModal';
 import { DemoControlsBar } from './components/common/DemoControlsBar';
 import { WishlistModal } from './components/buyer/WishlistModal';
 import { LegalMarkdownViewer } from './components/legal/LegalMarkdownViewer';
+import { ResourcesHubView } from './components/editorial/ResourcesHubView';
+import { ArticleDetailView } from './components/editorial/ArticleDetailView';
 
 const STORAGE_STATE_KEY = 'usedright_marketplace_state_v2';
 const STORAGE_SAVED_KEY = 'usedright_saved_items_v2';
@@ -240,7 +248,17 @@ function loadInitialState(): MarketplaceState {
                 seedMatch?.originEvidenceReviewed ??
                 (l.foreignUsedStatus === 'Verified Foreign-Used'),
               functionalTestStatus: l.functionalTestStatus ?? seedMatch?.functionalTestStatus,
-              bundleItems: seedMatch?.bundleItems && !l.bundleItems ? seedMatch.bundleItems : l.bundleItems,
+              bundleItems:
+                seedMatch?.bundleItems &&
+                (seedMatch.bundleItems.length > (l.bundleItems?.length ?? 0) ||
+                  seedMatch.bundleItems.some((bi) => Boolean(bi.specs)))
+                  ? seedMatch.bundleItems
+                  : l.bundleItems,
+              allowSoldOutSelection: l.allowSoldOutSelection ?? seedMatch?.allowSoldOutSelection,
+              variations:
+                seedMatch?.id === 'ur-demo-iphone-16' && seedMatch.variations
+                  ? seedMatch.variations
+                  : l.variations,
               promoBadge: seedMatch?.promoBadge || l.promoBadge,
               isBodyReplaced: l.isBodyReplaced ?? seedMatch?.isBodyReplaced,
               replacedBodySpec: l.replacedBodySpec ?? seedMatch?.replacedBodySpec,
@@ -371,7 +389,7 @@ function loadInitialState(): MarketplaceState {
           orders: [...missingOrders, ...hydratedExistingOrders],
           paymentHolds: [...missingHolds, ...(parsed.paymentHolds || [])],
           conversations: [...missingConvs, ...(parsed.conversations || [])],
-          reviews: Array.isArray(parsed.reviews) ? parsed.reviews : INITIAL_REVIEWS,
+          reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
         };
       }
     }
@@ -380,7 +398,7 @@ function loadInitialState(): MarketplaceState {
   }
   return {
     ...seed,
-    reviews: seed.reviews || INITIAL_REVIEWS,
+    reviews: seed.reviews || [],
   };
 }
 
@@ -405,8 +423,55 @@ function parseUrlRouteParams(): {
   return {};
 }
 
+function parseResourcesPathname(pathname: string): {
+  isResourcesRoute: boolean;
+  categorySlug: string | null;
+  articleSlug: string | null;
+} {
+  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (clean === '/resources') {
+    return { isResourcesRoute: true, categorySlug: null, articleSlug: null };
+  }
+  if (clean.startsWith('/resources/category/')) {
+    const slug = decodeURIComponent(clean.slice('/resources/category/'.length)).trim() || null;
+    return { isResourcesRoute: true, categorySlug: slug, articleSlug: null };
+  }
+  if (clean.startsWith('/resources/')) {
+    const slug = decodeURIComponent(clean.slice('/resources/'.length)).trim() || null;
+    return { isResourcesRoute: true, categorySlug: null, articleSlug: slug };
+  }
+  return { isResourcesRoute: false, categorySlug: null, articleSlug: null };
+}
+
+function parseDemoListingPathname(pathname: string): string | null {
+  const clean = (pathname || '/').replace(/\/+$/, '') || '/';
+  if (clean === '/demo/iphone-16') return 'ur-demo-iphone-16';
+  return null;
+}
+
 export default function App() {
   const initialRouteParams = useMemo(() => parseUrlRouteParams(), []);
+  const initialDemoListingId = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseDemoListingPathname(window.location.pathname)
+        : null,
+    []
+  );
+  const initialVendorRoute = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseVendorPathname(window.location.pathname)
+        : parseVendorPathname('/'),
+    []
+  );
+  const initialResourcesRoute = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? parseResourcesPathname(window.location.pathname)
+        : parseResourcesPathname('/'),
+    []
+  );
   const [state, setState] = useState<MarketplaceState>(() => loadInitialState());
   const [role, setRole] = useState<DemoRole>('visitor');
   const [authSession, setAuthSession] = useState<{
@@ -442,8 +507,20 @@ export default function App() {
   // Navigation & Sub-views + Universal Back History + Token-Scoped Public Views
   const initialViewName = initialRouteParams.giftOrder
     ? 'gift_recipient_portal'
-    : 'home';
+    : initialDemoListingId
+      ? 'product_details'
+      : initialResourcesRoute.articleSlug
+        ? 'resource_article'
+        : initialResourcesRoute.isResourcesRoute
+          ? 'resources'
+          : 'home';
   const [activeView, setActiveView] = useState<string>(initialViewName);
+  const [activeResourceCategorySlug, setActiveResourceCategorySlug] = useState<string | null>(
+    initialResourcesRoute.categorySlug
+  );
+  const [activeResourceArticleSlug, setActiveResourceArticleSlug] = useState<string | null>(
+    initialResourcesRoute.articleSlug
+  );
   const [viewHistory, setViewHistory] = useState<string[]>([]);
   const activeViewRef = useRef<string>(initialViewName);
   activeViewRef.current = activeView;
@@ -452,12 +529,35 @@ export default function App() {
     rtok?: string;
   } | null>(initialRouteParams.giftOrder || null);
 
-  const [vendorTab, setVendorTab] = useState<VendorNavTab>('overview');
+  const [pendingVendorRoute, setPendingVendorRoute] = useState<string | null>(() =>
+    initialVendorRoute.isVendorRoute && typeof window !== 'undefined'
+      ? window.location.pathname
+      : null
+  );
+  const [vendorTab, setVendorTab] = useState<VendorNavTab>(
+    initialVendorRoute.isVendorRoute ? initialVendorRoute.tab : 'overview'
+  );
+  const [isNewVendorProduct, setIsNewVendorProduct] = useState<boolean>(
+    initialVendorRoute.isVendorRoute ? initialVendorRoute.isNewProduct : false
+  );
+  const [selectedVendorProductId, setSelectedVendorProductId] = useState<string | null>(
+    initialVendorRoute.isVendorRoute && initialVendorRoute.productId
+      ? initialVendorRoute.productId
+      : null
+  );
   const [customerSubScreen, setCustomerSubScreen] = useState<CustomerSubScreen>('overview');
-  const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
+  const [selectedListingId, setSelectedListingId] = useState<string | null>(initialDemoListingId);
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(undefined);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(
+    initialVendorRoute.isVendorRoute && initialVendorRoute.orderId
+      ? initialVendorRoute.orderId
+      : null
+  );
+  const [selectedConversationId, setSelectedConversationId] = useState<string | undefined>(
+    initialVendorRoute.isVendorRoute && initialVendorRoute.threadId
+      ? initialVendorRoute.threadId
+      : undefined
+  );
   const [openDisputeInChatFlag, setOpenDisputeInChatFlag] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearchOverlayOpen, setIsSearchOverlayOpen] = useState<boolean>(false);
@@ -479,7 +579,8 @@ export default function App() {
     listing: DeviceListing | null;
     accessories: AccessoryItem[];
     variation: ProductVariation | null;
-  }>({ listing: null, accessories: [], variation: null });
+    unitId?: string | null;
+  }>({ listing: null, accessories: [], variation: null, unitId: null });
   const [checkoutDraft, setCheckoutDraft] = useState<CheckoutDraftState>({
     deliveryMethod: 'usedright_delivery',
     fullName: DEMO_BUYER.name,
@@ -517,6 +618,9 @@ export default function App() {
 
   // Modals & Auth Gating
   const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
+  const [quickViewListing, setQuickViewListing] = useState<DeviceListing | null>(null);
+  const [quickViewSource, setQuickViewSource] = useState<string>('marketplace');
+  const quickViewTriggerRef = useRef<HTMLElement | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [authNavTab, setAuthNavTab] = useState<'profile' | 'orders'>('profile');
@@ -527,6 +631,11 @@ export default function App() {
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
   const [protectionModalOpen, setProtectionModalOpen] = useState(false);
   const [inspectionGuideOpen, setInspectionGuideOpen] = useState(false);
+  const [inspectionGuideDefaultTab, setInspectionGuideDefaultTab] = useState<string>('phones');
+  const openInspectionGuide = (category?: string) => {
+    setInspectionGuideDefaultTab(category || 'phones');
+    setInspectionGuideOpen(true);
+  };
   const [policyModalSlug, setPolicyModalSlug] = useState<string | null>(null);
   const [activeCampaigns, setActiveCampaigns] = useState<CampaignDto[]>([]);
   const [starterPacks, setStarterPacks] = useState<StarterPackDto[]>([]);
@@ -542,10 +651,12 @@ export default function App() {
   const [acceptingLegalDoc, setAcceptingLegalDoc] = useState(false);
 
   const refreshStateFromServer = useCallback(async () => {
-    const [res, campaignsRes, spRes] = await Promise.all([
+    const hadToken = Boolean(getAuthSessionToken());
+    const [res, campaignsRes, spRes, meRes] = await Promise.all([
       fetchScopedMarketplaceStateApi(),
       fetchActivePublicCampaignsApi(),
       fetchStarterPacksApi(),
+      fetchCurrentUserApi(!hadToken),
     ]);
     if (campaignsRes.ok && campaignsRes.data?.campaigns) {
       setActiveCampaigns(campaignsRes.data.campaigns);
@@ -553,9 +664,38 @@ export default function App() {
     if (spRes.ok && spRes.data?.starterPacks) {
       setStarterPacks(spRes.data.starterPacks);
     }
+    let hasSession = hadToken;
+    if (meRes && meRes.ok && meRes.data?.user) {
+      hasSession = true;
+      if (meRes.data.token && !getAuthSessionToken()) {
+        setAuthSessionToken(meRes.data.token);
+      }
+      const freshUser = meRes.data.user;
+      setAuthSession({
+        user: freshUser,
+        staffProfile: meRes.data.staffProfile || null,
+        accessibleDepartments: meRes.data.accessibleDepartments || [],
+      });
+      if (!hadToken) {
+        const mappedRole: DemoRole =
+          freshUser.role === 'customer' || freshUser.role === 'buyer'
+            ? 'buyer'
+            : (freshUser.role as DemoRole);
+        setRole(mappedRole);
+      }
+      if (freshUser.role === 'buyer' || freshUser.role === 'customer') {
+        setBuyerProfile((prev) => ({
+          ...prev,
+          id: freshUser.uid || prev.id,
+          name: freshUser.name || prev.name,
+          email: freshUser.email || prev.email,
+          phone: freshUser.phone || prev.phone,
+          state: freshUser.state || prev.state,
+        }));
+      }
+    }
     if (!res.ok || !res.data) return;
     const serverState = res.data;
-    const hasToken = Boolean(getAuthSessionToken());
     setState((prev) => ({
       ...prev,
       listings:
@@ -574,26 +714,27 @@ export default function App() {
       feeConfig: serverState.feeConfig || prev.feeConfig,
       deliveryConfig: serverState.deliveryConfig || prev.deliveryConfig,
       warrantyConfig: serverState.warrantyConfig || prev.warrantyConfig,
+      ninThresholdConfig: serverState.ninThresholdConfig || prev.ninThresholdConfig,
       feeAuditLog: serverState.feeAuditLog || prev.feeAuditLog,
-      followedVendorIds: hasToken
+      followedVendorIds: hasSession
         ? serverState.followedVendorIds || []
         : prev.followedVendorIds,
-      parentOrders: hasToken ? serverState.parentOrders || [] : [],
-      orders: hasToken ? serverState.orders || [] : [],
-      paymentHolds: hasToken ? serverState.paymentHolds || [] : [],
-      conversations: hasToken ? serverState.conversations || [] : [],
-      disputes: hasToken ? serverState.disputes || [] : [],
-      warrantyClaims: hasToken ? serverState.warrantyClaims || [] : [],
-      moderationFlags: hasToken ? serverState.moderationFlags || [] : [],
-      recipientComplaints: hasToken ? serverState.recipientComplaints || [] : [],
-      notifications: hasToken ? serverState.notifications || [] : [],
-      wishlistItems: hasToken ? serverState.wishlistItems || [] : [],
-      listingWishlistCounts: hasToken ? serverState.listingWishlistCounts || {} : {},
-      reports: hasToken ? serverState.reports || [] : [],
-      blocks: hasToken ? serverState.blocks || [] : [],
-      auditLog: hasToken ? serverState.auditLog || [] : [],
+      parentOrders: hasSession ? serverState.parentOrders || [] : [],
+      orders: hasSession ? serverState.orders || [] : [],
+      paymentHolds: hasSession ? serverState.paymentHolds || [] : [],
+      conversations: hasSession ? serverState.conversations || [] : [],
+      disputes: hasSession ? serverState.disputes || [] : [],
+      warrantyClaims: hasSession ? serverState.warrantyClaims || [] : [],
+      moderationFlags: hasSession ? serverState.moderationFlags || [] : [],
+      recipientComplaints: hasSession ? serverState.recipientComplaints || [] : [],
+      notifications: hasSession ? serverState.notifications || [] : [],
+      wishlistItems: hasSession ? serverState.wishlistItems || [] : [],
+      listingWishlistCounts: hasSession ? serverState.listingWishlistCounts || {} : {},
+      reports: hasSession ? serverState.reports || [] : [],
+      blocks: hasSession ? serverState.blocks || [] : [],
+      auditLog: hasSession ? serverState.auditLog || [] : [],
     }));
-    if (hasToken && Array.isArray(serverState.wishlistItems)) {
+    if (hasSession && Array.isArray(serverState.wishlistItems)) {
       setSavedItemIds(serverState.wishlistItems.map((w: { listingId: string }) => w.listingId));
     }
   }, []);
@@ -601,6 +742,21 @@ export default function App() {
   useEffect(() => {
     void refreshStateFromServer();
   }, [refreshStateFromServer]);
+
+  const promptedDirectVendorRef = useRef(false);
+  useEffect(() => {
+    if (
+      !promptedDirectVendorRef.current &&
+      initialVendorRoute.isVendorRoute &&
+      role === 'visitor' &&
+      !initialRouteParams.giftOrder
+    ) {
+      promptedDirectVendorRef.current = true;
+      setAuthModalMode('login');
+      setAuthContextMessage('Sign in with your approved vendor account to continue to your Vendor Workspace.');
+      setAuthModalOpen(true);
+    }
+  }, [initialVendorRoute.isVendorRoute, initialRouteParams.giftOrder, role]);
 
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeWsToken = role === 'visitor' ? null : getAuthSessionToken();
@@ -645,13 +801,50 @@ export default function App() {
     }
   }, [savedAddresses]);
 
+  const pushVendorHistoryPath = useCallback(
+    (
+      tab: VendorNavTab,
+      params?: {
+        isNewProduct?: boolean;
+        productId?: string;
+        orderId?: string;
+        threadId?: string;
+      },
+      replace = false
+    ) => {
+      if (typeof window === 'undefined' || !window.history) return;
+      const targetPath = buildVendorPath(tab, params);
+      if (window.location.pathname === targetPath && !replace) return;
+      try {
+        const statePayload = {
+          view: params?.orderId ? 'order_details' : 'seller_dashboard',
+          vendorPath: targetPath,
+        };
+        if (replace && window.history.replaceState) {
+          window.history.replaceState(statePayload, '', targetPath);
+        } else if (window.history.pushState) {
+          window.history.pushState(statePayload, '', targetPath);
+        }
+      } catch {
+        // ignore sandboxed history restrictions
+      }
+    },
+    []
+  );
+
   const commitViewTransition = useCallback((nextView: string, pushBrowser = true) => {
     const prevView = activeViewRef.current;
     if (prevView && prevView !== nextView) {
       setViewHistory((hist) => [...hist.slice(-19), prevView]);
       if (pushBrowser && typeof window !== 'undefined' && window.history?.pushState) {
         try {
-          window.history.pushState({ view: nextView }, '', `#${nextView}`);
+          if (nextView === 'seller_dashboard') {
+            const vendorUrl = buildVendorPath('overview');
+            window.history.pushState({ view: nextView, vendorPath: vendorUrl }, '', vendorUrl);
+          } else if (nextView !== 'resources' && nextView !== 'resource_article') {
+            const targetUrl = nextView === 'home' ? '/' : `/#${nextView}`;
+            window.history.pushState({ view: nextView }, '', targetUrl);
+          }
         } catch {
           // ignore sandboxed history restrictions
         }
@@ -664,10 +857,35 @@ export default function App() {
     setViewHistory((hist) => {
       if (hist.length === 0) {
         setActiveView('home');
+        if (
+          typeof window !== 'undefined' &&
+          window.history?.pushState &&
+          (window.location.pathname.startsWith('/vendor') ||
+            window.location.pathname.startsWith('/resources'))
+        ) {
+          try {
+            window.history.pushState({ view: 'home' }, '', '/');
+          } catch {
+            // ignore
+          }
+        }
         return [];
       }
       const prev = hist[hist.length - 1];
       setActiveView(prev || 'home');
+      if (
+        typeof window !== 'undefined' &&
+        window.history?.pushState &&
+        prev !== 'seller_dashboard' &&
+        (window.location.pathname.startsWith('/vendor') ||
+          window.location.pathname.startsWith('/resources'))
+      ) {
+        try {
+          window.history.pushState({ view: prev || 'home' }, '', prev === 'home' ? '/' : `/#${prev}`);
+        } catch {
+          // ignore
+        }
+      }
       return hist.slice(0, -1);
     });
     if (typeof window !== 'undefined') {
@@ -678,6 +896,42 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = (ev: PopStateEvent) => {
+      const parsedDemoId = parseDemoListingPathname(window.location.pathname);
+      if (parsedDemoId) {
+        setSelectedListingId(parsedDemoId);
+        setActiveView('product_details');
+        return;
+      }
+      const parsedResources = parseResourcesPathname(window.location.pathname);
+      if (parsedResources.isResourcesRoute) {
+        setActiveResourceCategorySlug(parsedResources.categorySlug);
+        setActiveResourceArticleSlug(parsedResources.articleSlug);
+        setActiveView(parsedResources.articleSlug ? 'resource_article' : 'resources');
+        return;
+      }
+      const parsedVendor = parseVendorPathname(window.location.pathname);
+      if (parsedVendor.isVendorRoute) {
+        setVendorTab(parsedVendor.tab);
+        setIsNewVendorProduct(parsedVendor.isNewProduct);
+        setSelectedVendorProductId(parsedVendor.productId || null);
+        if (parsedVendor.threadId) {
+          setSelectedConversationId(parsedVendor.threadId);
+        }
+        if (role === 'visitor') {
+          setPendingVendorRoute(window.location.pathname);
+          setActiveView('home');
+          return;
+        }
+        if (parsedVendor.orderId) {
+          setSelectedOrderId(parsedVendor.orderId);
+          setActiveView('order_details');
+        } else {
+          setActiveView('seller_dashboard');
+        }
+        return;
+      }
+      setIsNewVendorProduct(false);
+      setSelectedVendorProductId(null);
       const target = (ev.state && typeof ev.state.view === 'string' && ev.state.view) || null;
       if (target) {
         setActiveView(target);
@@ -687,7 +941,7 @@ export default function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [handleUniversalBack]);
+  }, [handleUniversalBack, role]);
 
   // Live 1-second timer advancing active post-delivery inspection countdowns
   useEffect(() => {
@@ -854,14 +1108,44 @@ export default function App() {
     }
 
     if (nextRole === 'admin') {
+      setPendingVendorRoute(null);
       commitViewTransition('admin_dashboard');
     } else if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
-      setVendorTab('overview');
-      commitViewTransition('seller_dashboard');
+      if (pendingVendorRoute) {
+        const parsed = parseVendorPathname(pendingVendorRoute);
+        setPendingVendorRoute(null);
+        setVendorTab(parsed.tab);
+        setIsNewVendorProduct(parsed.isNewProduct);
+        setSelectedVendorProductId(parsed.productId || null);
+        if (parsed.threadId) setSelectedConversationId(parsed.threadId);
+        if (parsed.orderId) {
+          setSelectedOrderId(parsed.orderId);
+          setActiveView('order_details');
+          pushVendorHistoryPath('orders', { orderId: parsed.orderId }, true);
+        } else {
+          setActiveView('seller_dashboard');
+          pushVendorHistoryPath(
+            parsed.tab,
+            {
+              isNewProduct: parsed.isNewProduct,
+              productId: parsed.productId,
+              threadId: parsed.threadId,
+            },
+            true
+          );
+        }
+      } else {
+        setVendorTab('overview');
+        setIsNewVendorProduct(false);
+        setSelectedVendorProductId(null);
+        setActiveView('seller_dashboard');
+        pushVendorHistoryPath('overview');
+      }
     } else if (
       nextRole === 'buyer' &&
       (activeView === 'admin_dashboard' || activeView === 'seller_dashboard')
     ) {
+      setPendingVendorRoute(null);
       commitViewTransition('home');
     }
   };
@@ -872,6 +1156,9 @@ export default function App() {
     setAuthSession(null);
     setRole('visitor');
     setPendingAuthAction(null);
+    setPendingVendorRoute(null);
+    setIsNewVendorProduct(false);
+    setSelectedVendorProductId(null);
     setViewHistory([]);
     if (
       ['profile', 'messages', 'seller_dashboard', 'admin_dashboard', 'order_details'].includes(
@@ -879,6 +1166,13 @@ export default function App() {
       )
     ) {
       setActiveView('home');
+      if (typeof window !== 'undefined' && window.history?.pushState && window.location.pathname.startsWith('/vendor')) {
+        try {
+          window.history.pushState({ view: 'home' }, '', '/');
+        } catch {
+          // ignore
+        }
+      }
     }
     void refreshStateFromServer();
   };
@@ -952,12 +1246,19 @@ export default function App() {
       if (role === 'visitor') {
         openAuthPrompt('login', 'Sign in with a vendor account to open the Vendor Dashboard.', (nextRole) => {
           if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
-            commitViewTransition('seller_dashboard');
+            setVendorTab('overview');
+            setIsNewVendorProduct(false);
+            setSelectedVendorProductId(null);
+            setActiveView('seller_dashboard');
+            pushVendorHistoryPath('overview');
           }
         });
         return;
       }
-      commitViewTransition('seller_dashboard');
+      setIsNewVendorProduct(false);
+      setSelectedVendorProductId(null);
+      setActiveView('seller_dashboard');
+      pushVendorHistoryPath(vendorTab);
       return;
     }
 
@@ -972,7 +1273,9 @@ export default function App() {
               setCustomerSubScreen(extra?.subScreen || 'overview');
               commitViewTransition('profile');
             } else if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
-              commitViewTransition('seller_dashboard');
+              setVendorTab('overview');
+              setActiveView('seller_dashboard');
+              pushVendorHistoryPath('overview');
             } else if (nextRole === 'admin') {
               commitViewTransition('admin_dashboard');
             }
@@ -988,6 +1291,12 @@ export default function App() {
     }
 
     if (view === 'messages') {
+      let resolvedThreadId: string | undefined = selectedConversationId;
+      if (typeof extra === 'string') {
+        resolvedThreadId = extra;
+      } else if (extra && typeof extra === 'object' && extra.conversationId) {
+        resolvedThreadId = extra.conversationId;
+      }
       if (role === 'visitor') {
         openAuthPrompt(
           'login',
@@ -995,7 +1304,10 @@ export default function App() {
           (nextRole) => {
             if (nextRole === 'seller_approved') {
               setVendorTab('messages');
-              commitViewTransition('seller_dashboard');
+              setIsNewVendorProduct(false);
+              setSelectedVendorProductId(null);
+              setActiveView('seller_dashboard');
+              pushVendorHistoryPath('messages', { threadId: resolvedThreadId });
             } else if (nextRole === 'admin') {
               commitViewTransition('admin_dashboard');
             } else {
@@ -1017,7 +1329,10 @@ export default function App() {
 
       if (role === 'seller_approved') {
         setVendorTab('messages');
-        commitViewTransition('seller_dashboard');
+        setIsNewVendorProduct(false);
+        setSelectedVendorProductId(null);
+        setActiveView('seller_dashboard');
+        pushVendorHistoryPath('messages', { threadId: resolvedThreadId });
       } else {
         commitViewTransition('messages');
       }
@@ -1026,14 +1341,74 @@ export default function App() {
 
     if (view === 'order_details' && typeof extra === 'string') {
       if (role === 'visitor') {
-        openAuthPrompt('login', 'Sign in to view full order and payment hold details.', () => {
+        openAuthPrompt('login', 'Sign in to view full order and payment hold details.', (nextRole) => {
           setSelectedOrderId(extra);
-          commitViewTransition('order_details');
+          setActiveView('order_details');
+          if (nextRole === 'seller_approved') {
+            pushVendorHistoryPath('orders', { orderId: extra });
+          } else {
+            commitViewTransition('order_details');
+          }
         });
         return;
       }
       setSelectedOrderId(extra);
-      commitViewTransition('order_details');
+      if (role === 'seller_approved') {
+        setViewHistory((hist) =>
+          activeViewRef.current && activeViewRef.current !== 'order_details'
+            ? [...hist.slice(-19), activeViewRef.current]
+            : hist
+        );
+        setActiveView('order_details');
+        pushVendorHistoryPath('orders', { orderId: extra });
+      } else {
+        commitViewTransition('order_details');
+      }
+      return;
+    }
+
+    if (view === 'resources') {
+      const catSlug =
+        typeof extra === 'string'
+          ? extra
+          : extra && typeof extra === 'object' && extra.categorySlug
+            ? String(extra.categorySlug)
+            : null;
+      setActiveResourceCategorySlug(catSlug);
+      setActiveResourceArticleSlug(null);
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        try {
+          const url = catSlug ? `/resources/category/${encodeURIComponent(catSlug)}` : '/resources';
+          window.history.pushState({ view: 'resources', categorySlug: catSlug }, '', url);
+        } catch {
+          // ignore
+        }
+      }
+      commitViewTransition('resources', false);
+      return;
+    }
+
+    if (view === 'resource_article') {
+      const slug =
+        typeof extra === 'string'
+          ? extra
+          : extra && typeof extra === 'object' && extra.slug
+            ? String(extra.slug)
+            : null;
+      if (!slug) {
+        handleNavigate('resources');
+        return;
+      }
+      setActiveResourceArticleSlug(slug);
+      if (typeof window !== 'undefined' && window.history?.pushState) {
+        try {
+          const url = `/resources/${encodeURIComponent(slug)}`;
+          window.history.pushState({ view: 'resource_article', slug }, '', url);
+        } catch {
+          // ignore
+        }
+      }
+      commitViewTransition('resource_article', false);
       return;
     }
 
@@ -1120,18 +1495,20 @@ export default function App() {
   };
 
   const getCartItemKey = (item: CartItem, idx: number) =>
-    item.id || `${item.listing.id}-${item.selectedVariation?.id || 'base'}-${idx}`;
+    item.id || `${item.listing.id}-${item.selectedVariation?.id || 'base'}-${item.selectedUnitId || 'any'}-${idx}`;
 
   const handleAddToCart = (
     listing: DeviceListing,
     selectedAccessories?: AccessoryItem[],
-    selectedVariation?: ProductVariation
+    selectedVariation?: ProductVariation,
+    selectedUnitId?: string
   ) => {
     setCartItems((prev) =>
       addOrMergeCartItem(prev, {
         listing,
         selectedAccessories,
         selectedVariation,
+        selectedUnitId,
       })
     );
     setUndoRemovedItem(null);
@@ -1224,7 +1601,8 @@ export default function App() {
     cartItemId: string,
     listing: DeviceListing,
     selectedAccessories?: AccessoryItem[],
-    selectedVariation?: ProductVariation
+    selectedVariation?: ProductVariation,
+    selectedUnitId?: string
   ) => {
     setCartItems((prev) =>
       prev.map((it, idx) =>
@@ -1234,6 +1612,7 @@ export default function App() {
               listing,
               selectedAccessories,
               selectedVariation,
+              selectedUnitId,
               includedFreeGift: listing.freeGift,
             }
           : it
@@ -1258,19 +1637,21 @@ export default function App() {
   const handleBuyNow = (
     listing: DeviceListing,
     selectedAccessories: AccessoryItem[] = [],
-    selectedVariation?: ProductVariation
+    selectedVariation?: ProductVariation,
+    selectedUnitId?: string
   ) => {
     setDirectCheckout({
       listing,
       accessories: selectedAccessories,
       variation: selectedVariation || null,
+      unitId: selectedUnitId || null,
     });
     setIsCheckoutOpen(true);
   };
 
   const handleProceedCartCheckout = () => {
     setIsCartOpen(false);
-    setDirectCheckout({ listing: null, accessories: [], variation: null });
+    setDirectCheckout({ listing: null, accessories: [], variation: null, unitId: null });
     setIsCheckoutOpen(true);
   };
 
@@ -1297,7 +1678,8 @@ export default function App() {
       const vendorName = child.vendorName || child.listing.sellerName;
       const feeBase =
         child.feeBaseAmount ?? child.itemPrice + (child.accessoriesPrice || 0);
-      const vendorFee = child.vendor_platform_service_fee ?? Math.round(feeBase * 0.01);
+      const vendorFee =
+        child.vendor_platform_service_fee ?? calculateSellerServiceCharge(feeBase);
 
       newHolds.push({
         id: `hold-${Date.now()}-${idx}`,
@@ -1610,6 +1992,15 @@ export default function App() {
           : c
       ),
     }));
+
+    if (
+      getAuthSessionToken() &&
+      (status === 'Vendor Accepted Order' || status === 'Seller preparing device')
+    ) {
+      void updateOrderStatusApi(orderId, status).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleConfirmReceipt = (orderId: string) => {
@@ -1622,6 +2013,14 @@ export default function App() {
   };
 
   const handleAcceptOrder = (orderId: string) => {
+    if (getAuthSessionToken()) {
+      void acceptOrderEarlyApi(orderId).then((res) => {
+        if (res.ok) {
+          void refreshStateFromServer();
+        }
+      });
+      return;
+    }
     setState((prev) =>
       completeOrderSettlement(prev, orderId, 'Customer verified device condition and approved payout')
     );
@@ -1763,11 +2162,24 @@ export default function App() {
         buyerName: buyerProfile.name,
       })
     );
+    if (getAuthSessionToken()) {
+      void reportDeliveryProblemApi(payload.orderId, {
+        type: payload.type,
+        details: payload.details,
+        requestedNewDate: payload.requestedNewDate,
+      }).then((res) => {
+        if (res.ok) void refreshStateFromServer();
+      });
+    }
   };
 
   const handleAdminUpdateFees = (payload: {
     customerFeeRate: number;
+    customerFeeMinNaira?: number;
+    customerFeeCapNaira?: number;
     vendorFeeRate: number;
+    vendorFeeMinNaira?: number;
+    vendorFeeCapNaira?: number;
     vendorSpecificRates?: Record<string, number>;
     promotionalLabel?: string;
     effectiveDate?: string;
@@ -2151,7 +2563,7 @@ export default function App() {
     await refreshStateFromServer();
   };
 
-  const handleResetDemoData = () => {
+  const handleResetDemoData = (opts?: { stayOnListingId?: string }) => {
     localStorage.removeItem(STORAGE_STATE_KEY);
     localStorage.removeItem(STORAGE_ADDRESSES_KEY);
     const fresh = createInitialMarketplaceState();
@@ -2162,8 +2574,15 @@ export default function App() {
     setSavedAddresses(DEFAULT_SAVED_ADDRESSES);
     setSelectedOrderId(null);
     setSelectedConversationId(undefined);
-    setActiveView('home');
-    void resetServerDemoDatabase();
+    if (opts?.stayOnListingId) {
+      setSelectedListingId(opts.stayOnListingId);
+      setActiveView('product_details');
+    } else {
+      setActiveView('home');
+    }
+    if (getAuthSessionToken()) {
+      void resetServerDemoDatabase();
+    }
   };
 
   const handleToggleSave = (id: string) => {
@@ -2217,12 +2636,29 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
+  const handleOpenQuickView = (
+    item: DeviceListing,
+    triggerEl?: HTMLElement | null,
+    source?: string
+  ) => {
+    quickViewTriggerRef.current = triggerEl || (document.activeElement as HTMLElement | null);
+    setQuickViewSource(source || activeView || 'marketplace');
+    setQuickViewListing(item);
+  };
+
   const handleBackFromProductDetails = () => {
     const targetView = browseReturnState.view || 'home';
     const targetScrollY = browseReturnState.scrollY || 0;
     setViewHistory((hist) => hist.slice(0, -1));
     setActiveView(targetView);
     if (typeof window !== 'undefined') {
+      if (parseDemoListingPathname(window.location.pathname) && window.history?.pushState) {
+        try {
+          window.history.pushState({ view: targetView }, '', '/');
+        } catch {
+          // ignore
+        }
+      }
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           window.scrollTo({ top: targetScrollY, behavior: 'instant' as ScrollBehavior });
@@ -2239,7 +2675,17 @@ export default function App() {
 
   const handleOpenOrderDetail = (orderId: string) => {
     setSelectedOrderId(orderId);
-    commitViewTransition('order_details');
+    if (role === 'seller_approved') {
+      setViewHistory((hist) =>
+        activeViewRef.current && activeViewRef.current !== 'order_details'
+          ? [...hist.slice(-19), activeViewRef.current]
+          : hist
+      );
+      setActiveView('order_details');
+      pushVendorHistoryPath('orders', { orderId });
+    } else {
+      commitViewTransition('order_details');
+    }
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
 
@@ -2364,11 +2810,7 @@ export default function App() {
     return Math.max(unreadDeals, savedDrops);
   }, [visibleNotifications, state.wishlistItems, resolvedListings]);
   const isCategoryRoute = activeCategories.some((c) => c.id === activeView);
-  const showCatalogFilterBar =
-    activeView === 'explore' ||
-    activeView === 'deals' ||
-    activeView === 'starter_packs' ||
-    isCategoryRoute;
+  const showCatalogFilterBar = false;
 
   const showDemoControls = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -2417,11 +2859,21 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9FC] text-[#211B2B]">
+      {!(activeView === 'admin_dashboard' && role === 'admin') && (
       <Navbar
         currentRole={role}
         activeView={authModalOpen ? 'profile' : activeView}
         customerSubScreen={authModalOpen ? (authNavTab === 'orders' ? 'orders' : 'overview') : customerSubScreen}
         isCartOpen={isCartOpen}
+        hideVendorMobileNav={Boolean(
+          (role === 'seller_approved' &&
+            activeView === 'seller_dashboard' &&
+            (isNewVendorProduct ||
+              Boolean(selectedVendorProductId) ||
+              (vendorTab === 'messages' && Boolean(selectedConversationId)) ||
+              !['overview', 'products', 'orders', 'messages', 'tools'].includes(vendorTab))) ||
+            (role === 'seller_approved' && activeView === 'order_details')
+        )}
         onNavigate={handleNavigate}
         activeCategories={activeCategories}
         cartCount={cartItems.reduce((sum, it) => sum + Math.max(1, it.quantity || 1), 0)}
@@ -2449,15 +2901,23 @@ export default function App() {
         vendorTab={vendorTab}
         onSelectVendorTab={(tab) => {
           setVendorTab(tab);
+          setIsNewVendorProduct(false);
+          setSelectedVendorProductId(null);
+          if (tab !== 'messages') {
+            setSelectedConversationId(undefined);
+          }
           setActiveView('seller_dashboard');
+          pushVendorHistoryPath(tab);
         }}
       />
+      )}
 
       {showCatalogFilterBar && (
         <CatalogFilterBar
           filters={catalogFilters}
           onChange={setCatalogFilters}
           totalCount={matchingToolbarCount}
+          activeCategory={isCategoryRoute ? String(activeView) : 'all'}
           customerState={role === 'buyer' ? buyerProfile.state : undefined}
           locationCounts={locationCounts}
           totalActiveCount={activeNationwideListings.length}
@@ -2498,7 +2958,22 @@ export default function App() {
             }}
             onSelectDeals={() => handleNavigate('deals')}
             onSelectStarterPacks={() => handleNavigate('starter_packs')}
+            onShopPreorders={() => {
+              setCatalogFilters({
+                ...DEFAULT_CATALOG_TOOLBAR_FILTERS,
+                availability: 'preorder',
+              });
+              handleNavigate('explore');
+            }}
+            onSelectReadyStock={() => {
+              setCatalogFilters({
+                ...DEFAULT_CATALOG_TOOLBAR_FILTERS,
+                availability: 'ready_stock',
+              });
+              handleNavigate('explore');
+            }}
             onViewDetails={handleViewDetails}
+            onQuickView={(item, el) => handleOpenQuickView(item, el, 'home')}
             onAddToCart={handleAddToCart}
             onOpenHowItWorks={() => setHowItWorksOpen(true)}
             onOpenBuyerProtection={() => setProtectionModalOpen(true)}
@@ -2508,6 +2983,8 @@ export default function App() {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onNavigateToExplore={(cat) => handleNavigate(cat || 'explore')}
+            onBrowseAllGuides={() => handleNavigate('resources')}
+            onOpenArticle={(slug) => handleNavigate('resource_article', slug)}
           />
         )}
 
@@ -2519,6 +2996,7 @@ export default function App() {
             listings={resolvedListings}
             vendors={state.vendors}
             starterPacks={starterPacks}
+            activeCampaigns={activeCampaigns}
             platformConfig={state.platformConfig}
             customerState={role === 'buyer' ? buyerProfile.state : undefined}
             initialCategory={isCategoryRoute ? (activeView as Category) : 'all'}
@@ -2533,6 +3011,7 @@ export default function App() {
               handleNavigate(cat === 'all' ? 'explore' : cat)
             }
             onViewDetails={handleViewDetails}
+            onQuickView={(item, el) => handleOpenQuickView(item, el, 'explore')}
             onAddToCart={handleAddToCart}
             onAddStarterPackToCart={handleAddStarterPackToCart}
             onViewVendorStorefront={handleViewVendorStorefront}
@@ -2562,12 +3041,12 @@ export default function App() {
             vendors={state.vendors}
             starterPacks={starterPacks}
             activeCampaigns={activeCampaigns}
-            reviews={state.reviews || INITIAL_REVIEWS}
+            reviews={state.reviews}
             reviewerName={role !== 'visitor' ? buyerProfile.name : undefined}
             onSubmitReview={(review) =>
               setState((prev) => ({
                 ...prev,
-                reviews: [review, ...(prev.reviews || INITIAL_REVIEWS)],
+                reviews: [review, ...(prev.reviews || [])],
               }))
             }
             inspectionHours={state.platformConfig.inspectionHours}
@@ -2588,9 +3067,44 @@ export default function App() {
             onSaveEditedCartItem={handleSaveEditedCartItem}
             onOpenHowItWorks={() => setHowItWorksOpen(true)}
             onOpenBuyerProtection={() => setProtectionModalOpen(true)}
-            onOpenInspectionEducationModal={() => setInspectionGuideOpen(true)}
+            onOpenInspectionEducationModal={(cat?: string) => openInspectionGuide(cat)}
             isSaved={savedItemIds.includes(currentListing.id)}
             onToggleSave={handleToggleSave}
+            onResetDemo={() => handleResetDemoData({ stayOnListingId: currentListing.id })}
+          />
+        )}
+
+        {activeView === 'resources' && (
+          <ResourcesHubView
+            initialCategorySlug={activeResourceCategorySlug}
+            onSelectCategorySlug={(slug) => {
+              setActiveResourceCategorySlug(slug);
+              if (typeof window !== 'undefined' && window.history?.pushState) {
+                try {
+                  const url = slug ? `/resources/category/${encodeURIComponent(slug)}` : '/resources';
+                  window.history.pushState({ view: 'resources', categorySlug: slug }, '', url);
+                } catch {
+                  // ignore
+                }
+              }
+            }}
+            onOpenArticle={(slug) => handleNavigate('resource_article', slug)}
+            onBackToMarketplace={() => handleNavigate('home')}
+          />
+        )}
+
+        {activeView === 'resource_article' && activeResourceArticleSlug && (
+          <ArticleDetailView
+            slug={activeResourceArticleSlug}
+            vendors={state.vendors}
+            savedItemIds={savedItemIds}
+            onToggleSave={handleToggleSave}
+            onViewListing={handleViewDetails}
+            onQuickView={(item, el) => handleOpenQuickView(item, el, 'article')}
+            onAddToCart={handleAddToCart}
+            onOpenArticle={(slug) => handleNavigate('resource_article', slug)}
+            onBackToResources={(catSlug) => handleNavigate('resources', catSlug)}
+            onBackToMarketplace={() => handleNavigate('home')}
           />
         )}
 
@@ -2610,8 +3124,11 @@ export default function App() {
             listings={resolvedListings}
             starterPacks={starterPacks}
             platformConfig={state.platformConfig}
+            canEditStorefront={role === 'seller_approved' && currentVendor.id === primaryVendor.id}
+            onStorefrontUpdated={() => void refreshStateFromServer()}
             onBack={handleUniversalBack}
             onViewDetails={handleViewDetails}
+            onQuickView={(item, el) => handleOpenQuickView(item, el, 'storefront')}
             onAddToCart={handleAddToCart}
             onAddStarterPackToCart={handleAddStarterPackToCart}
             savedItemIds={savedItemIds}
@@ -2623,7 +3140,7 @@ export default function App() {
         )}
 
         {activeView === 'messages' && role !== 'visitor' && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-[calc(6.75rem+env(safe-area-inset-bottom))] md:pb-10 space-y-4">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-8 space-y-4">
             <button
               type="button"
               onClick={handleUniversalBack}
@@ -2708,11 +3225,13 @@ export default function App() {
             buyerEmail={buyerProfile.email}
             buyerPhone={buyerProfile.phone}
             buyerState={buyerProfile.state}
-            onUpdateBuyerProfile={({ name, phone, state: nextState }) => {
+            ninThresholdNaira={state.ninThresholdConfig?.thresholdNaira}
+            onUpdateBuyerProfile={({ name, email, phone, state: nextState }) => {
               const normalized = normalizeNigerianState(nextState);
               setBuyerProfile((prev) => ({
                 ...prev,
                 name,
+                email: email || prev.email,
                 phone,
                 state: normalized,
               }));
@@ -2766,6 +3285,7 @@ export default function App() {
               } else if (role === 'seller_approved') {
                 setVendorTab('orders');
                 setActiveView('seller_dashboard');
+                pushVendorHistoryPath('orders');
               } else {
                 setCustomerSubScreen('orders');
                 setActiveView('profile');
@@ -2802,6 +3322,8 @@ export default function App() {
                 setProtectionModalOpen(true);
               }
             }}
+            onOpenInspectionGuide={(cat) => openInspectionGuide(cat)}
+            onPreorderUpdated={() => void refreshStateFromServer()}
           />
         )}
 
@@ -2828,7 +3350,39 @@ export default function App() {
         {activeView === 'seller_dashboard' && role === 'seller_approved' && (
           <SellerDashboard
             activeTab={vendorTab}
-            onTabChange={setVendorTab}
+            onTabChange={(tab) => {
+              setVendorTab(tab);
+              setIsNewVendorProduct(false);
+              setSelectedVendorProductId(null);
+              if (tab !== 'messages') {
+                setSelectedConversationId(undefined);
+              }
+              pushVendorHistoryPath(tab);
+            }}
+            isNewProductRoute={isNewVendorProduct}
+            selectedProductId={selectedVendorProductId}
+            selectedThreadId={selectedConversationId}
+            onNewProductRoute={() => {
+              setVendorTab('products');
+              setIsNewVendorProduct(true);
+              setSelectedVendorProductId(null);
+              pushVendorHistoryPath('products', { isNewProduct: true });
+            }}
+            onSelectProductRoute={(productId) => {
+              setVendorTab('products');
+              setIsNewVendorProduct(false);
+              setSelectedVendorProductId(productId);
+              if (productId) {
+                pushVendorHistoryPath('products', { productId });
+              } else {
+                pushVendorHistoryPath('products');
+              }
+            }}
+            onSelectThreadRoute={(threadId) => {
+              setSelectedConversationId(threadId);
+              pushVendorHistoryPath('messages', { threadId });
+            }}
+            onRefreshState={() => void refreshStateFromServer()}
             vendor={primaryVendor}
             listings={state.listings}
             orders={state.orders}
@@ -2880,7 +3434,16 @@ export default function App() {
                 };
               })
             }
-            onAddListing={(newListing: DeviceListing) => {
+            onAddListing={async (newListing: DeviceListing) => {
+              if (getAuthSessionToken()) {
+                const res = await createVendorListingApi(newListing);
+                if (!res.ok) {
+                  console.error(res.error || 'Failed to save listing to server. Please check all fields.');
+                  return;
+                }
+                await refreshStateFromServer();
+                return;
+              }
               setState((prev) => ({
                 ...prev,
                 listings: [newListing, ...prev.listings],
@@ -2897,11 +3460,23 @@ export default function App() {
                   ...prev.auditLog,
                 ],
               }));
-              if (getAuthSessionToken()) {
-                void createVendorListingApi(newListing).then(() => refreshStateFromServer());
-              }
             }}
-            onAddMultipleListings={(newListings: DeviceListing[]) => {
+            onAddMultipleListings={async (newListings: DeviceListing[]) => {
+              if (getAuthSessionToken() && newListings.length > 0) {
+                const results = await Promise.all(
+                  newListings.map((l) => createVendorListingApi(l))
+                );
+                const failed = results.filter((r) => !r.ok);
+                await refreshStateFromServer();
+                if (failed.length > 0) {
+                  return {
+                    ok: false,
+                    error: failed[0]?.error || `${failed.length} item(s) could not be saved.`,
+                    savedCount: results.length - failed.length,
+                  };
+                }
+                return { ok: true, savedCount: results.length };
+              }
               setState((prev) => ({
                 ...prev,
                 listings: [...newListings, ...prev.listings],
@@ -2921,11 +3496,7 @@ export default function App() {
                   ...prev.auditLog,
                 ],
               }));
-              if (getAuthSessionToken() && newListings.length > 0) {
-                void Promise.all(newListings.map((l) => createVendorListingApi(l))).then(() =>
-                  refreshStateFromServer()
-                );
-              }
+              return { ok: true, savedCount: newListings.length };
             }}
             onUpdateListing={(id, updates, reason) => {
               setState((prev) => updateListingSafely(prev, id, updates, reason));
@@ -2972,6 +3543,73 @@ export default function App() {
           />
         )}
 
+        {activeView === 'seller_dashboard' &&
+          role !== 'seller_approved' &&
+          role !== 'seller_pending' && (
+            <section
+              data-testid="vendor-workspace-access-gate"
+              className="max-w-xl mx-auto px-4 sm:px-6 py-16"
+            >
+              <div className="bg-white rounded-2xl border border-[#EAE6F0] p-6 sm:p-8 shadow-sm text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F] flex items-center justify-center mx-auto">
+                  <Store className="w-6 h-6 text-[#A981FF]" />
+                </div>
+                <div className="space-y-1.5">
+                  <h1 className="text-lg sm:text-xl font-semibold text-[#30102F]">
+                    {role === 'visitor'
+                      ? 'Vendor Account Sign-In Required'
+                      : 'Vendor Portal Access Requires a Vendor Account'}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-[#4A4356] leading-relaxed">
+                    {role === 'visitor'
+                      ? 'Sign in with your approved UrPlug vendor account to manage listings, actual device units, orders, and Bachs payouts.'
+                      : role === 'admin'
+                        ? 'You are currently signed in to UrPlug Support & Governance. Switch to a vendor account to open the Vendor Portal, or return to the Admin Console.'
+                        : 'You are currently signed in with a Customer account. Switch to an approved vendor account to manage storefront inventory and orders.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openAuthPrompt(
+                        'login',
+                        'Sign in with a vendor account to open the Vendor Portal.',
+                        (nextRole) => {
+                          if (nextRole === 'seller_approved' || nextRole === 'seller_pending') {
+                            setVendorTab('overview');
+                            setIsNewVendorProduct(false);
+                            setSelectedVendorProductId(null);
+                            setActiveView('seller_dashboard');
+                            pushVendorHistoryPath('overview');
+                          }
+                        }
+                      );
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-xs sm:text-sm font-medium transition-colors"
+                  >
+                    {role === 'visitor' ? 'Sign In to Vendor Portal' : 'Switch to Vendor Account'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsNewVendorProduct(false);
+                      setSelectedVendorProductId(null);
+                      if (role === 'admin') {
+                        commitViewTransition('admin_dashboard');
+                      } else {
+                        commitViewTransition('home');
+                      }
+                    }}
+                    className="px-4 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#A981FF] text-[#30102F] text-xs sm:text-sm font-medium transition-colors"
+                  >
+                    {role === 'admin' ? 'Return to Admin Console' : 'Back to Marketplace'}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
         {activeView === 'admin_dashboard' && role === 'admin' && (
           <AdminDashboard
             state={state}
@@ -2996,17 +3634,69 @@ export default function App() {
             onExitAdmin={handleSignOut}
           />
         )}
+
+        {activeView === 'admin_dashboard' && role !== 'admin' && (
+          <section
+            data-testid="admin-workspace-access-gate"
+            className="max-w-xl mx-auto px-4 sm:px-6 py-16"
+          >
+            <div className="bg-white rounded-2xl border border-[#EAE6F0] p-6 sm:p-8 shadow-sm text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F] flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-6 h-6 text-[#A981FF]" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-lg sm:text-xl font-semibold text-[#30102F]">
+                  Administrator Credentials Required
+                </h1>
+                <p className="text-xs sm:text-sm text-[#4A4356] leading-relaxed">
+                  UrPlug Support &amp; Governance is restricted to authorized staff accounts.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    openAuthPrompt(
+                      'login',
+                      'Administrator credentials are required to open UrPlug Support & Governance.',
+                      (nextRole) => {
+                        if (nextRole === 'admin') commitViewTransition('admin_dashboard');
+                      }
+                    );
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-xs sm:text-sm font-medium transition-colors"
+                >
+                  Sign In as Staff
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commitViewTransition('home')}
+                  className="px-4 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF8F4] hover:border-[#A981FF] text-[#30102F] text-xs sm:text-sm font-medium transition-colors"
+                >
+                  Back to Marketplace
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
 
-      <Footer
-        onNavigate={handleNavigate}
-        onOpenHowItWorks={() => setHowItWorksOpen(true)}
-        onOpenBuyerProtection={() => setProtectionModalOpen(true)}
-        onOpenInspectionEducationModal={() => setInspectionGuideOpen(true)}
-        onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-urplug')}
-        hideTopTrustBanner={shouldHideFooterTrustStack(activeView)}
-        showInnerSupportBar={['messages', 'order_details', 'profile'].includes(activeView)}
-      />
+      {!(
+        (activeView === 'admin_dashboard' && role === 'admin') ||
+        (activeView === 'seller_dashboard' &&
+          (role === 'seller_approved' || role === 'seller_pending')) ||
+        (role === 'seller_approved' && activeView === 'order_details')
+      ) && (
+        <Footer
+          onNavigate={handleNavigate}
+          onOpenHowItWorks={() => setHowItWorksOpen(true)}
+          onOpenBuyerProtection={() => setProtectionModalOpen(true)}
+          onOpenInspectionEducationModal={() => setInspectionGuideOpen(true)}
+          onOpenPolicyCentre={(slug) => setPolicyModalSlug(slug || 'about-urplug')}
+          hideTopTrustBanner={shouldHideFooterTrustStack(activeView)}
+          brandConfig={state.brandConfig}
+        />
+      )}
 
       {/* Cart & Checkout */}
       <CartDrawer
@@ -3058,10 +3748,15 @@ export default function App() {
         directListing={directCheckout.listing}
         directAccessories={directCheckout.accessories}
         directVariation={directCheckout.variation}
+        directUnitId={directCheckout.unitId}
         listings={resolvedListings}
         vendors={state.vendors}
         feeConfig={state.feeConfig}
         deliveryConfig={state.deliveryConfig}
+        ninThresholdConfig={state.ninThresholdConfig}
+        customerNinStatus={authSession?.user?.ninStatus}
+        customerVerifiedLegalName={authSession?.user?.verifiedLegalName}
+        onProfileSync={() => void refreshStateFromServer()}
         savedAddresses={savedAddresses}
         onSaveAddress={handleSaveAddress}
         inspectionHours={state.platformConfig.inspectionHours}
@@ -3091,6 +3786,7 @@ export default function App() {
         vendors={state.vendors}
         platformConfig={state.platformConfig}
         onViewDetails={handleViewDetails}
+        onQuickView={(item, el) => handleOpenQuickView(item, el, 'search')}
         onSelectVendor={handleViewVendorStorefront}
         onAddToCart={handleAddToCart}
         savedItemIds={savedItemIds}
@@ -3181,6 +3877,7 @@ export default function App() {
       <InspectionEducationModal
         isOpen={inspectionGuideOpen}
         onClose={() => setInspectionGuideOpen(false)}
+        defaultTab={inspectionGuideDefaultTab}
         inspectionHours={state.platformConfig.inspectionHours}
       />
 
@@ -3208,6 +3905,27 @@ export default function App() {
         onToggleFollowVendor={handleToggleFollowVendor}
         onRefreshAlerts={handleRefreshNotifications}
         onOpenAuthModal={(mode, msg) => openAuthPrompt(mode, msg)}
+      />
+
+      <ProductQuickViewModal
+        listing={
+          quickViewListing
+            ? resolvedListings.find((l) => l.id === quickViewListing.id) || quickViewListing
+            : null
+        }
+        isOpen={quickViewListing !== null}
+        entrySource={quickViewSource}
+        vendors={state.vendors}
+        activeCampaigns={activeCampaigns}
+        isSaved={quickViewListing ? savedItemIds.includes(quickViewListing.id) : false}
+        onClose={() => setQuickViewListing(null)}
+        onViewDetails={handleViewDetails}
+        onAddToCart={(item, accessories, variation) =>
+          handleAddToCart(item, accessories, variation)
+        }
+        onToggleSave={handleToggleSave}
+        onViewVendorStorefront={handleViewVendorStorefront}
+        returnFocusRef={quickViewTriggerRef}
       />
 
       {/* Floating Demo Controls (hidden from ordinary production customers) */}

@@ -6,17 +6,22 @@ import {
   IPHONE_15_PRO_MODELS,
 } from '../data/flagshipIphone15Data';
 import { buildFlagshipGradeOptions, buildGenericGradeOptions } from './productConfig';
-import { filterListings, validateDeviceListing } from './marketplace';
+import { calculateSellerNetPayout, filterListings, validateDeviceListing } from './marketplace';
+import { splitSingleModelNumberInput } from './regionalVersion';
 import {
+  applyDeviceCheckSelection,
   buildConditionStatement,
+  buildDefaultDeviceChecks,
   buildFunctionalityChecklistRows,
   buildGroupedHardwareChecks,
   buildVerificationLayers,
   filterActualDisclosedIssues,
+  getCategoryDeviceCheckItems,
   getEffectiveFunctionalStatus,
   getFrontCardFaultDisclosure,
   getNonDuplicatedCardStorage,
   getPrimaryCardWarning,
+  isBatteryTrackedCategory,
   isSingleUnitListing,
   mapCosmeticGrade,
   qualifiesForWorksLikeNew,
@@ -512,6 +517,77 @@ test('Scenario 22: Configuration helpers never fabricate battery health, missing
   assert.equal(singleOpt.stock, 1);
   assert.equal(singleOpt.worksLikeNewEligible, false);
 });
+
+test('Scenario 23: Simplified Device Checks adapt per category, sync replaced parts & Grade A downgrade, and handle Not Checked honestly', () => {
+  assert.equal(isBatteryTrackedCategory('phones'), true);
+  assert.equal(isBatteryTrackedCategory('laptops'), true);
+  assert.equal(isBatteryTrackedCategory('tablets'), true);
+  assert.equal(isBatteryTrackedCategory('smartwatches'), true);
+  assert.equal(isBatteryTrackedCategory('accessories'), false);
+  assert.equal(isBatteryTrackedCategory('cameras'), false);
+  assert.equal(isBatteryTrackedCategory('audio'), false);
+
+  const cameraChecks = getCategoryDeviceCheckItems('cameras');
+  assert.ok(cameraChecks.some((c) => c.key === 'sensorShutter'));
+  assert.ok(!cameraChecks.some((c) => c.key === 'biometrics'));
+
+  const basePhoneChecks = buildDefaultDeviceChecks('phones');
+  const replacedScreen = applyDeviceCheckSelection({
+    category: 'phones',
+    currentChecklist: basePhoneChecks,
+    checkKey: 'screenTouch',
+    nextStatus: 'Replaced',
+    currentReplacedParts: [],
+    currentCosmeticGrade: 'Grade A',
+  });
+  assert.equal(replacedScreen.triggeredReplacedPart, 'Screen / Display');
+  assert.ok(replacedScreen.replacedPartsList.includes('Screen / Display'));
+  assert.equal(replacedScreen.cosmeticGrade, 'Grade B');
+  assert.equal(replacedScreen.functionalStatus, 'Functional With Disclosed Limitations');
+
+  const uncheckedCam = applyDeviceCheckSelection({
+    category: 'phones',
+    currentChecklist: basePhoneChecks,
+    checkKey: 'camerasFlash',
+    nextStatus: 'Not Checked',
+    currentReplacedParts: [],
+    currentCosmeticGrade: 'Grade A',
+  });
+  assert.equal(uncheckedCam.hasUnchecked, true);
+  assert.equal(uncheckedCam.functionalStatus, 'Partially Checked (Some Not Checked)');
+  assert.equal(uncheckedCam.cosmeticGrade, 'Grade A');
+});
+
+test('Scenario 24: Single Model Number splitter, Accessories filter consolidation, and vendor payout fallback', () => {
+  const applePart = splitSingleModelNumberInput('MU683LL/A');
+  assert.equal(applePart.applePartNumber, 'MU683LL/A');
+  assert.equal(applePart.hardwareModelNumber, '');
+
+  const hwModel = splitSingleModelNumberInput('A2849');
+  assert.equal(hwModel.hardwareModelNumber, 'A2849');
+  assert.equal(hwModel.applePartNumber, '');
+
+  const state = createInitialMarketplaceState();
+  const accessoriesAndLaptopGear = filterListings(
+    state.listings,
+    { category: 'accessories' },
+    state.platformConfig
+  );
+  assert.ok(
+    accessoriesAndLaptopGear.some((l) => l.category === 'accessories'),
+    'Accessories filter should include general accessories'
+  );
+  assert.ok(
+    accessoriesAndLaptopGear.some((l) => l.category === 'computer_accessories'),
+    'Accessories filter should include consolidated laptop/computer accessories'
+  );
+
+  // Vendor payout uses 0.5% fee clamped to [₦500, ₦1,800], never legacy 1%
+  assert.equal(calculateSellerNetPayout(200000), 199000); // 200,000 - 1,000
+  assert.equal(calculateSellerNetPayout(50000), 49500); // 50,000 - 500 min fee
+  assert.equal(calculateSellerNetPayout(1000000), 998200); // 1,000,000 - 1,800 cap
+});
+
 
 
 

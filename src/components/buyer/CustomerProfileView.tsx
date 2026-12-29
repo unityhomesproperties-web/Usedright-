@@ -22,21 +22,19 @@ import {
   Store,
   Bell,
   BellOff,
-  Camera,
   Cake,
   FileText,
   Package,
   RotateCcw,
   Scale,
-  Upload,
   Wrench,
   X,
+  Lock,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   applyReferralCodeApi,
-  cancelLivenessSessionApi,
-  completeLivenessSessionApi,
-  createLivenessSessionApi,
+  confirmNinIdentityApi,
   createReturnCaseApi,
   decideCustomiseQuoteApi,
   decideCustomiseScopeChangeApi,
@@ -55,17 +53,18 @@ import {
   payCustomiseRequestApi,
   PromoCreditsSummaryDto,
   ReferralOverviewDto,
-  requestLivenessManualFallbackApi,
+  reportNinMismatchApi,
   sendContactOtpApi,
   submitNinVerificationApi,
   submitPrivacyRightsRequestApi,
   updateBirthdayPrefsApi,
-  uploadProfileAvatarApi,
+  updateCustomerProfileApi,
   verifyContactOtpApi,
   type PrivacyRightsRequestDto,
   VerificationStatusResponse,
 } from '../../utils/apiClient';
 import { LegalMarkdownViewer } from '../legal/LegalMarkdownViewer';
+import { CustomerDeliveryPreferencesCard } from './CustomerDeliveryPreferencesCard';
 import {
   AuditLogEntry,
   CustomerAddress,
@@ -92,6 +91,7 @@ import { ActivityHistoryView } from '../common/ActivityHistoryView';
 export type CustomerSubScreen =
   | 'overview'
   | 'personal_info'
+  | 'security_identity'
   | 'addresses'
   | 'orders'
   | 'returns'
@@ -99,6 +99,9 @@ export type CustomerSubScreen =
   | 'legal'
   | 'gifts'
   | 'warranties'
+  | 'notifications_preferences'
+  | 'privacy_rights'
+  | 'rewards'
   | 'activity'
   | 'saved'
   | 'payment_methods'
@@ -135,19 +138,22 @@ interface CustomerProfileViewProps {
   buyerEmail?: string;
   buyerPhone?: string;
   buyerState?: string;
+  ninThresholdNaira?: number;
   initialCustomerSession?: {
     uid?: string;
+    emailVerified?: boolean;
+    phoneVerified?: boolean;
     ninStatus?: string;
     ninLast4?: string | null;
-    livenessStatus?: string;
-    faceMatchStatus?: string;
-    profileAvatarFileId?: string | null;
+    verifiedLegalName?: string | null;
+    ninMismatchReported?: boolean;
+    ninMismatchNotes?: string | null;
     birthDay?: number | null;
     birthMonth?: number | null;
     birthdayOptIn?: boolean;
   } | null;
   onProfileSync?: () => void;
-  onUpdateBuyerProfile?: (updates: { name: string; phone: string; state: string }) => void;
+  onUpdateBuyerProfile?: (updates: { name: string; email?: string; phone: string; state: string }) => void;
   inspectionHours?: number;
   initialSubScreen?: CustomerSubScreen;
   initialConversationId?: string;
@@ -204,6 +210,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
   buyerEmail = 'customer@usedright.demo',
   buyerPhone = '+234 803 892 4192',
   buyerState = 'Lagos State',
+  ninThresholdNaira = 1_000_000,
   initialCustomerSession,
   onProfileSync,
   onUpdateBuyerProfile,
@@ -228,24 +235,32 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
   // Personal Information editable state
   const [fullName, setFullName] = useState(buyerName);
+  const [emailInput, setEmailInput] = useState(buyerEmail);
   const [phone, setPhone] = useState(buyerPhone);
   const [selectedState, setSelectedState] = useState(buyerState);
-  const [profileSaved, setProfileSaved] = useState(false);
+  const [emailVerifiedState, setEmailVerifiedState] = useState(Boolean(initialCustomerSession?.emailVerified ?? true));
+  const [phoneVerifiedState, setPhoneVerifiedState] = useState(Boolean(initialCustomerSession?.phoneVerified ?? true));
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
 
-  // Customer Identity Verification & Privacy-Preserving Birthday state
+  // Conditional NIN Identity Verification state (ZERO customer selfie or fake camera verification)
   const [verifStatus, setVerifStatus] = useState<VerificationStatusResponse['customer'] | null>(() =>
     initialCustomerSession
       ? {
           uid: initialCustomerSession.uid || buyerId || '',
-          ninStatus: initialCustomerSession.ninStatus || 'unverified',
+          ninStatus: initialCustomerSession.ninStatus || 'not_started',
           ninMasked: initialCustomerSession.ninLast4
             ? `*******${initialCustomerSession.ninLast4}`
             : 'Not submitted',
+          ninVerifiedName: initialCustomerSession.verifiedLegalName || null,
+          verifiedLegalName: initialCustomerSession.verifiedLegalName || null,
+          ninMismatchReported: Boolean(initialCustomerSession.ninMismatchReported),
+          ninMismatchNotes: initialCustomerSession.ninMismatchNotes || null,
           ninVerifiedAt: null,
-          livenessStatus: initialCustomerSession.livenessStatus || 'not_started',
+          livenessStatus: 'not_started',
           livenessVerifiedAt: null,
-          faceMatchStatus: initialCustomerSession.faceMatchStatus || 'not_performed',
-          profileAvatarFileId: initialCustomerSession.profileAvatarFileId || null,
+          faceMatchStatus: 'not_performed',
+          profileAvatarFileId: null,
           birthDay: initialCustomerSession.birthDay ?? null,
           birthMonth: initialCustomerSession.birthMonth ?? null,
           birthdayOptIn: Boolean(initialCustomerSession.birthdayOptIn),
@@ -253,31 +268,22 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
         }
       : null
   );
+  const [ninProviderConfigured, setNinProviderConfigured] = useState<boolean | null>(null);
   const [ninInput, setNinInput] = useState('');
+  const [ninMaskedPreview, setNinMaskedPreview] = useState(false);
   const [ninConsentChecked, setNinConsentChecked] = useState(false);
   const [submittingNin, setSubmittingNin] = useState(false);
+  const [confirmingNin, setConfirmingNin] = useState(false);
+  const [reportingMismatch, setReportingMismatch] = useState(false);
+  const [mismatchReason, setMismatchReason] = useState('');
+  const [showMismatchBox, setShowMismatchBox] = useState(false);
   const [verifFeedback, setVerifFeedback] = useState<{
     tone: 'info' | 'warn' | 'error';
     text: string;
   } | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [livenessNonce, setLivenessNonce] = useState<string | null>(null);
-  const [livenessSpoofDisclosure, setLivenessSpoofDisclosure] = useState<string | null>(null);
-  const [livenessConsentChecked, setLivenessConsentChecked] = useState(false);
-  const [saveLivenessAvatar, setSaveLivenessAvatar] = useState(false);
-  const [blinkChecked, setBlinkChecked] = useState(false);
-  const [headTurnChecked, setHeadTurnChecked] = useState(false);
-  const [submittingSelfie, setSubmittingSelfie] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [livenessProviderConfigured, setLivenessProviderConfigured] = useState<boolean | null>(null);
-  const [showManualLivenessForm, setShowManualLivenessForm] = useState(false);
-  const [manualLivenessReason, setManualLivenessReason] = useState('');
-  const [biometricModal, setBiometricModal] = useState<{ title: string; markdown: string } | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const [legalDocModal, setLegalDocModal] = useState<{ title: string; markdown: string } | null>(null);
 
-  // Contact OTP state (post-signup verification)
+  // Contact OTP state (verification required when email or phone changes)
   const [otpChannel, setOtpChannel] = useState<'phone' | 'email'>('phone');
   const [otpCodeInput, setOtpCodeInput] = useState('');
   const [otpFeedback, setOtpFeedback] = useState<{ tone: 'info' | 'warn' | 'error'; text: string } | null>(null);
@@ -354,8 +360,8 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
     if (accRes.ok && accRes.data?.acceptances) setLegalAcceptances(accRes.data.acceptances);
     if (res.ok && res.data?.customer) {
       setVerifStatus(res.data.customer);
-      if (res.data.providerReadiness?.liveness) {
-        setLivenessProviderConfigured(Boolean(res.data.providerReadiness.liveness.configured));
+      if (res.data.providerReadiness?.nin) {
+        setNinProviderConfigured(Boolean(res.data.providerReadiness.nin.configured));
       }
       setBirthDayDraft(res.data.customer.birthDay ?? '');
       setBirthMonthDraft(res.data.customer.birthMonth ?? '');
@@ -366,161 +372,121 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
 
   useEffect(() => {
     void loadVerificationStatus();
-  }, [loadVerificationStatus]);
+  }, [loadVerificationStatus, initialCustomerSession?.uid]);
 
   useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-    };
-  }, []);
+    if (!initialCustomerSession) return;
+    if (typeof initialCustomerSession.emailVerified === 'boolean') {
+      setEmailVerifiedState(initialCustomerSession.emailVerified);
+    }
+    if (typeof initialCustomerSession.phoneVerified === 'boolean') {
+      setPhoneVerifiedState(initialCustomerSession.phoneVerified);
+    }
+    if (initialCustomerSession.ninStatus) {
+      setVerifStatus((prev) => ({
+        uid: initialCustomerSession.uid || prev?.uid || buyerId || '',
+        ninStatus: initialCustomerSession.ninStatus || prev?.ninStatus || 'not_started',
+        ninMasked: initialCustomerSession.ninLast4
+          ? `*******${initialCustomerSession.ninLast4}`
+          : prev?.ninMasked || 'Not submitted',
+        ninVerifiedName:
+          initialCustomerSession.verifiedLegalName || prev?.ninVerifiedName || null,
+        verifiedLegalName:
+          initialCustomerSession.verifiedLegalName || prev?.verifiedLegalName || null,
+        ninMismatchReported: Boolean(
+          initialCustomerSession.ninMismatchReported ?? prev?.ninMismatchReported
+        ),
+        ninMismatchNotes:
+          initialCustomerSession.ninMismatchNotes ?? prev?.ninMismatchNotes ?? null,
+        ninVerifiedAt: prev?.ninVerifiedAt ?? null,
+        livenessStatus: prev?.livenessStatus || 'not_started',
+        livenessVerifiedAt: prev?.livenessVerifiedAt ?? null,
+        faceMatchStatus: prev?.faceMatchStatus || 'not_performed',
+        profileAvatarFileId: prev?.profileAvatarFileId ?? null,
+        birthDay: initialCustomerSession.birthDay ?? prev?.birthDay ?? null,
+        birthMonth: initialCustomerSession.birthMonth ?? prev?.birthMonth ?? null,
+        birthdayOptIn: Boolean(initialCustomerSession.birthdayOptIn ?? prev?.birthdayOptIn),
+        lastBirthdayNotifiedYear: prev?.lastBirthdayNotifiedYear ?? null,
+      }));
+    }
+  }, [initialCustomerSession, buyerId]);
 
-  const stopCamera = useCallback(() => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    setCameraOpen(false);
-  }, []);
+  useEffect(() => {
+    setFullName(buyerName);
+    setEmailInput(buyerEmail);
+    setPhone(buyerPhone);
+    setSelectedState(buyerState);
+  }, [buyerName, buyerEmail, buyerPhone, buyerState]);
 
-  const handleOpenCamera = async () => {
-    setCameraError(null);
-    setVerifFeedback(null);
-    if (!livenessConsentChecked) {
-      setCameraError('Please accept the live camera liveness disclosure before starting.');
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError(
-        'Camera capture is required for facial liveness and is unavailable in this browser. Switch to a device with a working camera to complete verification.'
-      );
-      return;
-    }
-    const sessRes = await createLivenessSessionApi({
-      subjectRole: 'customer',
-      consentAccepted: true,
-    });
-    if (!sessRes.ok || !sessRes.data?.nonceToken) {
-      setCameraError(sessRes.data?.message || sessRes.error || 'Could not initialize camera liveness session.');
-      return;
-    }
-    setLivenessNonce(sessRes.data.nonceToken);
-    if (sessRes.data.spoofDisclosure) setLivenessSpoofDisclosure(sessRes.data.spoofDisclosure);
+  const hasPendingContactEdit =
+    emailInput.trim().toLowerCase() !== buyerEmail.trim().toLowerCase() ||
+    phone.trim() !== buyerPhone.trim();
+
+  const handleSavePersonalInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileFeedback(null);
+    setSavingProfile(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
+      const res = await updateCustomerProfileApi({
+        name: fullName.trim() || buyerName,
+        email: emailInput.trim() || buyerEmail,
+        phone: phone.trim() || buyerPhone,
+        shoppingLocation: selectedState,
       });
-      streamRef.current = stream;
-      setCameraOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => {});
-        }
-      }, 60);
-    } catch {
-      setCameraError(
-        'Camera permission denied or no camera detected. File uploads cannot be substituted for live facial liveness.'
-      );
-    }
-  };
-
-  const handleCaptureCameraSelfie = async () => {
-    if (!videoRef.current || !livenessNonce) return;
-    if (!blinkChecked || !headTurnChecked) {
-      setVerifFeedback({
-        tone: 'warn',
-        text: 'Confirm both blink and head-turn prompts while facing your live camera before capturing.',
-      });
-      return;
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = videoRef.current.videoWidth || 640;
-    canvas.height = videoRef.current.videoHeight || 480;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    const base64 = dataUrl.split(',')[1] || '';
-    stopCamera();
-    setSubmittingSelfie(true);
-    setVerifFeedback(null);
-    try {
-      const res = await completeLivenessSessionApi({
-        nonceToken: livenessNonce,
-        captureSource: 'live_camera',
-        imageBase64: base64,
-        mimeType: 'image/jpeg',
-        subjectRole: 'customer',
-        blinkDetected: blinkChecked,
-        headTurnCompleted: headTurnChecked,
-        headTurnDirection: 'left',
-        saveAsProfileAvatar: saveLivenessAvatar,
-      });
-      setLivenessNonce(null);
-      if (!res.ok) {
-        setVerifFeedback({ tone: res.data?.livenessStatus === 'pending' ? 'warn' : 'error', text: res.data?.message || res.error || 'Could not complete camera liveness.' });
-        await loadVerificationStatus();
+      if (res.backendUnavailable) {
+        onUpdateBuyerProfile?.({
+          name: fullName.trim() || buyerName,
+          email: emailInput.trim() || buyerEmail,
+          phone: phone.trim() || buyerPhone,
+          state: selectedState,
+        });
+        setProfileFeedback({ tone: 'info', text: 'Personal information updated.' });
         return;
       }
-      setVerifFeedback({
-        tone: 'info',
-        text:
-          res.data?.message ||
-          'Live camera liveness passed. Biometric facial match status is reported separately.',
-      });
-      await loadVerificationStatus();
-      onProfileSync?.();
-    } finally {
-      setSubmittingSelfie(false);
-    }
-  };
-
-  const handleUploadVoluntaryAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingAvatar(true);
-    setVerifFeedback(null);
-    try {
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const res = String(reader.result || '');
-          const idx = res.indexOf(',');
-          resolve(idx >= 0 ? res.slice(idx + 1) : res);
-        };
-        reader.onerror = () => reject(new Error('Failed to read image file.'));
-        reader.readAsDataURL(file);
-      });
-      const res = await uploadProfileAvatarApi({
-        imageBase64: base64,
-        mimeType: file.type || 'image/jpeg',
-        fileName: file.name,
-      });
-      if (!res.ok) {
-        setVerifFeedback({ tone: 'error', text: res.error || 'Could not upload profile photo.' });
+      if (!res.ok || !res.data?.user) {
+        setProfileFeedback({ tone: 'error', text: res.error || 'Could not update personal details.' });
         return;
       }
-      setVerifFeedback({
-        tone: 'info',
-        text: res.data?.message || 'Profile avatar uploaded. This does not alter identity verification status.',
+      onUpdateBuyerProfile?.({
+        name: res.data.user.name,
+        email: res.data.user.email,
+        phone: res.data.user.phone,
+        state: res.data.user.state,
       });
-      await loadVerificationStatus();
+      setEmailVerifiedState(Boolean(res.data.user.emailVerified));
+      setPhoneVerifiedState(Boolean(res.data.user.phoneVerified));
+      const resets: string[] = [];
+      if (res.data.verificationReset.email) resets.push('email');
+      if (res.data.verificationReset.phone) resets.push('phone');
+      if (resets.length > 0) {
+        setOtpChannel(res.data.verificationReset.phone ? 'phone' : 'email');
+        setProfileFeedback({
+          tone: 'warn',
+          text: `Saved. Because your ${resets.join(' and ')} changed, please verify with OTP below before treating it as trusted.`,
+        });
+      } else {
+        setProfileFeedback({ tone: 'info', text: 'Personal information saved.' });
+      }
       onProfileSync?.();
     } finally {
-      setUploadingAvatar(false);
-      e.target.value = '';
+      setSavingProfile(false);
     }
   };
 
   const handleSubmitCustomerNin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = ninInput.replace(/\D/g, '');
+    if (cleaned.length !== 11) {
+      setVerifFeedback({
+        tone: 'warn',
+        text: 'Enter your complete 11-digit National Identification Number (leading zeroes preserved).',
+      });
+      return;
+    }
     if (!ninConsentChecked) {
       setVerifFeedback({
         tone: 'warn',
-        text: 'Please read the NDPA disclosure and check the consent box before submitting your NIN.',
+        text: 'Please read the privacy notice and check the consent box before submitting.',
       });
       return;
     }
@@ -528,27 +494,76 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
     setVerifFeedback(null);
     try {
       const res = await submitNinVerificationApi({
-        nin: ninInput.trim(),
+        nin: cleaned,
         subjectRole: 'customer',
         consentAccepted: true,
       });
       if (!res.ok) {
         setVerifFeedback({
           tone: res.data?.duplicateFlagged || res.data?.ninStatus === 'pending' ? 'warn' : 'error',
-          text: res.data?.message || res.error || 'NIN verification did not succeed.',
+          text: res.data?.message || res.error || 'NIN verification could not be completed.',
         });
         await loadVerificationStatus();
         return;
       }
       setNinInput('');
+      setNinMaskedPreview(false);
       setVerifFeedback({
         tone: 'info',
-        text: res.data?.message || `NIN verified (${res.data?.ninMasked || 'masked'}). Review your verified name below.`,
+        text:
+          res.data?.message ||
+          `NIN lookup succeeded (${res.data?.ninMasked || 'masked'}). Confirm your legal name below.`,
       });
       await loadVerificationStatus();
       onProfileSync?.();
     } finally {
       setSubmittingNin(false);
+    }
+  };
+
+  const handleConfirmVerifiedLegalName = async () => {
+    setConfirmingNin(true);
+    setVerifFeedback(null);
+    try {
+      const res = await confirmNinIdentityApi();
+      if (!res.ok) {
+        setVerifFeedback({ tone: 'error', text: res.error || 'Could not confirm verified legal name.' });
+        return;
+      }
+      setVerifFeedback({
+        tone: 'info',
+        text: 'Verified legal name confirmed. Your public display name remains unchanged.',
+      });
+      await loadVerificationStatus();
+      onProfileSync?.();
+    } finally {
+      setConfirmingNin(false);
+    }
+  };
+
+  const handleReportNinMismatch = async () => {
+    setReportingMismatch(true);
+    setVerifFeedback(null);
+    try {
+      const res = await reportNinMismatchApi(
+        mismatchReason.trim() || 'Customer reported returned NIN legal name does not match.'
+      );
+      if (!res.ok) {
+        setVerifFeedback({ tone: 'error', text: res.error || 'Could not report identity mismatch.' });
+        return;
+      }
+      setShowMismatchBox(false);
+      setMismatchReason('');
+      setVerifFeedback({
+        tone: 'warn',
+        text:
+          res.data?.message ||
+          'Identity mismatch logged for support review. Purchases above the threshold require verified matching.',
+      });
+      await loadVerificationStatus();
+      onProfileSync?.();
+    } finally {
+      setReportingMismatch(false);
     }
   };
 
@@ -680,160 +695,201 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
     }
   };
 
-  const profileMenuRows: {
-    id: CustomerSubScreen | 'sign_out';
-    label: string;
-    subtitle: string;
-    icon: any;
-    badge?: string | number;
-    danger?: boolean;
-    onClick: () => void;
-  }[] = [
+  const getHonestNinLabel = (raw?: string): string => {
+    const s = String(raw || 'not_started').toLowerCase();
+    if (s === 'verified' || s === 'passed') return 'Verified';
+    if (s === 'not_configured') return 'Not Configured';
+    if (s === 'pending') return 'Verification Pending';
+    if (s === 'failed') return 'Verification Failed';
+    if (s === 'mismatch') return 'Identity Mismatch';
+    if (s === 'temporarily_unavailable') return 'Provider Unavailable';
+    if (s === 'manual_review') return 'Manual Review Required';
+    return 'Identity not verified';
+  };
+
+  const hasMeaningfulRewards = Boolean(
+    (promoCreditsSummary && (promoCreditsSummary.activeTotalNaira > 0 || promoCreditsSummary.credits.length > 0)) ||
+      (referralOverview && (referralOverview.referralsMade.length > 0 || referralOverview.referredByClaim))
+  );
+
+  const initials = (fullName || buyerName || 'UR')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0] || '')
+    .join('')
+    .toUpperCase() || 'UR';
+
+  const accountSectionRows = [
     {
-      id: 'personal_info',
-      label: 'Personal Info, Identity & Birthday',
-      subtitle: `${fullName} · ${getShortStateLabel(selectedState)} · NIN: ${verifStatus?.ninStatus || 'unverified'}`,
+      id: 'personal_info' as CustomerSubScreen,
+      label: 'Personal Information',
+      subtitle: `${fullName} · Shopping Location: ${getShortStateLabel(selectedState)}`,
       icon: User,
       onClick: () => setSubScreen('personal_info'),
     },
     {
-      id: 'addresses',
+      id: 'security_identity' as CustomerSubScreen,
+      label: 'Security and Identity',
+      subtitle: getHonestNinLabel(verifStatus?.ninStatus),
+      icon: Lock,
+      onClick: () => setSubScreen('security_identity'),
+    },
+    {
+      id: 'addresses' as CustomerSubScreen,
       label: 'Delivery Addresses',
       subtitle: `${addresses.length} saved address${addresses.length === 1 ? '' : 'es'}`,
       icon: MapPin,
       onClick: () => setSubScreen('addresses'),
     },
+  ];
+
+  const ordersSupportRows = [
     {
-      id: 'orders',
+      id: 'orders' as CustomerSubScreen,
       label: 'My Orders',
       subtitle: 'Track dispatch, delivery & 24-hour inspection',
       icon: ShoppingBag,
-      badge: orders.length,
+      badge: orders.length > 0 ? orders.length : undefined,
       onClick: () => setSubScreen('orders'),
     },
     {
-      id: 'returns',
-      label: '30-Day Returns & Refunds',
-      subtitle: 'Mandatory vendor 30-day return guarantee & delivery share rules',
+      id: 'returns' as CustomerSubScreen,
+      label: 'Returns and Refunds',
+      subtitle: '30-day return requests & delivery fee sharing rules',
       icon: RotateCcw,
-      badge: returnCases.length || undefined,
+      badge: returnCases.length > 0 ? returnCases.length : undefined,
       onClick: () => setSubScreen('returns'),
     },
     {
-      id: 'customise_requests',
-      label: 'My Customisation Requests',
-      subtitle: 'Quotes, masked serial handovers & scope-change approvals',
-      icon: Wrench,
-      badge: customiseRequests.length || undefined,
-      onClick: () => setSubScreen('customise_requests'),
-    },
-    {
-      id: 'gifts',
-      label: 'Sent Gift Orders',
-      subtitle: `${myGiftOrders.length} sent gift order${myGiftOrders.length === 1 ? '' : 's'} · Recipient Portal`,
-      icon: Gift,
-      badge: myGiftOrders.length || undefined,
-      onClick: () => setSubScreen('gifts'),
-    },
-    {
-      id: 'activity',
-      label: 'Activity & History',
-      subtitle: 'Past orders, price edits, chat logs & dispute history',
-      icon: Activity,
-      badge: orders.length + conversations.length + disputes.length,
-      onClick: () => setSubScreen('activity'),
-    },
-    {
-      id: 'warranties',
-      label: '3-Month Hardware Warranties',
-      subtitle: `${orders.filter((o) => o.warranty && isWarrantyActive(o.warranty)).length} active warranty certificates · ${warrantyClaims.length} claims`,
+      id: 'warranties' as CustomerSubScreen,
+      label: 'Warranties',
+      subtitle: `${orders.filter((o) => o.warranty && isWarrantyActive(o.warranty)).length} active warranty certificates`,
       icon: ShieldCheck,
       badge: orders.filter((o) => o.warranty && isWarrantyActive(o.warranty)).length || undefined,
       onClick: () => setSubScreen('warranties'),
     },
     {
-      id: 'saved',
-      label: 'Saved Devices & Stores',
-      subtitle: `${savedDevices.length} saved devices · ${followedVendorIds.length} followed stores`,
-      icon: Heart,
-      badge: savedDevices.length > 0 ? savedDevices.length : undefined,
-      onClick: () => setSubScreen('saved'),
+      id: 'customise_requests' as CustomerSubScreen,
+      label: 'Customisation Requests',
+      subtitle: 'Quotes, masked serial handovers & approvals',
+      icon: Wrench,
+      badge: customiseRequests.length > 0 ? customiseRequests.length : undefined,
+      onClick: () => setSubScreen('customise_requests'),
     },
+    ...(myGiftOrders.length > 0
+      ? [
+          {
+            id: 'gifts' as CustomerSubScreen,
+            label: 'Gift Orders',
+            subtitle: `${myGiftOrders.length} sent gift order${myGiftOrders.length === 1 ? '' : 's'} · Recipient Portal`,
+            icon: Gift,
+            badge: myGiftOrders.length,
+            onClick: () => setSubScreen('gifts'),
+          },
+        ]
+      : []),
     {
-      id: 'payment_methods',
-      label: 'Payments, Refunds & Receipts',
-      subtitle: 'Verified payment holds, Paystack checkout receipts & promo credits',
+      id: 'payment_methods' as CustomerSubScreen,
+      label: 'Payments & Receipts',
+      subtitle: 'Bachs transaction receipts & protected holds',
       icon: CreditCard,
       onClick: () => setSubScreen('payment_methods'),
     },
     {
-      id: 'protection',
-      label: 'Purchase Protection',
-      subtitle: `Minimum ${inspectionHours}-hour inspection window guarantee`,
-      icon: ShieldCheck,
-      onClick: () => setSubScreen('protection'),
+      id: 'saved' as CustomerSubScreen,
+      label: 'Saved Devices & Stores',
+      subtitle: `${savedDevices.length} saved devices · ${followedVendorIds.length} stores`,
+      icon: Heart,
+      badge: savedDevices.length > 0 ? savedDevices.length : undefined,
+      onClick: () => setSubScreen('saved'),
+    },
+  ];
+
+  const preferencesPrivacyRows = [
+    {
+      id: 'notifications_preferences' as CustomerSubScreen,
+      label: 'Notifications and Preferences',
+      subtitle: 'Birthday greetings (day & month only) and deal updates',
+      icon: Bell,
+      onClick: () => setSubScreen('notifications_preferences'),
     },
     {
-      id: 'legal',
-      label: 'Legal Policies & Accepted Versions',
-      subtitle: `Review all ${legalDocs.length || 7} UrPlug legal documents & your consent records`,
+      id: 'privacy_rights' as CustomerSubScreen,
+      label: 'Privacy and Data Rights',
+      subtitle: 'NDPA data access, correction & deletion requests',
+      icon: FileText,
+      onClick: () => setSubScreen('privacy_rights'),
+    },
+    {
+      id: 'activity' as CustomerSubScreen,
+      label: 'Activity History',
+      subtitle: 'Order events, chat logs & dispute timeline',
+      icon: Activity,
+      onClick: () => setSubScreen('activity'),
+    },
+    {
+      id: 'legal' as CustomerSubScreen,
+      label: 'Legal & Protection',
+      subtitle: `${legalDocs.length || 7} UrPlug legal policies & ${inspectionHours}h inspection rules`,
       icon: Scale,
       onClick: () => setSubScreen('legal'),
     },
     {
-      id: 'help',
+      id: 'help' as CustomerSubScreen,
       label: 'Help & Support',
-      subtitle: 'How UrPlug works & post-delivery inspection guide',
+      subtitle: 'Guides, inspection checklist & dispute assistance',
       icon: HelpCircle,
       onClick: () => setSubScreen('help'),
-    },
-    {
-      id: 'sign_out',
-      label: 'Sign Out',
-      subtitle: 'Exit your customer account on this device',
-      icon: LogOut,
-      danger: true,
-      onClick: onSignOut,
     },
   ];
 
   const profileMenuGroups: {
     groupTitle: string;
-    rows: typeof profileMenuRows;
+    rows: {
+      id: CustomerSubScreen;
+      label: string;
+      subtitle: string;
+      icon: any;
+      badge?: string | number;
+      onClick: () => void;
+    }[];
   }[] = [
-    {
-      groupTitle: 'Account & Orders',
-      rows: profileMenuRows.filter((r) =>
-        ['personal_info', 'addresses', 'orders', 'returns', 'customise_requests', 'activity'].includes(r.id)
-      ),
-    },
-    {
-      groupTitle: 'Saved & Payments',
-      rows: profileMenuRows.filter((r) =>
-        ['gifts', 'saved', 'payment_methods', 'warranties'].includes(r.id)
-      ),
-    },
-    {
-      groupTitle: 'Protection & Support',
-      rows: profileMenuRows.filter((r) => ['protection', 'legal', 'help'].includes(r.id)),
-    },
+    { groupTitle: 'Account', rows: accountSectionRows },
+    { groupTitle: 'Orders and Support', rows: ordersSupportRows },
+    { groupTitle: 'Preferences and Privacy', rows: preferencesPrivacyRows },
+    ...(hasMeaningfulRewards
+      ? [
+          {
+            groupTitle: 'Rewards',
+            rows: [
+              {
+                id: 'rewards' as CustomerSubScreen,
+                label: 'Promotional Credits & Referral Rewards',
+                subtitle: `${formatNaira(promoCreditsSummary?.activeTotalNaira || 0)} available checkout credits`,
+                icon: Gift,
+                onClick: () => setSubScreen('rewards'),
+              },
+            ],
+          },
+        ]
+      : []),
   ];
-  const signOutRow = profileMenuRows.find((r) => r.id === 'sign_out');
 
   const isOrdersFullScreen = subScreen === 'orders';
 
   return (
     <div
-      className={`mx-auto px-3 sm:px-6 lg:px-8 py-5 md:pb-12 space-y-4 ${
+      className={`mx-auto px-3 sm:px-6 lg:px-8 py-5 md:pb-12 space-y-4 font-sans ${
         isOrdersFullScreen
           ? 'max-w-5xl pb-[calc(8.5rem+env(safe-area-inset-bottom))]'
           : 'max-w-3xl pb-[calc(6.75rem+env(safe-area-inset-bottom))]'
       }`}
     >
-      {/* Compact Account Header (Hidden on My Orders so orders fill the viewport cleanly) */}
+      {/* Clean Mobile-First Account Header */}
       {!isOrdersFullScreen && (
-        <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="bg-gradient-to-br from-white via-[#FAF8F4] to-[#F5F0FF] rounded-2xl border border-[#D0BCFC]/70 shadow-sm p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
             {(subScreen !== 'overview' || onBack) && (
               <button
                 type="button"
@@ -842,41 +898,51 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                   else onBack?.();
                 }}
                 aria-label="Go back"
-                className="w-8 h-8 rounded-full border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] flex items-center justify-center text-[#211B2B] shrink-0"
+                className="w-10 h-10 rounded-full border border-[#D0BCFC] bg-white hover:border-[#A981FF] flex items-center justify-center text-[#30102F] shrink-0 transition-colors"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <div className="w-12 h-12 rounded-full bg-[#F5F0FF] border border-[#D0BCFC] text-[#5B37B7] font-semibold flex items-center justify-center shrink-0">
-              {fullName.slice(0, 2).toUpperCase()}
+            <div
+              aria-hidden="true"
+              className="w-12 h-12 rounded-full bg-gradient-to-br from-[#D0BCFC] to-[#B796FE] text-[#30102F] text-base font-bold flex items-center justify-center shrink-0 ring-2 ring-white shadow-xs"
+            >
+              {initials}
             </div>
             <div className="min-w-0">
-              <h1 className="text-base font-semibold text-[#211B2B] truncate">{fullName}</h1>
-              <p className="text-xs text-[#716B7B] truncate">{buyerEmail}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[20px] sm:text-[22px] font-bold tracking-tight text-[#24212B] truncate leading-tight">
+                  {fullName}
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full bg-[#D0BCFC] text-[11px] font-semibold text-[#30102F]">
+                  Active
+                </span>
+              </div>
+              <p className="text-[13px] text-[#574D66] truncate mt-0.5">{emailInput}</p>
             </div>
           </div>
           {subScreen !== 'overview' && (
             <button
               type="button"
               onClick={() => setSubScreen('overview')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] text-xs font-medium text-[#211B2B] shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D0BCFC] bg-white hover:border-[#A981FF] text-[13px] font-semibold text-[#30102F] shrink-0 min-h-[40px] transition-colors"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5 text-[#7E4EF2]" />
               Profile
             </button>
           )}
         </div>
       )}
 
-      {/* OVERVIEW: CLEAN GROUPED VERTICAL SECTIONS */}
+      {/* OVERVIEW: CLEAN MOBILE-FIRST ACCOUNT HUB */}
       {subScreen === 'overview' && (
-        <div data-testid="customer-profile-overview" className="space-y-4">
+        <div data-testid="customer-profile-overview" className="space-y-5">
           {profileMenuGroups.map((group) => (
-            <div key={group.groupTitle} className="space-y-1.5">
-              <h2 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[#716B7B]">
+            <section key={group.groupTitle} className="space-y-2">
+              <h2 className="px-1 text-[11px] font-bold uppercase tracking-wider text-[#5B4F6B]">
                 {group.groupTitle}
               </h2>
-              <div className="bg-white rounded-2xl border border-[#EAE6F0] divide-y divide-[#EAE6F0] overflow-hidden">
+              <div className="bg-white rounded-2xl border border-[#EAE6F0] shadow-xs divide-y divide-[#EAE6F0] overflow-hidden">
                 {group.rows.map((row) => {
                   const Icon = row.icon;
                   return (
@@ -884,20 +950,20 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                       key={row.id}
                       type="button"
                       onClick={row.onClick}
-                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors min-h-[56px] hover:bg-[#FAF8F4]"
+                      className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors min-h-[60px] hover:bg-[#F5F0FF]/55"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#F5F0FF] border border-[#EAE6F0] text-[#7E4EF2] flex items-center justify-center shrink-0">
-                          <Icon className="w-4 h-4" />
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F5F0FF] to-[#EDE4FF] border border-[#D0BCFC]/60 text-[#30102F] flex items-center justify-center shrink-0">
+                          <Icon className="w-4 h-4 text-[#7E4EF2]" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-[#211B2B]">{row.label}</div>
-                          <div className="text-xs text-[#716B7B] truncate">{row.subtitle}</div>
+                          <div className="text-[15px] font-semibold text-[#24212B]">{row.label}</div>
+                          <div className="text-[13px] text-[#665E73] truncate">{row.subtitle}</div>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {row.badge !== undefined && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#F5F0FF] border border-[#D0BCFC] text-[#5B37B7] text-xs font-semibold tabular-nums">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#D0BCFC] text-[#30102F] text-xs font-bold tabular-nums">
                             {row.badge}
                           </span>
                         )}
@@ -907,29 +973,29 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </section>
           ))}
 
-          {signOutRow && (
-            <div className="bg-white rounded-2xl border border-[#EAE6F0] overflow-hidden">
-              <button
-                type="button"
-                onClick={signOutRow.onClick}
-                className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors min-h-[56px] hover:bg-[#FFF5F5]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] flex items-center justify-center shrink-0">
-                    <LogOut className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#C53030]">{signOutRow.label}</div>
-                    <div className="text-xs text-[#716B7B] truncate">{signOutRow.subtitle}</div>
+          <div className="bg-white rounded-2xl border border-[#EAE6F0] overflow-hidden">
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors min-h-[60px] hover:bg-[#FFF5F5]"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] text-[#C53030] flex items-center justify-center shrink-0">
+                  <LogOut className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[15px] font-medium text-[#C53030]">Sign Out</div>
+                  <div className="text-[13px] text-[#716B7B] truncate">
+                    Exit your customer account on this device
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-[#C53030]" />
-              </button>
-            </div>
-          )}
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#C53030]" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1049,56 +1115,106 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
         </div>
       )}
 
-      {/* PERSONAL INFORMATION */}
+      {/* PERSONAL INFORMATION (Dedicated Page — Display Name, Contact, Shopping Location + Contact OTP) */}
       {subScreen === 'personal_info' && (
-        <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
-          <h2 className="text-base font-semibold text-[#211B2B]">Personal Information</h2>
-          {profileSaved && (
-            <div className="p-3 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B] flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#A981FF]" />
-              Account details updated.
+        <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-5">
+          <div>
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#30102F]">
+              Personal Information
+            </h2>
+            <p className="text-[13px] text-[#716B7B] mt-1">
+              Manage your UrPlug display name, contact details, and Shopping Location. Delivery addresses live separately under Delivery Addresses.
+            </p>
+          </div>
+
+          {profileFeedback && (
+            <div
+              role="status"
+              className={`p-3.5 rounded-xl border text-[14px] flex items-center gap-2 ${
+                profileFeedback.tone === 'error'
+                  ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                  : profileFeedback.tone === 'warn'
+                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                  : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#30102F]'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{profileFeedback.text}</span>
             </div>
           )}
-          <div className="space-y-3">
+
+          <form onSubmit={handleSavePersonalInfo} className="space-y-4">
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">Full Name</label>
+              <label htmlFor="profile-display-name" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
+                Full Name (Display Name)
+              </label>
               <input
+                id="profile-display-name"
                 type="text"
+                required
+                minLength={2}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-sm text-[#211B2B]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
               />
             </div>
+
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">Email Address</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="profile-email-input" className="text-[13px] font-medium text-[#30102F]">
+                  Email Address
+                </label>
+                <span
+                  className={`text-xs font-medium ${
+                    emailVerifiedState ? 'text-[#238653]' : 'text-[#B45309]'
+                  }`}
+                >
+                  {emailVerifiedState ? 'OTP Verified' : 'Needs OTP verification'}
+                </span>
+              </div>
               <input
+                id="profile-email-input"
+                data-testid="profile-email-input"
                 type="email"
-                disabled
-                value={buyerEmail}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-sm text-[#716B7B]"
+                required
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
               />
             </div>
+
             <div>
-              <label className="block font-medium text-[#211B2B] mb-1">Phone Number</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="profile-phone-input" className="text-[13px] font-medium text-[#30102F]">
+                  Phone Number
+                </label>
+                <span
+                  className={`text-xs font-medium ${
+                    phoneVerifiedState ? 'text-[#238653]' : 'text-[#B45309]'
+                  }`}
+                >
+                  {phoneVerifiedState ? 'OTP Verified' : 'Needs OTP verification'}
+                </span>
+              </div>
               <input
+                id="profile-phone-input"
+                data-testid="profile-phone-input"
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-sm text-[#211B2B]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
               />
             </div>
+
             <div>
-              <label
-                htmlFor="profile-customer-state"
-                className="block font-medium text-[#211B2B] mb-1"
-              >
-                Current State in Nigeria (Local Vendor Discovery)
+              <label htmlFor="profile-customer-state" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
+                Shopping Location
               </label>
               <select
                 id="profile-customer-state"
                 value={selectedState}
                 onChange={(e) => setSelectedState(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-sm text-[#211B2B]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
               >
                 {NIGERIAN_COMMERCIAL_HUBS.map((hub) => (
                   <option key={hub.value} value={hub.value}>
@@ -1106,33 +1222,30 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                   </option>
                 ))}
               </select>
+              <p className="text-[13px] text-[#716B7B] mt-1.5">
+                We use your location to help show relevant vendors and products.
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateBuyerProfile?.({
-                  name: fullName.trim() || buyerName,
-                  phone: phone.trim() || buyerPhone,
-                  state: selectedState,
-                });
-                setProfileSaved(true);
-                setTimeout(() => setProfileSaved(false), 2000);
-              }}
-              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white font-medium"
-            >
-              Save Changes
-            </button>
-          </div>
 
-          {/* Optional Post-Signup Contact OTP Verification */}
-          <div className="pt-5 border-t border-[#EAE6F0] space-y-3">
+            <button
+              type="submit"
+              disabled={savingProfile}
+              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-[15px] font-semibold min-h-[46px]"
+            >
+              {savingProfile ? 'Saving...' : 'Save Changes'}
+            </button>
+          </form>
+
+          {/* Contact OTP Verification (only visible when contact needs verification or is edited) */}
+          {(!emailVerifiedState || !phoneVerifiedState || hasPendingContactEdit) && (
+          <div data-testid="profile-contact-otp-section" className="pt-5 border-t border-[#EAE6F0] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-[#211B2B]">
-                  Contact Verification (Phone &amp; Email OTP)
+                <h3 className="text-[15px] font-semibold text-[#30102F]">
+                  Verify Contact Changes via OTP
                 </h3>
-                <p className="text-[#716B7B] mt-0.5">
-                  Optional post-signup verification for delivery alerts and account recovery.
+                <p className="text-[13px] text-[#716B7B] mt-0.5">
+                  Changed email addresses or phone numbers remain unverified until confirmed with a 6-digit OTP.
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1142,10 +1255,10 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                     setOtpChannel('phone');
                     setOtpFeedback(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border font-medium ${
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium min-h-[36px] ${
                     otpChannel === 'phone'
-                      ? 'bg-[#24212B] text-white border-[#24212B]'
-                      : 'bg-white text-[#4A4356] border-[#EAE6F0]'
+                      ? 'bg-[#30102F] text-white border-[#30102F]'
+                      : 'bg-white text-[#30102F] border-[#EAE6F0]'
                   }`}
                 >
                   Phone OTP
@@ -1156,10 +1269,10 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                     setOtpChannel('email');
                     setOtpFeedback(null);
                   }}
-                  className={`px-2.5 py-1 rounded-lg border font-medium ${
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium min-h-[36px] ${
                     otpChannel === 'email'
-                      ? 'bg-[#24212B] text-white border-[#24212B]'
-                      : 'bg-white text-[#4A4356] border-[#EAE6F0]'
+                      ? 'bg-[#30102F] text-white border-[#30102F]'
+                      : 'bg-white text-[#30102F] border-[#EAE6F0]'
                   }`}
                 >
                   Email OTP
@@ -1170,12 +1283,12 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
             {otpFeedback && (
               <div
                 role="status"
-                className={`p-2.5 rounded-xl border font-medium ${
+                className={`p-3 rounded-xl border text-[13px] font-medium ${
                   otpFeedback.tone === 'error'
                     ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
                     : otpFeedback.tone === 'warn'
                     ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
+                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#30102F]'
                 }`}
               >
                 {otpFeedback.text}
@@ -1211,7 +1324,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                     setSendingOtp(false);
                   }
                 }}
-                className="px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] font-medium text-[#211B2B]"
+                className="px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] text-[13px] font-medium text-[#30102F] min-h-[44px]"
               >
                 {sendingOtp ? 'Sending...' : `Send ${otpChannel === 'phone' ? 'SMS' : 'Email'} Code`}
               </button>
@@ -1223,7 +1336,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 value={otpCodeInput}
                 onChange={(e) => setOtpCodeInput(e.target.value.replace(/\D/g, ''))}
                 placeholder="6-digit code"
-                className="w-36 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white font-mono"
+                className="w-36 px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-white font-mono text-[15px] min-h-[44px]"
               />
               <button
                 type="button"
@@ -1237,6 +1350,8 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                       setOtpFeedback({ tone: 'error', text: res.error || 'Incorrect code.' });
                       return;
                     }
+                    if (otpChannel === 'email') setEmailVerifiedState(true);
+                    else setPhoneVerifiedState(true);
                     setOtpCodeInput('');
                     setOtpPreviewCode(null);
                     setOtpFeedback({
@@ -1248,367 +1363,252 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                     setVerifyingOtp(false);
                   }
                 }}
-                className="px-3.5 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-semibold"
+                className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-[13px] font-semibold min-h-[44px]"
               >
                 {verifyingOtp ? 'Checking...' : 'Verify Code'}
               </button>
             </div>
           </div>
+          )}
+        </div>
+      )}
 
-          {/* Identity Verification (NIN & Live Camera Liveness — Zero Gallery Upload in Liveness) */}
-          <div className="pt-5 border-t border-[#EAE6F0] space-y-4">
-            <div>
-              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#A981FF]" />
-                Identity Verification (NIN &amp; Live Liveness Check)
-              </h3>
-              <p className="text-[#716B7B] mt-0.5">
-                NIN is stored encrypted with retention tracking and an HMAC digest. Face matching against government photos is reported honestly.
-              </p>
-            </div>
+      {/* SECURITY & IDENTITY (Dedicated Page — Conditional NIN Only, ZERO Selfie or Fake Liveness) */}
+      {subScreen === 'security_identity' && (
+        <div data-testid="customer-security-identity-page" className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-5">
+          <div>
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#30102F]">
+              Security and Identity
+            </h2>
+            <p className="text-[14px] text-[#716B7B] mt-1">
+              NIN verification is required for individual purchases of {formatNaira(ninThresholdNaira)} or above.
+            </p>
+          </div>
 
-            {verifFeedback && (
-              <div
-                role="status"
-                className={`p-3 rounded-xl border font-medium ${
-                  verifFeedback.tone === 'error'
-                    ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
-                    : verifFeedback.tone === 'warn'
-                    ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
-                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
+          <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[13px] font-medium text-[#716B7B]">Identity Verification Status</span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                  verifStatus?.ninStatus === 'verified'
+                    ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
+                    : verifStatus?.ninStatus === 'mismatch' || verifStatus?.ninStatus === 'failed'
+                    ? 'bg-[#FFF5F5] text-[#C53030] border border-[#FED7D7]'
+                    : 'bg-[#D0BCFC] text-[#30102F]'
                 }`}
               >
-                {verifFeedback.text}
+                {getHonestNinLabel(verifStatus?.ninStatus)}
+              </span>
+            </div>
+            <div className="text-[15px] font-semibold text-[#30102F]">
+              {getHonestNinLabel(verifStatus?.ninStatus)}
+            </div>
+            {verifStatus?.ninMasked && verifStatus.ninMasked !== 'Not submitted' && (
+              <div className="text-[13px] font-mono text-[#716B7B]">
+                Masked NIN: {verifStatus.ninMasked}
               </div>
             )}
+            {(verifStatus?.verifiedLegalName || verifStatus?.ninVerifiedName) && (
+              <div className="p-3 rounded-xl bg-white border border-[#EAE6F0] space-y-2">
+                <div className="text-[13px] text-[#716B7B]">Verified Legal Name (Private)</div>
+                <div className="text-[15px] font-semibold text-[#30102F]">
+                  {verifStatus.verifiedLegalName || verifStatus.ninVerifiedName}
+                </div>
+                <p className="text-[12px] text-[#716B7B]">
+                  Stored separately from your display name ({fullName}). Never shared publicly.
+                </p>
+                {verifStatus.ninStatus === 'verified' && !verifStatus.ninMismatchReported && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={confirmingNin}
+                      onClick={() => void handleConfirmVerifiedLegalName()}
+                      className="px-3.5 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] text-white text-xs font-semibold min-h-[38px]"
+                    >
+                      {confirmingNin ? 'Confirming...' : 'Confirm Legal Name'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowMismatchBox((v) => !v)}
+                      className="px-3.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[#C53030] text-xs font-medium min-h-[38px]"
+                    >
+                      Report a mismatch
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {ninProviderConfigured === false && verifStatus?.ninStatus !== 'verified' && (
+              <div className="text-[13px] text-[#92400E] flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Live NIMC verification provider is currently Not Configured in this environment.
+              </div>
+            )}
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                <div className="text-[11px] text-[#716B7B]">NIN Verification</div>
-                <div className="font-semibold text-[#211B2B] capitalize mt-0.5">
-                  {(verifStatus?.ninStatus || 'not_started').replace(/_/g, ' ')}
-                </div>
-                <div className="font-mono text-[11px] text-[#716B7B]">
-                  {verifStatus?.ninMasked || 'Not submitted'}
-                </div>
-                {verifStatus?.ninVerifiedName && (
-                  <div className="text-[11px] text-[#238653] font-medium mt-1">
-                    Verified Name: {verifStatus.ninVerifiedName}
-                  </div>
-                )}
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                <div className="text-[11px] text-[#716B7B]">Live Camera Liveness</div>
-                <div className="font-semibold text-[#211B2B] capitalize mt-0.5">
-                  {(verifStatus?.livenessStatus || 'not_started').replace(/_/g, ' ')}
-                </div>
-                {livenessProviderConfigured === false && (
-                  <div className="text-[11px] text-[#B45309] font-medium mt-0.5">
-                    Provider status: Not configured
-                  </div>
-                )}
-              </div>
-              <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                <div className="text-[11px] text-[#716B7B]">Biometric Facial Match</div>
-                <div className="font-semibold text-[#211B2B] capitalize mt-0.5">
-                  {(verifStatus?.faceMatchStatus || 'not_performed').replace(/_/g, ' ')}
-                </div>
-              </div>
+          {showMismatchBox && (
+            <div className="p-4 rounded-xl bg-[#FFF5F5] border border-[#FED7D7] space-y-2.5">
+              <label htmlFor="nin-mismatch-note" className="block text-[13px] font-medium text-[#C53030]">
+                Explain the identity mismatch
+              </label>
+              <input
+                id="nin-mismatch-note"
+                type="text"
+                value={mismatchReason}
+                onChange={(e) => setMismatchReason(e.target.value)}
+                placeholder="e.g. Returned legal name does not belong to me"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#FED7D7] bg-white text-[15px] text-[#30102F]"
+              />
+              <button
+                type="button"
+                disabled={reportingMismatch}
+                onClick={() => void handleReportNinMismatch()}
+                className="px-4 py-2.5 rounded-xl bg-[#C53030] text-white text-xs font-semibold min-h-[40px]"
+              >
+                {reportingMismatch ? 'Submitting...' : 'Submit Mismatch Report'}
+              </button>
             </div>
+          )}
 
-            <form
-              onSubmit={handleSubmitCustomerNin}
-              className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-3"
+          {verifFeedback && (
+            <div
+              role="status"
+              className={`p-3.5 rounded-xl border text-[13px] font-medium ${
+                verifFeedback.tone === 'error'
+                  ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                  : verifFeedback.tone === 'warn'
+                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                  : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#30102F]'
+              }`}
             >
-              <div className="text-[11px] text-[#4A4356] leading-relaxed">
-                <strong>Why NIN is required:</strong> UrPlug submits your 11-digit NIN server-side to an authorised Nigerian NIMC verification provider to confirm identity and detect duplicate fraud accounts. Plaintext NIN is never shown in ordinary logs or directories.
+              {verifFeedback.text}
+            </div>
+          )}
+
+          {verifStatus?.ninStatus !== 'verified' && (
+            <form onSubmit={handleSubmitCustomerNin} className="p-4 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] space-y-3.5">
+              <div>
+                <h3 className="text-[16px] font-semibold text-[#30102F]">Verify your identity</h3>
+                <p className="text-[13px] text-[#716B7B] mt-1 leading-relaxed">
+                  Optional unless you place an order of {formatNaira(ninThresholdNaira)} or above. Your 11-digit NIN is encrypted at rest and checked with an authorised NIMC verification partner solely to confirm legal name identity and prevent duplicate-account fraud.
+                </p>
               </div>
-              <label className="flex items-start gap-2 text-[11px] text-[#24212B] cursor-pointer">
+
+              <label className="flex items-start gap-2.5 text-[13px] text-[#30102F] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={ninConsentChecked}
                   onChange={(e) => setNinConsentChecked(e.target.checked)}
-                  className="mt-0.5 accent-[#A981FF]"
+                  className="mt-1 accent-[#A981FF] shrink-0"
                 />
                 <span>
-                  I consent to UrPlug verifying my NIN against authorised identity records under NDPA rules and returning my verified legal name for confirmation.
+                  I consent to UrPlug processing my NIN under NDPA privacy rules strictly for identity verification and returning my masked NIN reference and verified legal name.
                 </span>
               </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={11}
-                  required
-                  value={ninInput}
-                  onChange={(e) => setNinInput(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Enter 11-digit NIN"
-                  className="flex-1 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white font-mono"
-                />
-                <button
-                  type="submit"
-                  disabled={submittingNin || ninInput.length !== 11 || !ninConsentChecked}
-                  className="px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-semibold whitespace-nowrap"
-                >
-                  {submittingNin ? 'Verifying...' : 'Verify NIN'}
-                </button>
+
+              <div>
+                <label htmlFor="profile-nin-input" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
+                  National Identification Number (NIN)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    id="profile-nin-input"
+                    type={ninMaskedPreview ? 'password' : 'text'}
+                    inputMode="numeric"
+                    maxLength={11}
+                    required
+                    value={ninInput}
+                    onBlur={() => {
+                      if (ninInput.length === 11) setNinMaskedPreview(true);
+                    }}
+                    onFocus={() => setNinMaskedPreview(false)}
+                    onChange={(e) => setNinInput(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                    placeholder="11-digit NIN (e.g. 01234567890)"
+                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-white font-mono text-[16px] text-[#30102F] min-h-[46px]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submittingNin || ninInput.length !== 11 || !ninConsentChecked}
+                    className="px-5 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-[15px] font-semibold whitespace-nowrap min-h-[46px]"
+                  >
+                    {submittingNin ? 'Verifying...' : 'Verify my identity'}
+                  </button>
+                </div>
               </div>
             </form>
+          )}
+        </div>
+      )}
 
-            {/* Camera-Only Liveness Container — ZERO file upload inputs inside */}
-            <div
-              data-testid="camera-only-liveness-box"
-              className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-[#211B2B]">
-                  Live Camera Verification
-                </span>
-                <span className="text-[11px] text-[#716B7B]">
-                  {livenessProviderConfigured === false
-                    ? 'Provider not configured · Camera-only · Expiring session'
-                    : 'Camera-only · Single-use expiring session'}
-                </span>
-              </div>
-
-              <p className="p-2.5 rounded-lg bg-white border border-[#EAE6F0] text-[11px] text-[#24212B] leading-relaxed">
-                To help protect your account, we need to confirm that you are a real person. Please complete a quick live camera check.
-              </p>
-
-              <label className="flex items-start gap-2 text-[11px] text-[#211B2B] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={livenessConsentChecked}
-                  onChange={(e) => setLivenessConsentChecked(e.target.checked)}
-                  className="mt-0.5 accent-[#A981FF]"
-                />
-                <span>
-                  I have read and agree to the{' '}
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await fetchLegalDocumentApi('biometric-verification-notice');
-                      setBiometricModal({
-                        title: res.data?.document?.title || 'Biometric Verification Notice',
-                        markdown:
-                          res.data?.activeVersion?.markdownContent ||
-                          '# Biometric Verification Notice\n\nLive camera facial liveness confirms you are physically present.',
-                      });
-                    }}
-                    className="font-semibold text-[#5B37B7] underline hover:text-[#A981FF]"
-                  >
-                    Biometric Verification Notice
-                  </button>{' '}
-                  and consent to a real-time camera liveness check.
-                </span>
-              </label>
-
-              <label className="flex items-start gap-2 text-[11px] text-[#4A4356] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={saveLivenessAvatar}
-                  onChange={(e) => setSaveLivenessAvatar(e.target.checked)}
-                  className="mt-0.5 accent-[#A981FF]"
-                />
-                <span>
-                  Optional: Save this live capture as my private profile photo (leave unchecked to verify liveness without storing an avatar).
-                </span>
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-white border border-[#EAE6F0] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={blinkChecked}
-                    onChange={(e) => setBlinkChecked(e.target.checked)}
-                    className="accent-[#A981FF]"
-                  />
-                  <span>I blinked naturally facing camera</span>
-                </label>
-                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-white border border-[#EAE6F0] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={headTurnChecked}
-                    onChange={(e) => setHeadTurnChecked(e.target.checked)}
-                    className="accent-[#A981FF]"
-                  />
-                  <span>I turned my head slightly left &amp; right</span>
-                </label>
-              </div>
-
-              {cameraError && (
-                <div className="p-2.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
-                  {cameraError}
-                </div>
-              )}
-
-              {cameraOpen && (
-                <div className="space-y-2">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    className="w-full max-w-xs rounded-xl border border-[#EAE6F0] bg-black aspect-video object-cover"
-                  />
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={submittingSelfie}
-                      onClick={() => void handleCaptureCameraSelfie()}
-                      className="px-3.5 py-2 rounded-xl bg-[#A981FF] text-white font-semibold"
-                    >
-                      {submittingSelfie ? 'Verifying...' : 'Capture & Complete Liveness'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        stopCamera();
-                        if (livenessNonce) {
-                          await cancelLivenessSessionApi({
-                            nonceToken: livenessNonce,
-                            reason: 'User cancelled live camera verification',
-                          });
-                          setLivenessNonce(null);
-                          setVerifFeedback({
-                            tone: 'warn',
-                            text: 'Live camera verification cancelled.',
-                          });
-                        }
-                      }}
-                      className="px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white text-[#716B7B]"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                {!cameraOpen && (
-                  <button
-                    type="button"
-                    disabled={!livenessConsentChecked}
-                    onClick={() => void handleOpenCamera()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#211B2B] disabled:opacity-50 text-white font-semibold"
-                  >
-                    <Camera className="w-4 h-4 text-[#D0BCFC]" />
-                    Start Camera Verification
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setShowManualLivenessForm((v) => !v)}
-                  className="text-[11px] font-medium text-[#5B37B7] hover:underline"
-                >
-                  Camera unavailable? Request manual review
-                </button>
-              </div>
-
-              {showManualLivenessForm && (
-                <div className="p-3 rounded-xl bg-white border border-[#EAE6F0] space-y-2">
-                  <div className="text-[11px] text-[#4A4356]">
-                    If your device has no working camera, request a manual compliance review instead of uploading gallery photos.
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={manualLivenessReason}
-                      onChange={(e) => setManualLivenessReason(e.target.value)}
-                      placeholder="Explain camera issue (min 6 characters)..."
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC]"
-                    />
-                    <button
-                      type="button"
-                      disabled={manualLivenessReason.trim().length < 6}
-                      onClick={async () => {
-                        const res = await requestLivenessManualFallbackApi({
-                          subjectRole: 'customer',
-                          reason: manualLivenessReason.trim(),
-                        });
-                        if (!res.ok) {
-                          setVerifFeedback({ tone: 'error', text: res.error || 'Could not queue manual review.' });
-                          return;
-                        }
-                        setManualLivenessReason('');
-                        setShowManualLivenessForm(false);
-                        setVerifFeedback({
-                          tone: 'info',
-                          text: res.data?.message || 'Account queued for manual verification review.',
-                        });
-                        await loadVerificationStatus();
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#24212B] disabled:opacity-50 text-white font-medium"
-                    >
-                      Submit Request
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Voluntary Profile Avatar Upload (Clearly separated outside facial liveness) */}
-            <div className="p-3 rounded-xl bg-white border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-2.5">
-              <div>
-                <div className="font-medium text-[#211B2B]">
-                  Optional Profile Photo (Separate from Liveness Verification)
-                </div>
-                <div className="text-[11px] text-[#716B7B]">
-                  {verifStatus?.profileAvatarFileId
-                    ? 'Private profile photo saved.'
-                    : 'Uploading a profile photo does not replace live camera verification.'}
-                </div>
-              </div>
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] hover:border-[#A981FF] cursor-pointer font-medium text-[#4A4356]">
-                <Upload className="w-3.5 h-3.5 text-[#A981FF]" />
-                {uploadingAvatar ? 'Saving Photo...' : 'Upload Profile Photo (Optional)'}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(e) => void handleUploadVoluntaryAvatar(e)}
-                  className="hidden"
-                />
-              </label>
-            </div>
+      {/* NOTIFICATIONS & PREFERENCES (Dedicated Sub-Page — Day & Month Birthday Only + Marketing) */}
+      {subScreen === 'notifications_preferences' && (
+        <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#30102F] flex items-center gap-2">
+              <Cake className="w-5 h-5 text-[#A981FF]" />
+              Notifications and Preferences
+            </h2>
+            <p className="text-[13px] text-[#716B7B] mt-1">
+              UrPlug never collects or stores your birth year. Select your birth month and day for annual Lagos-timezone birthday greetings.
+            </p>
           </div>
 
-          {/* Privacy-Preserving Birthday Preferences (Day + Month ONLY — never Birth Year) */}
-          <form onSubmit={handleSaveBirthday} className="pt-5 border-t border-[#EAE6F0] space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-                <Cake className="w-4 h-4 text-[#A981FF]" />
-                Birthday Notifications &amp; Preferences (Day &amp; Month Only)
-              </h3>
-              <p className="text-[#716B7B] mt-0.5">
-                UrPlug never collects or stores your birth year. Choose only your birth month and day for annual Lagos-timezone birthday greetings. Marketing opt-in is managed separately.
-              </p>
+          {birthdayFeedback && (
+            <div
+              role="status"
+              className={`p-3.5 rounded-xl border text-[13px] font-medium ${
+                birthdayFeedback.tone === 'error'
+                  ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                  : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#30102F]'
+              }`}
+            >
+              {birthdayFeedback.text}
             </div>
+          )}
 
-            {birthdayFeedback && (
-              <div
-                role="status"
-                className={`p-3 rounded-xl border font-medium ${
-                  birthdayFeedback.tone === 'error'
-                    ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
-                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
-                }`}
-              >
-                {birthdayFeedback.text}
-              </div>
-            )}
-
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBirthdayFeedback(null);
+              setSavingBirthday(true);
+              try {
+                const dayVal = birthDayDraft === '' ? null : Number(birthDayDraft);
+                const monthVal = birthMonthDraft === '' ? null : Number(birthMonthDraft);
+                const res = await updateBirthdayPrefsApi({
+                  birthDay: dayVal,
+                  birthMonth: monthVal,
+                  birthdayOptIn: birthdayOptInDraft,
+                  marketingOptIn: marketingOptInDraft,
+                });
+                if (!res.ok) {
+                  setBirthdayFeedback({
+                    tone: 'error',
+                    text: res.error || 'Could not update notification preferences.',
+                  });
+                  return;
+                }
+                setBirthdayFeedback({
+                  tone: 'info',
+                  text: 'Notification preferences saved (day and month only).',
+                });
+                await loadVerificationStatus();
+                onProfileSync?.();
+              } finally {
+                setSavingBirthday(false);
+              }
+            }}
+            className="space-y-4"
+          >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="profile-birth-month" className="block font-medium text-[#211B2B] mb-1">
+                <label htmlFor="profile-birth-month" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
                   Birth Month
                 </label>
                 <select
                   id="profile-birth-month"
                   value={birthMonthDraft}
-                  onChange={(e) =>
-                    setBirthMonthDraft(e.target.value ? Number(e.target.value) : '')
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-sm text-[#211B2B]"
+                  onChange={(e) => setBirthMonthDraft(e.target.value ? Number(e.target.value) : '')}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
                 >
                   <option value="">Not set</option>
                   {[
@@ -1632,16 +1632,14 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 </select>
               </div>
               <div>
-                <label htmlFor="profile-birth-day" className="block font-medium text-[#211B2B] mb-1">
+                <label htmlFor="profile-birth-day" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
                   Birth Day
                 </label>
                 <select
                   id="profile-birth-day"
                   value={birthDayDraft}
-                  onChange={(e) =>
-                    setBirthDayDraft(e.target.value ? Number(e.target.value) : '')
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-sm text-[#211B2B]"
+                  onChange={(e) => setBirthDayDraft(e.target.value ? Number(e.target.value) : '')}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
                 >
                   <option value="">Not set</option>
                   {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
@@ -1653,145 +1651,73 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 text-[#4A4356] cursor-pointer">
+            <div className="space-y-2.5">
+              <label className="flex items-center gap-2.5 text-[14px] text-[#30102F] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={birthdayOptInDraft}
                   onChange={(e) => setBirthdayOptInDraft(e.target.checked)}
                   className="accent-[#A981FF]"
                 />
-                <span>Opt in to receive an UrPlug birthday greeting on my special day</span>
+                <span>Receive an UrPlug birthday greeting on my special day</span>
               </label>
-              <label className="flex items-center gap-2 text-[#4A4356] cursor-pointer">
+              <label className="flex items-center gap-2.5 text-[14px] text-[#30102F] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={marketingOptInDraft}
                   onChange={(e) => setMarketingOptInDraft(e.target.checked)}
                   className="accent-[#A981FF]"
                 />
-                <span>Opt in to seasonal deals and promotional updates (separate from birthday greetings)</span>
+                <span>Receive verified deal alerts and seasonal promotions</span>
               </label>
             </div>
 
             <button
               type="submit"
               disabled={savingBirthday}
-              className="px-4 py-2.5 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white font-semibold"
+              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 text-white text-[15px] font-semibold min-h-[46px]"
             >
-              {savingBirthday ? 'Saving Birthday Preferences...' : 'Save Birthday & Alert Preferences'}
+              {savingBirthday ? 'Saving...' : 'Save Preferences'}
             </button>
           </form>
+        </div>
+      )}
 
-          {/* Non-Withdrawable Promotional Credits & Referral Rewards */}
-          <div className="pt-5 border-t border-[#EAE6F0] space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-                <Gift className="w-4 h-4 text-[#A981FF]" />
-                Promotional Credits &amp; Referral Rewards
-              </h3>
-              <p className="text-[#716B7B] mt-0.5">
-                Promotional, cashback, birthday, and referral credits are checkout-only and non-withdrawable.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                <div className="text-[11px] text-[#716B7B]">Available Checkout Credits</div>
-                <div className="text-base font-bold text-[#211B2B] tabular-nums mt-0.5">
-                  {formatNaira(promoCreditsSummary?.activeTotalNaira || 0)}
-                </div>
-                <div className="text-[11px] text-[#7E4EF2] mt-0.5">
-                  Apply directly at checkout (non-withdrawable)
-                </div>
-              </div>
-              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                <div className="text-[11px] text-[#716B7B]">Your Referral Code</div>
-                <div className="text-base font-bold font-mono text-[#211B2B] mt-0.5">
-                  {referralOverview?.referralCode || 'Sign in to view'}
-                </div>
-                <div className="text-[11px] text-[#716B7B] mt-0.5">
-                  Qualified referrals: {(referralOverview?.referralsMade || []).filter((r) => r.status === 'qualified').length}
-                </div>
-              </div>
-            </div>
-
-            {referralOverview && !referralOverview.referredByClaim && (
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={referralCodeDraft}
-                  onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
-                  placeholder="Have a friend's referral code (e.g. UR-XXXXXX)?"
-                  className="flex-1 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] uppercase font-mono text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    setReferralFeedback(null);
-                    const res = await applyReferralCodeApi(referralCodeDraft.trim());
-                    if (!res.ok) {
-                      setReferralFeedback({ tone: 'error', text: res.error || 'Invalid referral code.' });
-                      return;
-                    }
-                    setReferralCodeDraft('');
-                    setReferralFeedback({
-                      tone: 'info',
-                      text: `Referral code ${res.data?.claim.referralCode} linked! Credits unlock after your qualifying purchase.`,
-                    });
-                    await loadVerificationStatus();
-                  }}
-                  disabled={!referralCodeDraft.trim()}
-                  className="px-4 py-2 rounded-xl bg-[#211B2B] disabled:opacity-40 text-white font-semibold"
-                >
-                  Apply Code
-                </button>
-              </div>
-            )}
-
-            {referralFeedback && (
-              <div
-                className={`p-2.5 rounded-xl border text-[11px] font-medium ${
-                  referralFeedback.tone === 'error'
-                    ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
-                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
-                }`}
-              >
-                {referralFeedback.text}
-              </div>
-            )}
+      {/* PRIVACY & DATA RIGHTS (NDPA Dedicated Sub-Page) */}
+      {subScreen === 'privacy_rights' && (
+        <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#30102F] flex items-center gap-2">
+              <FileText className="w-5 h-5 text-[#A981FF]" />
+              Privacy and Data Rights (NDPA)
+            </h2>
+            <p className="text-[13px] text-[#716B7B] mt-1">
+              Request access, correction, deletion, restriction, or withdraw consent regarding your personal data.
+            </p>
           </div>
 
-          {/* NDPA Privacy & Data Rights Requests */}
-          <div className="pt-5 border-t border-[#EAE6F0] space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#A981FF]" />
-                Your Data &amp; Privacy Rights (NDPA)
-              </h3>
-              <p className="text-[#716B7B] mt-0.5">
-                Request access, correction, deletion, restriction, or withdraw consent regarding your personal data.
-              </p>
+          {privacyFeedback && (
+            <div
+              className={`p-3.5 rounded-xl border text-[13px] font-medium ${
+                privacyFeedback.tone === 'error'
+                  ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                  : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#30102F]'
+              }`}
+            >
+              {privacyFeedback.text}
             </div>
+          )}
 
-            {privacyFeedback && (
-              <div
-                className={`p-2.5 rounded-xl border font-medium ${
-                  privacyFeedback.tone === 'error'
-                    ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
-                    : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#211B2B]'
-                }`}
-              >
-                {privacyFeedback.text}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="space-y-3">
+            <div>
+              <label htmlFor="privacy-req-type" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
+                Request Type
+              </label>
               <select
-                aria-label="Privacy request type"
+                id="privacy-req-type"
                 value={privacyReqType}
                 onChange={(e) => setPrivacyReqType(e.target.value as PrivacyRightsRequestDto['requestType'])}
-                className="px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F] min-h-[46px]"
               >
                 <option value="access">Access My Data</option>
                 <option value="correction">Correct Personal Data</option>
@@ -1800,12 +1726,18 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 <option value="withdraw_consent">Withdraw Consent</option>
                 <option value="objection">Object to Processing</option>
               </select>
-              <input
-                type="text"
+            </div>
+            <div>
+              <label htmlFor="privacy-req-details" className="block text-[13px] font-medium text-[#30102F] mb-1.5">
+                Details
+              </label>
+              <textarea
+                id="privacy-req-details"
+                rows={3}
                 value={privacyReqDetails}
                 onChange={(e) => setPrivacyReqDetails(e.target.value)}
-                placeholder="Describe your privacy request (8+ chars)..."
-                className="sm:col-span-2 px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
+                placeholder="Describe your privacy request (at least 8 characters)..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-[16px] text-[#30102F]"
               />
             </div>
             <button
@@ -1828,31 +1760,113 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                 });
                 await loadVerificationStatus();
               }}
-              className="px-4 py-2 rounded-xl bg-[#24212B] disabled:opacity-40 text-white font-semibold"
+              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-40 text-white text-[15px] font-semibold min-h-[46px]"
             >
               Submit Privacy Request
             </button>
+          </div>
 
-            {privacyRequests.length > 0 && (
-              <div className="space-y-1.5 pt-2">
-                {privacyRequests.slice(0, 4).map((pr) => (
-                  <div key={pr.id} className="p-2.5 rounded-lg bg-[#FAF9FC] border border-[#EAE6F0] flex items-center justify-between gap-2">
-                    <span className="capitalize font-medium text-[#211B2B]">
-                      {pr.requestType.replace(/_/g, ' ')}
-                    </span>
-                    <span className="text-[11px] font-semibold text-[#5B37B7] capitalize">
-                      {pr.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                ))}
+          {privacyRequests.length > 0 && (
+            <div className="space-y-2 pt-3 border-t border-[#EAE6F0]">
+              {privacyRequests.slice(0, 6).map((pr) => (
+                <div key={pr.id} className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] flex items-center justify-between gap-2 text-[13px]">
+                  <span className="capitalize font-medium text-[#30102F]">
+                    {pr.requestType.replace(/_/g, ' ')}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#D0BCFC] text-[#30102F] text-xs font-semibold capitalize">
+                    {pr.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* REWARDS (Only rendered when meaningful promotional credits or referral data exist) */}
+      {subScreen === 'rewards' && hasMeaningfulRewards && (
+        <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 sm:p-6 space-y-4">
+          <div>
+            <h2 className="text-[18px] sm:text-[20px] font-semibold text-[#30102F] flex items-center gap-2">
+              <Gift className="w-5 h-5 text-[#A981FF]" />
+              Promotional Credits &amp; Referral Rewards
+            </h2>
+            <p className="text-[13px] text-[#716B7B] mt-1">
+              Promotional, cashback, and referral credits apply directly at checkout and are non-withdrawable.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+              <div className="text-xs text-[#716B7B]">Available Checkout Credits</div>
+              <div className="text-xl font-semibold text-[#30102F] tabular-nums mt-1">
+                {formatNaira(promoCreditsSummary?.activeTotalNaira || 0)}
+              </div>
+            </div>
+            {referralOverview?.referralCode && (
+              <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0]">
+                <div className="text-xs text-[#716B7B]">Referral Code</div>
+                <div className="text-lg font-bold font-mono text-[#30102F] mt-1">
+                  {referralOverview.referralCode}
+                </div>
+                <div className="text-xs text-[#716B7B] mt-0.5">
+                  Qualified referrals: {referralOverview.referralsMade.filter((r) => r.status === 'qualified').length}
+                </div>
               </div>
             )}
           </div>
+
+          {referralOverview && !referralOverview.referredByClaim && (
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={referralCodeDraft}
+                onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
+                placeholder="Enter referral code (e.g. UR-XXXXXX)"
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] uppercase font-mono text-[15px] min-h-[46px]"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  setReferralFeedback(null);
+                  const res = await applyReferralCodeApi(referralCodeDraft.trim());
+                  if (!res.ok) {
+                    setReferralFeedback({ tone: 'error', text: res.error || 'Invalid referral code.' });
+                    return;
+                  }
+                  setReferralCodeDraft('');
+                  setReferralFeedback({
+                    tone: 'info',
+                    text: `Referral code ${res.data?.claim.referralCode} linked!`,
+                  });
+                  await loadVerificationStatus();
+                }}
+                disabled={!referralCodeDraft.trim()}
+                className="px-5 py-2.5 rounded-xl bg-[#A981FF] disabled:opacity-40 text-white text-[15px] font-semibold min-h-[46px]"
+              >
+                Apply Code
+              </button>
+            </div>
+          )}
+
+          {referralFeedback && (
+            <div
+              className={`p-3 rounded-xl border text-[13px] font-medium ${
+                referralFeedback.tone === 'error'
+                  ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                  : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#30102F]'
+              }`}
+            >
+              {referralFeedback.text}
+            </div>
+          )}
         </div>
       )}
 
       {/* DELIVERY ADDRESSES */}
       {subScreen === 'addresses' && (
+        <div className="space-y-4">
+          <CustomerDeliveryPreferencesCard isAuthenticated />
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-5 space-y-4 text-xs">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-[#211B2B]">Delivery Addresses</h2>
@@ -1934,6 +1948,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
               </div>
             ))}
           </div>
+        </div>
         </div>
       )}
 
@@ -2368,7 +2383,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
           <div>
             <h2 className="text-base font-semibold text-[#24212B]">Payments, Refunds &amp; Receipts</h2>
             <p className="text-[#716B7B] mt-0.5">
-              UrPlug processes card, bank transfer, and USSD checkouts via verified Paystack sessions. Raw card numbers or bank credentials are never stored locally.
+              UrPlug processes card and bank transfer checkouts via verified Bachs sessions. Raw card numbers or bank credentials are never stored locally.
             </p>
           </div>
 
@@ -2390,7 +2405,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
             <h3 className="font-semibold text-[#24212B]">Order Payment Receipts &amp; Holds ({orders.length})</h3>
             {orders.length === 0 ? (
               <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] text-[#716B7B]">
-                No completed payments or receipts yet. Verified Paystack checkout references and payment hold statuses appear here once you place an order.
+                No completed payments or receipts yet. Verified Bachs checkout references and payment hold statuses appear here once you place an order.
               </div>
             ) : (
               orders.map((ord) => {
@@ -2831,7 +2846,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                     <button
                       type="button"
                       onClick={() =>
-                        setBiometricModal({
+                        setLegalDocModal({
                           title: `${doc.title} (v${active.versionNumber})`,
                           markdown: active.markdownContent,
                         })
@@ -2981,26 +2996,26 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
           </div>
         </div>
       )}
-      {biometricModal && (
+      {legalDocModal && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={biometricModal.title}
-          className="fixed inset-0 z-[60] bg-[#24212B]/60 flex items-center justify-center p-4"
+          aria-label={legalDocModal.title}
+          className="fixed inset-0 z-[70] bg-[#24212B]/60 flex items-center justify-center p-4"
         >
           <div className="bg-white rounded-2xl border border-[#EAE6F0] max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-lg">
             <div className="px-5 py-4 border-b border-[#EAE6F0] flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#211B2B]">{biometricModal.title}</h3>
+              <h3 className="text-sm font-semibold text-[#30102F]">{legalDocModal.title}</h3>
               <button
                 type="button"
-                onClick={() => setBiometricModal(null)}
+                onClick={() => setLegalDocModal(null)}
                 className="p-1.5 rounded-lg border border-[#EAE6F0] text-[#716B7B]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 overflow-y-auto flex-1 bg-[#FAF8F4]">
-              <LegalMarkdownViewer markdown={biometricModal.markdown} />
+              <LegalMarkdownViewer markdown={legalDocModal.markdown} />
             </div>
           </div>
         </div>

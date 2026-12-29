@@ -16,13 +16,23 @@ import {
   Upload,
 } from 'lucide-react';
 import { SellerVerificationState, VendorSocialLink } from '../../types/marketplace';
-import { normalizeSocialUrl } from '../../utils/marketplace';
+import {
+  SocialAccountFieldErrors,
+  SocialAccountFormEntry,
+  SocialAccountsFields,
+} from '../common/SocialAccountsFields';
+import {
+  isSafePublicSocialHref,
+  normalizeSocialPlatformName,
+  validateTwoDistinctSocialAccounts,
+} from '../../utils/socialVerification';
 import {
   cancelLivenessSessionApi,
   completeLivenessSessionApi,
   createLivenessSessionApi,
   fetchLegalDocumentApi,
   fetchMyVendorApplicationApi,
+  fetchNigerianBanksApi,
   fetchVendorOnboardingStatusApi,
   fetchVerificationStatusApi,
   getAuthSessionToken,
@@ -51,16 +61,7 @@ interface PendingSellerViewProps {
   }) => void;
 }
 
-const PLATFORMS: VendorSocialLink['platform'][] = [
-  'Instagram',
-  'Facebook',
-  'TikTok',
-  'X (Twitter)',
-  'Website',
-  'LinkedIn',
-];
-
-const NIGERIAN_PAYSTACK_BANKS: Array<{ code: string; name: string }> = [
+const NIGERIAN_BANKS_FALLBACK: Array<{ code: string; name: string }> = [
   { code: '058', name: 'Guaranty Trust Bank (GTBank)' },
   { code: '044', name: 'Access Bank' },
   { code: '057', name: 'Zenith Bank' },
@@ -151,29 +152,36 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
 
   // Step 3: Payout Bank NUBAN
+  const [bankDirectory, setBankDirectory] = useState<Array<{ code: string; name: string }>>(
+    NIGERIAN_BANKS_FALLBACK
+  );
   const [selectedBankCode, setSelectedBankCode] = useState('058');
   const [accountNumberInput, setAccountNumberInput] = useState('');
   const [verifyingBank, setVerifyingBank] = useState(false);
 
-  // Step 4: Business Social Links & Resubmit
-  const [platform1, setPlatform1] = useState<VendorSocialLink['platform']>(
-    verificationState.socialLinks?.[0]?.platform || 'Instagram'
-  );
-  const [handle1, setHandle1] = useState(
-    verificationState.socialLinks?.[0]?.handleOrUrl || ''
-  );
-  const [platform2, setPlatform2] = useState<VendorSocialLink['platform']>(
-    verificationState.socialLinks?.[1]?.platform || 'Facebook'
-  );
-  const [handle2, setHandle2] = useState(
-    verificationState.socialLinks?.[1]?.handleOrUrl || ''
-  );
-  const [useAltManual, setUseAltManual] = useState(
-    Boolean(verificationState.alternativeManualVerification)
-  );
-  const [altReason, setAltReason] = useState(
-    verificationState.alternativeManualReason || ''
-  );
+  useEffect(() => {
+    void fetchNigerianBanksApi().then((res) => {
+      if (res.ok && res.data?.banks && res.data.banks.length > 0) {
+        setBankDirectory(res.data.banks);
+      }
+    });
+  }, []);
+
+  // Step 4: Business Social Links & Resubmit (mandatory two distinct platforms)
+  const [socialAccount1, setSocialAccount1] = useState<SocialAccountFormEntry>({
+    platform: normalizeSocialPlatformName(verificationState.socialLinks?.[0]?.platform) || 'Instagram',
+    value: verificationState.socialLinks?.[0]?.handleOrUrl || '',
+  });
+  const [socialAccount2, setSocialAccount2] = useState<SocialAccountFormEntry>({
+    platform: (() => {
+      const p1 = normalizeSocialPlatformName(verificationState.socialLinks?.[0]?.platform) || 'Instagram';
+      const p2 = normalizeSocialPlatformName(verificationState.socialLinks?.[1]?.platform);
+      if (p2 && p2 !== p1) return p2;
+      return p1 === 'Facebook' ? 'TikTok' : 'Facebook';
+    })(),
+    value: verificationState.socialLinks?.[1]?.handleOrUrl || '',
+  });
+  const [socialFieldErrors, setSocialFieldErrors] = useState<SocialAccountFieldErrors>({});
   const [resubmitNote, setResubmitNote] = useState('');
   const [resubmitting, setResubmitting] = useState(false);
 
@@ -213,9 +221,21 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
       setVerificationStatus(verRes.data);
     }
     if (appRes.ok && appRes.data?.application) {
-      setVendorApplication(appRes.data.application);
-      setMoreInfoWebsite(appRes.data.application.websiteUrl || '');
-      setMoreInfoCacNumber(appRes.data.application.cacNumber || '');
+      const app = appRes.data.application;
+      setVendorApplication(app);
+      setMoreInfoWebsite(app.websiteUrl || '');
+      setMoreInfoCacNumber(app.cacNumber || '');
+      if (Array.isArray(app.socialLinks) && app.socialLinks.length > 0) {
+        const s1 = app.socialLinks[0];
+        const p1 = normalizeSocialPlatformName(s1?.platform) || 'Instagram';
+        setSocialAccount1({ platform: p1, value: s1?.submittedValue || s1?.handle || s1?.url || '' });
+        const s2 = app.socialLinks[1];
+        const p2 = normalizeSocialPlatformName(s2?.platform);
+        setSocialAccount2({
+          platform: p2 && p2 !== p1 ? p2 : p1 === 'Facebook' ? 'TikTok' : 'Facebook',
+          value: s2?.submittedValue || s2?.handle || s2?.url || '',
+        });
+      }
     }
     if (res.ok && res.data) {
       setOnboarding(res.data);
@@ -498,7 +518,7 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
   const handleVerifyBankNuban = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
-    const bank = NIGERIAN_PAYSTACK_BANKS.find((b) => b.code === selectedBankCode);
+    const bank = bankDirectory.find((b) => b.code === selectedBankCode);
     setVerifyingBank(true);
     try {
       const res = await verifyVendorBankNubanApi({
@@ -521,37 +541,67 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
     }
   };
 
-  const handleSaveSocials = (e: React.FormEvent) => {
+  const handleSaveSocials = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!onUpdateSocialVerification) return;
-    const links: VendorSocialLink[] = [];
-    if (handle1.trim()) {
-      links.push({
-        id: `soc-p1-${Date.now()}`,
-        platform: platform1,
-        handleOrUrl: handle1.trim(),
-        normalizedUrl: normalizeSocialUrl(platform1, handle1.trim()),
-        verified: false,
+    setFeedback(null);
+    const check = validateTwoDistinctSocialAccounts(socialAccount1, socialAccount2);
+    if (!check.valid || !check.accounts) {
+      setSocialFieldErrors(check.fieldErrors);
+      setFeedback({
+        tone: 'error',
+        text:
+          check.formError ||
+          'Please provide two active business social media accounts on two different platforms.',
+      });
+      return;
+    }
+    setSocialFieldErrors({});
+
+    if (vendorApplication && getAuthSessionToken()) {
+      setResubmitting(true);
+      try {
+        const res = await respondVendorMoreInfoApi(vendorApplication.id, {
+          responseNote:
+            resubmitNote.trim() ||
+            'Updated two-platform social media verification accounts for compliance review.',
+          socialAccounts: check.accounts.map((a) => ({
+            platform: a.platform,
+            value: a.submittedValue,
+          })),
+        });
+        if (!res.ok) {
+          setFeedback({
+            tone: 'error',
+            text: res.error || 'Could not update social verification details.',
+          });
+          return;
+        }
+        onUpdateSocialVerification?.({
+          socialLinks: check.accounts as VendorSocialLink[],
+          alternativeManualVerification: false,
+        });
+        setFeedback({
+          tone: 'info',
+          text: 'Both social media accounts have been saved and submitted for private verification review.',
+        });
+        await loadOnboardingStatus();
+        if (onRefreshState) await onRefreshState();
+      } finally {
+        setResubmitting(false);
+      }
+      return;
+    }
+
+    if (onUpdateSocialVerification) {
+      onUpdateSocialVerification({
+        socialLinks: check.accounts as VendorSocialLink[],
+        alternativeManualVerification: false,
+      });
+      setFeedback({
+        tone: 'info',
+        text: 'Both social media accounts have been updated for UrPlug compliance review.',
       });
     }
-    if (handle2.trim()) {
-      links.push({
-        id: `soc-p2-${Date.now()}`,
-        platform: platform2,
-        handleOrUrl: handle2.trim(),
-        normalizedUrl: normalizeSocialUrl(platform2, handle2.trim()),
-        verified: false,
-      });
-    }
-    onUpdateSocialVerification({
-      socialLinks: links,
-      alternativeManualVerification: useAltManual,
-      alternativeManualReason: useAltManual ? altReason.trim() : undefined,
-    });
-    setFeedback({
-      tone: 'info',
-      text: 'Business social verification details updated for UrPlug compliance review.',
-    });
   };
 
   const handleResubmitOnboarding = async () => {
@@ -1134,7 +1184,7 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
       </div>
 
       {biometricModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#1B1724]/55 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[70] bg-[#1B1724]/55 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-[#EAE6F0] max-w-2xl w-full max-h-[82vh] flex flex-col overflow-hidden">
             <div className="px-5 py-4 border-b border-[#EAE6F0] flex items-center justify-between gap-2">
               <div>
@@ -1172,7 +1222,7 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
               Step 3 · Corporate Payout Bank NUBAN Verification
             </h2>
             <p className="text-[#716B7B] mt-0.5">
-              Resolved via Paystack NUBAN lookup so settlements only disburse to a verified business bank account.
+              Resolved via Bachs Nigerian NUBAN lookup so daily payouts only disburse to a verified business bank account.
             </p>
           </div>
           {vendorRec?.payoutBankAccount?.verified && (
@@ -1191,7 +1241,7 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
               onChange={(e) => setSelectedBankCode(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
             >
-              {NIGERIAN_PAYSTACK_BANKS.map((b) => (
+              {bankDirectory.map((b) => (
                 <option key={b.code} value={b.code}>
                   {b.name}
                 </option>
@@ -1224,104 +1274,75 @@ export const PendingSellerView: React.FC<PendingSellerViewProps> = ({
 
       {/* Step 4: Social Presence & Compliance Resubmission */}
       <div className="bg-white rounded-2xl border border-[#EAE6F0] p-6 space-y-5 text-xs">
-        <form onSubmit={handleSaveSocials} className="space-y-3">
+        <form onSubmit={(e) => void handleSaveSocials(e)} className="space-y-3">
           <h2 className="text-sm font-semibold text-[#211B2B] flex items-center gap-1.5">
             <Globe className="w-4 h-4 text-[#A981FF]" />
-            Step 4 · Business Social Media Verification &amp; Resubmission
+            Step 4 · Social Media Verification &amp; Resubmission
           </h2>
 
           {verificationState.socialLinks && verificationState.socialLinks.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {verificationState.socialLinks.map((link) => (
-                <a
-                  key={link.id}
-                  href={link.normalizedUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]"
-                >
-                  <strong>{link.platform}:</strong> {link.handleOrUrl}
-                  <ExternalLink className="w-3 h-3 text-[#7E4EF2]" />
-                </a>
-              ))}
+              {verificationState.socialLinks.map((link) => {
+                const safeHref = isSafePublicSocialHref(link.normalizedUrl) ? link.normalizedUrl : null;
+                return safeHref ? (
+                  <a
+                    key={link.id}
+                    href={safeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]"
+                  >
+                    <strong>{link.platform}:</strong> {link.handle || link.handleOrUrl}
+                    <ExternalLink className="w-3 h-3 text-[#7E4EF2]" />
+                  </a>
+                ) : (
+                  <span
+                    key={link.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-[#211B2B]"
+                  >
+                    <strong>{link.platform}:</strong> {link.handle || link.handleOrUrl}
+                  </span>
+                );
+              })}
             </div>
           )}
 
-          {onUpdateSocialVerification && (
-            <div className="space-y-2.5 p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="flex gap-1.5">
-                  <select
-                    value={platform1}
-                    onChange={(e) => setPlatform1(e.target.value as VendorSocialLink['platform'])}
-                    className="px-2 py-2 rounded-xl border border-[#EAE6F0] bg-white"
-                  >
-                    {PLATFORMS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={handle1}
-                    onChange={(e) => setHandle1(e.target.value)}
-                    placeholder="@storehandle or URL"
-                    className="flex-1 px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
-                  />
-                </div>
-                <div className="flex gap-1.5">
-                  <select
-                    value={platform2}
-                    onChange={(e) => setPlatform2(e.target.value as VendorSocialLink['platform'])}
-                    className="px-2 py-2 rounded-xl border border-[#EAE6F0] bg-white"
-                  >
-                    {PLATFORMS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={handle2}
-                    onChange={(e) => setHandle2(e.target.value)}
-                    placeholder="@secondhandle or URL"
-                    className="flex-1 px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-white"
-                  />
-                </div>
-              </div>
+          <SocialAccountsFields
+            idPrefix="pending-vendor-social"
+            account1={socialAccount1}
+            account2={socialAccount2}
+            errors={socialFieldErrors}
+            disabled={resubmitting}
+            onChangeAccount1={(next) => {
+              setSocialAccount1(next);
+              if (socialFieldErrors.platform1 || socialFieldErrors.value1 || socialFieldErrors.platform2) {
+                setSocialFieldErrors((prev) => ({
+                  ...prev,
+                  platform1: undefined,
+                  value1: undefined,
+                  platform2: undefined,
+                }));
+              }
+            }}
+            onChangeAccount2={(next) => {
+              setSocialAccount2(next);
+              if (socialFieldErrors.platform2 || socialFieldErrors.value2) {
+                setSocialFieldErrors((prev) => ({
+                  ...prev,
+                  platform2: undefined,
+                  value2: undefined,
+                }));
+              }
+            }}
+          />
 
-              <label className="flex items-start gap-2 cursor-pointer text-[#4A4356]">
-                <input
-                  type="checkbox"
-                  checked={useAltManual}
-                  onChange={(e) => setUseAltManual(e.target.checked)}
-                  className="mt-0.5 accent-[#A981FF]"
-                />
-                <span>
-                  Request Alternative Manual Verification (e.g. physical plaza shopfront inspection or wholesale trade reference)
-                </span>
-              </label>
-
-              {useAltManual && (
-                <textarea
-                  rows={2}
-                  value={altReason}
-                  onChange={(e) => setAltReason(e.target.value)}
-                  placeholder="Describe your registered physical store address, plaza unit, or trade references..."
-                  className="w-full px-3 py-2 rounded-xl border border-[#EAE6F0] bg-white"
-                />
-              )}
-
-              <button
-                type="submit"
-                className="px-3.5 py-2 rounded-xl border border-[#A981FF] bg-white text-[#211B2B] font-semibold"
-              >
-                Save Social Verification Details
-              </button>
-            </div>
-          )}
+          <button
+            type="submit"
+            disabled={resubmitting}
+            className="px-4 py-2.5 rounded-xl border border-[#A981FF] bg-white hover:bg-[#FAF8F4] text-[#24212B] font-semibold disabled:opacity-50"
+          >
+            {resubmitting ? 'Saving...' : 'Save Social Media Verification Details'}
+          </button>
         </form>
 
         <div className="pt-4 border-t border-[#EAE6F0] space-y-3">

@@ -15,7 +15,7 @@ import { getOtpHmacSecret, isDemoModeAllowed } from './environment.ts';
 import {
   ALLOWED_AVATAR_MIME_TYPES,
   decodeBase64FilePayload,
-  resolveSafeUploadPath,
+  deleteStoredFileObject,
   storeFileAttachment,
 } from './fileStorage.ts';
 import { appendImmutableAuditLog } from './repository.ts';
@@ -475,8 +475,12 @@ export async function verifyNinWithProvider(params: {
   };
 
   if (finalStatus === 'verified') {
+    const resolvedLegalName = providerResult.verifiedName || params.fullName.toUpperCase();
     userPatch.ninVerifiedAt = new Date();
-    userPatch.ninVerifiedName = providerResult.verifiedName || params.fullName.toUpperCase();
+    userPatch.ninVerifiedName = resolvedLegalName;
+    userPatch.verifiedLegalName = resolvedLegalName;
+    userPatch.ninMismatchReported = false;
+    userPatch.ninMismatchNotes = null;
     userPatch.ninProviderRef = providerResult.providerReference || null;
   }
 
@@ -702,21 +706,45 @@ export async function requestCameraUnavailableManualReview(params: {
   reason: string;
 }): Promise<{ ok: boolean; statusCode: number; livenessStatus: CanonicalLivenessStatus; caseId: string; message: string }> {
   const cleanReason = String(params.reason || '').trim();
-  const caseId = `case-cam-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
-  const caseNumber = `CASE-${crypto.randomInt(100000, 999999)}`;
+  const subjectType = params.vendorId ? 'vendor' : 'user';
+  const subjectId = params.vendorId || params.uid;
 
-  await db.insert(investigationCases).values({
-    id: caseId,
-    caseNumber,
-    title: `Camera unavailable manual verification request (${params.subjectRole})`,
-    caseType: 'fraud_review',
-    severity: 'low',
-    status: 'open',
-    subjectType: params.vendorId ? 'vendor' : 'user',
-    subjectId: params.vendorId || params.uid,
-    openedByUid: params.uid,
-    summary: cleanReason || 'User requested manual identity verification because a live device camera was unavailable. No gallery upload was accepted.',
-  });
+  const existingOpen = await db
+    .select({ id: investigationCases.id, caseNumber: investigationCases.caseNumber })
+    .from(investigationCases)
+    .where(
+      and(
+        eq(investigationCases.subjectType, subjectType),
+        eq(investigationCases.subjectId, subjectId),
+        eq(investigationCases.status, 'open'),
+        eq(
+          investigationCases.title,
+          `Camera unavailable manual verification request (${params.subjectRole})`
+        )
+      )
+    )
+    .limit(1);
+
+  const caseId =
+    existingOpen[0]?.id || `case-cam-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+  const caseNumber = existingOpen[0]?.caseNumber || `CASE-${crypto.randomInt(100000, 999999)}`;
+
+  if (!existingOpen[0]) {
+    await db.insert(investigationCases).values({
+      id: caseId,
+      caseNumber,
+      title: `Camera unavailable manual verification request (${params.subjectRole})`,
+      caseType: 'manual_verification',
+      severity: 'low',
+      status: 'open',
+      subjectType,
+      subjectId,
+      openedByUid: params.uid,
+      summary:
+        cleanReason ||
+        'User requested manual identity verification because a live device camera was unavailable. No gallery upload was accepted.',
+    });
+  }
 
   await db.insert(identityVerificationAttempts).values({
     id: `idv-man-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
@@ -1275,10 +1303,9 @@ export async function runIdentityRetentionCleanup(): Promise<{
     if (activeOwner[0]) continue; // Keep explicitly consented active profile avatars
 
     try {
-      const diskPath = resolveSafeUploadPath(f.storageKey);
-      if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+      await deleteStoredFileObject(f.storageKey);
     } catch {
-      // Ignore filesystem error on cleanup
+      // Ignore storage deletion error on retention cleanup
     }
     await db.delete(fileAttachments).where(eq(fileAttachments.id, f.id));
     oldFilesPurged += 1;

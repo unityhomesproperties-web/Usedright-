@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="USB-C Power Delivery handshake and wattage negotiation safety diagram">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="150" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="139" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">FAST CHARGING</text>
+  <text x="232" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">How USB-C Power Delivery (PD) &amp; PPS Work Safely</text>
+  <text x="232" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Devices pull only negotiated wattage — certified cables &amp; surge protection matter</text>
+
+  <!-- Left: Charger Brick -->
+  <rect x="44" y="126" width="198" height="178" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="92" y="148" width="102" height="72" rx="12" fill="#24212B"/>
+  <text x="143" y="180" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">65W GaN</text>
+  <text x="143" y="200" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" fill="#D0BCFC">USB-C PD 3.0 + PPS</text>
+  <text x="143" y="248" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#24212B">Certified Adapter</text>
+  <text x="143" y="268" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#716B7B">Advertises supported</text>
+  <text x="143" y="284" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#716B7B">5V / 9V / 15V / 20V profiles</text>
+
+  <!-- Center: Digital Handshake -->
+  <line x1="242" y1="215" x2="558" y2="215" stroke="#A981FF" stroke-width="4"/>
+  <rect x="284" y="164" width="232" height="102" rx="14" fill="#F5F0FF" stroke="#A981FF" stroke-width="2"/>
+  <text x="400" y="192" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">Digital PD Handshake</text>
+  <text x="400" y="214" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Device requests its safe ceiling</text>
+  <rect x="314" y="226" width="172" height="26" rx="6" fill="#D0BCFC"/>
+  <text x="400" y="243" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" font-weight="700" fill="#30102F">e.g. Phone draws 25W from 65W</text>
+
+  <!-- Right: Target Devices -->
+  <rect x="558" y="126" width="198" height="178" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="578" y="156" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#24212B">Matched Wattages</text>
+  <rect x="578" y="170" width="158" height="32" rx="8" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="590" y="191" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#24212B">iPhone: 20W–30W PD</text>
+  <rect x="578" y="210" width="158" height="32" rx="8" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="590" y="231" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#24212B">Galaxy: 25W–45W PPS</text>
+  <rect x="578" y="250" width="158" height="32" rx="8" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="590" y="271" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#24212B">Laptops: 35W–140W PD</text>
+
+  <!-- Bottom Safety Split -->
+  <rect x="44" y="328" width="344" height="134" rx="16" fill="#FFFFFF" stroke="#A7F3D0" stroke-width="1.5"/>
+  <text x="68" y="358" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#166534">Check Cable Certification</text>
+  <text x="68" y="382" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• iPhone 14 &amp; earlier require MFi USB-C to Lightning</text>
+  <text x="68" y="404" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• 60W+ USB-C cables need rated conductors / E-Marker</text>
+  <text x="68" y="426" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Cheap unshielded cables overheat ports &amp; drop speed</text>
+
+  <rect x="412" y="328" width="344" height="134" rx="16" fill="#FFF8EB" stroke="#FCD34D" stroke-width="1.5"/>
+  <text x="436" y="358" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#92400E">Nigerian Power Transition Safety</text>
+  <text x="436" y="382" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#78350F">Always connect adapters through a working surge</text>
+  <text x="436" y="402" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#78350F">protector or stabilizer during NEPA / generator switchovers</text>
+  <text x="436" y="422" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#78350F">to protect both charger circuitry and phone charging ICs.</text>
+</svg>

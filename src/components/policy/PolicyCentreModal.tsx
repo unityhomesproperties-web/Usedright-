@@ -171,7 +171,7 @@ const normalizePolicySlug = (slug?: string): string | undefined => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search policies (e.g. Delivery Verification Code, 0.5%, Vendor Fee, Foreign-Used, Refund, Privacy)..."
+              placeholder="Search policies (e.g. Delivery Verification Code, Service Fee, Vendor Fee, Foreign-Used, Refund, Privacy)..."
               aria-label="Search UrPlug policies"
               className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC] text-xs sm:text-sm text-[#211B2B] placeholder-[#716B7B] focus:outline-none focus:border-[#A981FF] focus:bg-white"
             />

@@ -23,6 +23,10 @@ import {
   isDemoModeAllowed,
   resolveAppEnvironment,
 } from '../environment.ts';
+import {
+  createBachsCheckoutSession,
+  retrieveBachsCheckoutSession,
+} from '../bachsClient.ts';
 import { hasStaffPermission, isSuperAdminOrOwner, sanitizeListingForPublic } from '../governance.ts';
 import { encryptNinValue } from '../identityVerification.ts';
 import { emitRealtimeEvent } from '../realtimeHub.ts';
@@ -705,7 +709,7 @@ customiseRouter.post('/customise/requests/:id/pay', requireAuth(), async (req, r
       res.status(503).json({
         error:
           gatewayDecision.reason ||
-          'Online payment gateway is not configured in this environment. Real payments cannot be marked paid without Paystack confirmation.',
+          'Online payment gateway is not configured in this environment. Real payments cannot be marked paid without Bachs confirmation.',
       });
       return;
     }
@@ -740,57 +744,65 @@ customiseRouter.post('/customise/requests/:id/pay', requireAuth(), async (req, r
       return;
     }
 
-    // Live Paystack initialization / verification flow
-    const paystackSecret = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
+    // Live / Sandbox Bachs checkout session initialization & verification flow
     const reference = req.body?.verifyReference
       ? String(req.body.verifyReference)
-      : `UR-CUS-PSK-${Date.now()}-${crypto.randomInt(1000, 9999)}`;
+      : `UR-CUS-BCH-${Date.now()}-${crypto.randomInt(1000, 9999)}`;
 
-    if (req.body?.verifyReference) {
-      const vRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
-        headers: { Authorization: `Bearer ${paystackSecret}` },
-      });
-      const vData = (await vRes.json()) as { status?: boolean; data?: { status?: string; amount?: number; currency?: string } };
-      if (!vRes.ok || !vData.status || vData.data?.status !== 'success' || vData.data?.amount !== Math.round(existing.quoteAmountNaira * 100)) {
-        res.status(402).json({ error: 'Paystack verification failed or payment amount mismatch.' });
+    if (req.body?.verifyReference || req.body?.checkoutId) {
+      const checkoutId = String(req.body?.checkoutId || '').trim();
+      if (!checkoutId) {
+        res.status(400).json({ error: 'Provide Bachs checkoutId to verify customisation payment.' });
+        return;
+      }
+      const sessionData = await retrieveBachsCheckoutSession(checkoutId);
+      const paidNaira = Number(sessionData.amount ?? 0);
+      const paymentDone =
+        sessionData.status === 'completed' ||
+        sessionData.payment_status === 'succeeded' ||
+        sessionData.charge?.status === 'succeeded';
+      if (
+        !paymentDone ||
+        String(sessionData.currency || 'NGN').toUpperCase() !== 'NGN' ||
+        Math.round(paidNaira) !== Math.round(existing.quoteAmountNaira)
+      ) {
+        res.status(402).json({ error: 'Bachs verification failed or payment amount mismatch.' });
         return;
       }
       const [updated] = await db
         .update(customiseRequests)
         .set({
           paymentStatus: 'verified_paid',
-          paymentReference: reference,
+          paymentReference: sessionData.reference || reference,
           status: 'paid',
           updatedAt: new Date(),
         })
         .where(eq(customiseRequests.id, existing.id))
         .returning();
-      res.json({ ok: true, mode: 'paystack_live', request: updated });
+      res.json({ ok: true, mode: 'bachs_verified', request: updated });
       return;
     }
 
-    const initRes = await fetch('https://api.paystack.co/transaction/initialize', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${paystackSecret}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: req.auth!.user.email,
-        amount: Math.round(existing.quoteAmountNaira * 100),
-        currency: 'NGN',
-        reference,
-        metadata: { customiseRequestId: existing.id },
-      }),
+    const appBaseUrl = /^https?:\/\//i.test(String(process.env.APP_URL || '').trim())
+      ? String(process.env.APP_URL).trim().replace(/\/+$/, '')
+      : 'https://urplug.app';
+    const createdSession = await createBachsCheckoutSession({
+      reference,
+      idempotencyKey: `cus-pay-${existing.id}-${reference}`,
+      amountNaira: existing.quoteAmountNaira,
+      customerEmail: req.auth!.user.email,
+      customerName: req.auth!.user.name,
+      successUrl: `${appBaseUrl}/?customise_ref=${encodeURIComponent(reference)}`,
+      cancelUrl: `${appBaseUrl}/`,
+      metadata: { customiseRequestId: existing.id },
     });
-    const initData = (await initRes.json()) as { status?: boolean; message?: string; data?: { authorization_url?: string } };
-    if (!initRes.ok || !initData.status) {
-      res.status(502).json({ error: initData.message || 'Paystack initialization failed.' });
-      return;
-    }
     res.json({
       ok: true,
-      mode: 'paystack_live',
+      mode: 'bachs_checkout',
       requiresRedirect: true,
       reference,
-      authorizationUrl: initData.data?.authorization_url,
+      checkoutId: createdSession.checkout_id,
+      authorizationUrl: createdSession.checkout_url,
     });
   } catch (err) {
     console.error('Customise pay error:', err);

@@ -121,9 +121,9 @@ export function detectUnresolvedPlaceholders(
 // ==================== INITIAL EDITABLE DRAFTS (COUNSEL REVIEW REQUIRED) ====================
 
 export const DRAFT_CUSTOMER_TERMS_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
+> Operating Entity: UrPlug Tech Ltd.  
 > Registered Address: [INSERT REGISTERED BUSINESS ADDRESS]  
-> Official Support Email: [INSERT OFFICIAL SUPPORT EMAIL]  
+> Official Support Email: Support@urplug.app (Phone: 0704 556 3622)  
 > Privacy / DPO Contact: [INSERT PRIVACY / DATA PROTECTION CONTACT EMAIL]  
 > Effective Date: [INSERT EFFECTIVE DATE]
 
@@ -339,12 +339,12 @@ If any clause of these terms is held invalid or unenforceable by a competent cou
 
 ## 28. Governing law and official contact
 
-These terms are governed by the laws of the Federal Republic of Nigeria, subject to competent Nigerian courts and consumer-protection forums. For questions, complaints or notices, contact UrPlug at [INSERT OFFICIAL SUPPORT EMAIL] or [INSERT REGISTERED BUSINESS ADDRESS].`;
+These terms are governed by the laws of the Federal Republic of Nigeria, subject to competent Nigerian courts and consumer-protection forums. For questions, complaints or notices, contact UrPlug at Support@urplug.app (Phone: 0704 556 3622) or [INSERT REGISTERED BUSINESS ADDRESS].`;
 
 export const DRAFT_VENDOR_TERMS_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
+> Operating Entity: UrPlug Tech Ltd.  
 > Registered Address: [INSERT REGISTERED BUSINESS ADDRESS]  
-> Official Support Email: [INSERT OFFICIAL SUPPORT EMAIL]  
+> Official Support Email: Support@urplug.app (Phone: 0704 556 3622)  
 > Privacy / DPO Contact: [INSERT PRIVACY / DATA PROTECTION CONTACT EMAIL]  
 > Effective Date: [INSERT EFFECTIVE DATE]
 
@@ -661,10 +661,10 @@ Nothing in these terms excludes a legal right or remedy that cannot lawfully be 
 
 ## 23. Contact
 
-Vendors may contact UrPlug at [INSERT OFFICIAL SUPPORT EMAIL] or [INSERT REGISTERED BUSINESS ADDRESS].`;
+Vendors may contact UrPlug at Support@urplug.app (Phone: 0704 556 3622) or [INSERT REGISTERED BUSINESS ADDRESS].`;
 
 export const DRAFT_PRIVACY_NOTICE_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
+> Operating Entity: UrPlug Tech Ltd.  
 > Registered Address: [INSERT REGISTERED BUSINESS ADDRESS]  
 > Privacy / DPO Contact: [INSERT PRIVACY / DATA PROTECTION CONTACT EMAIL]  
 > Effective Date: [INSERT EFFECTIVE DATE]
@@ -672,7 +672,7 @@ export const DRAFT_PRIVACY_NOTICE_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGA
 # URPLUG PRIVACY NOTICE
 
 ## 1. Who operates UrPlug
-This Privacy Notice applies to UrPlug, operated by **[INSERT REGISTERED LEGAL ENTITY NAME]** located at **[INSERT REGISTERED BUSINESS ADDRESS]**.
+This Privacy Notice applies to UrPlug, operated by **UrPlug Tech Ltd.** located at **[INSERT REGISTERED BUSINESS ADDRESS]**.
 
 ## 2. Categories of personal data we collect
 - **Customer registration & contact data:** Full name, email address, phone number, and password credentials.
@@ -703,7 +703,7 @@ Under applicable Nigerian data protection law, you may request access, correctio
 To raise a privacy question or complaint, contact our Data Protection / Privacy contact at **[INSERT PRIVACY / DATA PROTECTION CONTACT EMAIL]**.`;
 
 export const DRAFT_BIOMETRIC_NOTICE_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
+> Operating Entity: UrPlug Tech Ltd.  
 > Identity Verification Provider: [INSERT SELECTED IDENTITY PROVIDER NAME]  
 > Privacy / DPO Contact: [INSERT PRIVACY / DATA PROTECTION CONTACT EMAIL]  
 > Effective Date: [INSERT EFFECTIVE DATE]
@@ -733,8 +733,8 @@ Only authorised UrPlug verification workflows and authorised Identity Verificati
 - Where consent is the lawful basis, you may withdraw consent or request deletion at any time by submitting a Privacy Rights Request or writing to **[INSERT PRIVACY / DATA PROTECTION CONTACT EMAIL]**.`;
 
 export const DRAFT_RETURNS_POLICY_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
-> Official Support Email: [INSERT OFFICIAL SUPPORT EMAIL]  
+> Operating Entity: UrPlug Tech Ltd.  
+> Official Support Email: Support@urplug.app (Phone: 0704 556 3622)  
 > Effective Date: [INSERT EFFECTIVE DATE]
 
 # URPLUG RETURNS AND REFUND POLICY
@@ -759,8 +759,8 @@ If a vendor rejects a return request or fails to respond within SLA, the custome
 Nothing in this policy limits non-excludable consumer rights under applicable Nigerian law, including the Federal Competition and Consumer Protection Act (FCCPA).`;
 
 export const DRAFT_WARRANTY_POLICY_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
-> Official Support Email: [INSERT OFFICIAL SUPPORT EMAIL]  
+> Operating Entity: UrPlug Tech Ltd.  
+> Official Support Email: Support@urplug.app (Phone: 0704 556 3622)  
 > Effective Date: [INSERT EFFECTIVE DATE]
 
 # URPLUG WARRANTY POLICY
@@ -779,8 +779,8 @@ At checkout, an immutable snapshot of the vendor’s confirmed warranty duration
 Customers can open a Warranty Claim from their order details page within the active warranty duration, attaching symptom notes and photos. Vendors must respond within SLA; unresolved claims may be escalated to UrPlug Administration.`;
 
 export const DRAFT_CUSTOMISED_POLICY_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**  
-> Operating Entity: [INSERT REGISTERED LEGAL ENTITY NAME]  
-> Official Support Email: [INSERT OFFICIAL SUPPORT EMAIL]  
+> Operating Entity: UrPlug Tech Ltd.  
+> Official Support Email: Support@urplug.app (Phone: 0704 556 3622)  
 > Effective Date: [INSERT EFFECTIVE DATE]
 
 # URPLUG CUSTOMISED DEVICES POLICY
@@ -869,6 +869,107 @@ export const CORE_LEGAL_DOCUMENT_SEEDS: Array<{
     description:
       'Governs original-model honesty on housing conversions, customer-owned device handover records, and scope-change approvals.',
     markdown: DRAFT_CUSTOMISED_POLICY_MARKDOWN,
+  },
+  {
+    id: 'legal-customer-preorder-policy',
+    docType: 'policy',
+    slug: 'customer-preorder-policy',
+    title: 'UrPlug Customer Preorder Policy',
+    description:
+      'Explains how preorder sourcing works, estimated timelines vs guarantees, representative vs actual photos, delay notifications, cancellations, refunds, and the 24-hour inspection window starting after verified delivery.',
+    markdown: `# UrPlug Customer Preorder Policy (Draft — Counsel Review Required)
+
+**Status:** Draft version for UrPlug legal review prior to live commercial launch.
+
+## 1. What a Preorder Listing Means
+A **Preorder** item is **not** currently stocked for immediate same-day dispatch in Nigeria. It is sourced from a local or international supplier after checkout (or while already in transit from a supplier). Ready-stock items are always clearly separated from Preorder items.
+
+## 2. Sourcing Status & Estimated Timelines
+Every preorder listing must distinguish between:
+- **Not Yet Ordered** (sourced after your order is confirmed),
+- **Already Ordered from Supplier**,
+- **In Supplier Preparation**,
+- **In International Transit**, and
+- **Arrived Nigeria / Customs Clearance**.
+
+Delivery windows shown before checkout are **estimates**, not absolute guarantees. International freight, airline schedules, and customs clearance may affect arrival dates.
+
+## 3. Photos, Condition & Disclosures
+Preorder listings may display **Representative Model Photos** or **Supplier Reference Images** while the unit is being sourced. Such images are clearly labelled. Actual unit photos and serial/IMEI verification occur once the device reaches the vendor’s Nigerian hub before domestic dispatch.
+
+## 4. Delays, Failure to Source & Cancellation Rights
+- Vendors may log up to **2 documented delay extensions** with a revised ETA and explanation.
+- If a vendor fails to source the exact model/condition disclosed, or exceeds allowed extensions, you are entitled to request a **full cancellation and refund** or an explicit written substitution review in Transaction Chat.
+- No unapproved substitution is permitted.
+
+## 5. Fees & 24-Hour Post-Delivery Inspection Window
+- Live platform orders continue to use the currently active UrPlug fee schedule unless an updated fee policy is formally approved and published prior to checkout.
+- Your **24-hour inspection window** starts **strictly after verified physical delivery** using your one-time Delivery Verification PIN — never when you place or pay for the preorder.
+
+## 6. Statutory Rights
+Nothing in this policy reduces your mandatory consumer protection rights under Nigerian law.`,
+  },
+  {
+    id: 'legal-vendor-preorder-agreement',
+    docType: 'vendor_terms',
+    slug: 'vendor-preorder-agreement',
+    title: 'UrPlug Vendor Preorder Agreement',
+    description:
+      'Governs vendor eligibility, operating models, honest sourcing disclosures, evidence requirements across the 12-step milestone lifecycle, exposure caps, delay limits, and failure-to-source refund accountability.',
+    markdown: `# UrPlug Vendor Preorder Agreement (Draft — Counsel Review Required)
+
+**Status:** Draft version for UrPlug legal review.
+
+## 1. Explicit Backend Approval Required
+Vendors may not publish preorder listings without:
+1. An operating model set to **Preorder Sourcing** or **Hybrid**,
+2. Explicit UrPlug Admin approval (\`preorderEnabled = true\`),
+3. Acceptance of this current Vendor Preorder Agreement version, and
+4. Compliance with any assigned maximum preorder exposure cap.
+
+## 2. Truthful Sourcing & Photo Representation
+- Never mark an item as Ready Stock / Available for Immediate Delivery if it must be ordered from a supplier after checkout.
+- Never claim an item is already ordered or in transit without verifiable purchase/tracking evidence.
+- Label non-actual images strictly as **Representative Model** or **Supplier Reference**. Upload **Actual Unit QC Photos** before domestic dispatch.
+
+## 3. Mandatory Milestone Evidence & Delay Limits
+Vendors must update preorder milestones accurately and upload supporting evidence at:
+- Ordered from Supplier,
+- International Transit,
+- Arrived Nigeria Hub, and
+- Actual Unit QC & Photos.
+
+Maximum vendor-initiated delay extensions: **2 revisions**. Further delays require Admin review and may result in order cancellation and full buyer refund.
+
+## 4. International Vendors
+Non-Nigerian international vendors are not falsely required to supply Nigerian CAC numbers, but must complete jurisdiction-appropriate business identity verification and confirm Nigerian fulfillment/customs handling disclosures.
+
+## 5. Failure to Source & Accountability
+If you cannot deliver the exact model, specs, and condition ordered, you must notify UrPlug promptly, cooperate with full buyer refund processing, and accept applicable platform reliability restrictions.`,
+  },
+  {
+    id: 'legal-internal-preorder-ops',
+    docType: 'policy',
+    slug: 'internal-preorder-operational-policy',
+    title: 'UrPlug Internal Preorder Operational Policy',
+    description:
+      'Internal governance handbook for staff overseeing preorder permissions, international vendor verification, sourcing evidence checks, exposure limits, delay escalations, and fee policy Maker-Checker activation.',
+    markdown: `# UrPlug Internal Preorder Operational Policy (Internal Governance)
+
+**Audience:** Authorized UrPlug Operations, Trust & Safety, Finance, Legal, and Super Admin staff only.
+
+## 1. Vendor Onboarding & Exposure Controls
+- Verify business identity matching vendor jurisdiction (\`local_nigeria\` vs \`international\`).
+- Keep \`preorderEnabled = false\` by default until manual review confirms sourcing track record, dispute history, and customs capability.
+- Assign conservative \`preorderMaxExposureNaira\` limits for newly approved preorder vendors.
+
+## 2. Evidence Verification & Dispute Escalation
+- Spot-check supplier POs, airway bills/tracking docs, and hub arrival QC photos.
+- Escalate any order hitting 2 vendor delay extensions to Operations review for buyer outreach or failure-to-source refund.
+- Never mark a refund Completed without payment processor confirmation or reconciled settlement record.
+
+## 3. Proposed Preorder Fee Schedule Governance
+- Any proposed preorder fee schedule (e.g., customer 1.5%, ₦800–₦2,000; vendor 0.5%, ₦1,000–₦3,000) MUST remain **INACTIVE** in \`platform_settings\` (\`preorder_fee_config\`) until explicitly approved through formal Maker-Checker governance and legal/commercial sign-off.`,
   },
 ];
 

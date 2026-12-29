@@ -82,11 +82,15 @@ test('Variant-Level Inventory Locking, Concurrency Race, Disabled/Tampered Guard
 
   const stateRes = await apiJson(baseUrl, '/api/state');
   assert.equal(stateRes.status, 200);
-  const seedTemplate = stateRes.data.listings.find((l: any) => l.sellerId === 'vendor-1');
+  const seedTemplate =
+    stateRes.data.listings.find((l: any) => l.sellerId === 'vendor-1' && !l.isCustomised && l.category === 'phones') ||
+    stateRes.data.listings.find((l: any) => l.sellerId === 'vendor-1');
   assert.ok(seedTemplate, 'Expected vendor-1 template listing');
 
   await upsertListingRecord({
     ...seedTemplate,
+    isCustomised: false,
+    customisationSpec: undefined,
     id: tempListingId,
     title: 'Variant Lock Test iPhone 15 Pro',
     brand: 'Apple',

@@ -22,6 +22,7 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
+import { PasswordInput } from '../common/PasswordInput';
 
 interface StaffMatrixWorkspaceProps {
   staffProfiles: StaffProfileDto[];
@@ -250,14 +251,18 @@ export const StaffMatrixWorkspace: React.FC<StaffMatrixWorkspaceProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-medium text-[#211B2B] mb-1">Initial Password</label>
-                <input
-                  type="password"
+                <label htmlFor="staff-initial-password" className="block font-medium text-[#211B2B] mb-1">
+                  Initial Password
+                </label>
+                <PasswordInput
+                  id="staff-initial-password"
+                  toggleTestId="toggle-staff-password"
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Min 8 characters"
-                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white focus:outline-none focus:border-[#A981FF]"
+                  autoComplete="new-password"
+                  className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white text-[#24212B] focus:outline-none focus:border-[#A981FF] focus:ring-2 focus:ring-[#D0BCFC]/60"
                 />
               </div>
               <div>

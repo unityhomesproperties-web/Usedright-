@@ -17,10 +17,15 @@ export interface CentralModelTemplate {
   brand: string;
   model: string;
   category: Category;
-  modelYear: number;
+  subcategory?: string;
+  modelYear?: number;
   screenSize: string;
   operatingSystem: string;
   storageOptions: string[];
+  ramOptions?: string[];
+  connectivityOptions?: string[];
+  caseSizeOptions?: string[];
+  editionOptions?: string[];
   colorOptions: { name: string; hex: string }[];
   defaultImage: string;
   sampleImages: string[];
@@ -32,6 +37,7 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     brand: 'Apple',
     model: 'iPhone 13 Pro Max',
     category: 'phones',
+    subcategory: 'iPhone',
     modelYear: 2021,
     screenSize: '6.7-inch Super Retina XDR',
     operatingSystem: 'iOS 18',
@@ -54,6 +60,7 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     brand: 'Apple',
     model: 'iPhone 14 Pro Max',
     category: 'phones',
+    subcategory: 'iPhone',
     modelYear: 2022,
     screenSize: '6.7-inch ProMotion OLED',
     operatingSystem: 'iOS 18',
@@ -76,6 +83,7 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     brand: 'Apple',
     model: 'iPhone 15 Pro Max',
     category: 'phones',
+    subcategory: 'iPhone',
     modelYear: 2023,
     screenSize: '6.7-inch Super Retina XDR',
     operatingSystem: 'iOS 18',
@@ -96,8 +104,9 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
   {
     id: 'tpl-ip16-256',
     brand: 'Apple',
-    model: 'iPhone 16 - 256GB',
+    model: 'iPhone 16',
     category: 'phones',
+    subcategory: 'iPhone',
     modelYear: 2024,
     screenSize: '6.1-inch Super Retina XDR',
     operatingSystem: 'iOS 18',
@@ -121,6 +130,7 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     brand: 'Samsung',
     model: 'Galaxy S24 Ultra',
     category: 'phones',
+    subcategory: 'Samsung',
     modelYear: 2024,
     screenSize: '6.8-inch QHD+ AMOLED',
     operatingSystem: 'Android 14',
@@ -136,14 +146,34 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     ],
   },
   {
+    id: 'tpl-pixel-8-pro',
+    brand: 'Google',
+    model: 'Pixel 8 Pro',
+    category: 'phones',
+    subcategory: 'Google Pixel',
+    modelYear: 2023,
+    screenSize: '6.7-inch Super Actua LTPO OLED',
+    operatingSystem: 'Android 14',
+    storageOptions: ['128GB', '256GB', '512GB'],
+    colorOptions: [
+      { name: 'Obsidian', hex: '#232428' },
+      { name: 'Bay', hex: '#7BA5D6' },
+      { name: 'Porcelain', hex: '#EFECE6' },
+    ],
+    defaultImage: '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
+    sampleImages: ['/assets/aistudio/IMG_2196_33cba3a2.jpeg'],
+  },
+  {
     id: 'tpl-mbp-14-m1',
     brand: 'Apple',
     model: 'MacBook Pro 14 M1 Pro',
     category: 'laptops',
+    subcategory: 'MacBook',
     modelYear: 2021,
     screenSize: '14.2-inch Liquid Retina XDR',
     operatingSystem: 'macOS Sequoia',
     storageOptions: ['512GB SSD', '1TB SSD', '2TB SSD'],
+    ramOptions: ['16GB', '32GB'],
     colorOptions: [
       { name: 'Space Gray', hex: '#5D6068' },
       { name: 'Silver', hex: '#D8DCE3' },
@@ -154,14 +184,32 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     ],
   },
   {
+    id: 'tpl-thinkpad-x1-g10',
+    brand: 'Lenovo',
+    model: 'ThinkPad X1 Carbon Gen 10',
+    category: 'laptops',
+    subcategory: 'Windows Laptop',
+    modelYear: 2022,
+    screenSize: '14-inch WUXGA IPS',
+    operatingSystem: 'Windows 11 Pro',
+    storageOptions: ['256GB SSD', '512GB SSD', '1TB SSD'],
+    ramOptions: ['16GB', '32GB'],
+    colorOptions: [{ name: 'Deep Black', hex: '#1F2024' }],
+    defaultImage: '/assets/aistudio/IMG_2200_187e1578.jpeg',
+    sampleImages: ['/assets/aistudio/IMG_2200_187e1578.jpeg'],
+  },
+  {
     id: 'tpl-ipad-pro-m2',
     brand: 'Apple',
     model: 'iPad Pro 11 M2',
     category: 'tablets',
+    subcategory: 'iPad',
     modelYear: 2022,
     screenSize: '11-inch Liquid Retina',
     operatingSystem: 'iPadOS 18',
     storageOptions: ['128GB', '256GB', '512GB'],
+    ramOptions: ['8GB', '16GB'],
+    connectivityOptions: ['Wi-Fi', 'Wi-Fi + Cellular'],
     colorOptions: [
       { name: 'Space Gray', hex: '#595C63' },
       { name: 'Silver', hex: '#E4E7EC' },
@@ -172,14 +220,36 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     ],
   },
   {
+    id: 'tpl-galaxy-tab-s9',
+    brand: 'Samsung',
+    model: 'Galaxy Tab S9',
+    category: 'tablets',
+    subcategory: 'Samsung Tab',
+    modelYear: 2023,
+    screenSize: '11-inch Dynamic AMOLED 2X',
+    operatingSystem: 'Android 14',
+    storageOptions: ['128GB', '256GB'],
+    ramOptions: ['8GB', '12GB'],
+    connectivityOptions: ['Wi-Fi', '5G + Wi-Fi'],
+    colorOptions: [
+      { name: 'Graphite', hex: '#3A3B3F' },
+      { name: 'Beige', hex: '#DDD6C7' },
+    ],
+    defaultImage: '/assets/aistudio/IMG_2199_e785383f.jpeg',
+    sampleImages: ['/assets/aistudio/IMG_2199_e785383f.jpeg'],
+  },
+  {
     id: 'tpl-aw-ultra-2',
     brand: 'Apple',
     model: 'Watch Ultra 2',
     category: 'smartwatches',
+    subcategory: 'Apple Watch',
     modelYear: 2023,
     screenSize: '49mm Titanium OLED',
     operatingSystem: 'watchOS 11',
-    storageOptions: ['49mm · GPS + Cellular', '45mm · GPS', '41mm · GPS'],
+    storageOptions: ['64GB'],
+    caseSizeOptions: ['49mm', '45mm', '41mm'],
+    connectivityOptions: ['GPS + Cellular', 'GPS'],
     colorOptions: [
       { name: 'Natural Titanium', hex: '#9E9A93' },
       { name: 'Black Titanium', hex: '#222226' },
@@ -191,22 +261,243 @@ export const CENTRAL_PARENT_MODELS: CentralModelTemplate[] = [
     ],
   },
   {
+    id: 'tpl-galaxy-watch-6',
+    brand: 'Samsung',
+    model: 'Galaxy Watch 6',
+    category: 'smartwatches',
+    subcategory: 'Samsung Watch',
+    modelYear: 2023,
+    screenSize: '44mm Super AMOLED',
+    operatingSystem: 'Wear OS',
+    storageOptions: ['16GB'],
+    caseSizeOptions: ['40mm', '44mm', '47mm'],
+    connectivityOptions: ['Bluetooth + GPS', 'LTE + GPS'],
+    colorOptions: [
+      { name: 'Graphite', hex: '#35373B' },
+      { name: 'Silver', hex: '#D5D8DF' },
+      { name: 'Gold', hex: '#DEC7A4' },
+    ],
+    defaultImage: '/assets/images/samsung_watch6_1794644001300.jpg',
+    sampleImages: ['/assets/images/samsung_watch6_1794644001300.jpg'],
+  },
+  {
     id: 'tpl-airpods-pro-2',
     brand: 'Apple',
     model: 'AirPods Pro (2nd Gen)',
     category: 'audio',
+    subcategory: 'Wireless Earbuds',
     modelYear: 2023,
     screenSize: 'MagSafe Charging Case',
     operatingSystem: 'H2 Chip · Bluetooth 5.3',
-    storageOptions: ['USB-C MagSafe Case', 'Lightning MagSafe Case'],
+    storageOptions: ['USB-C Case', 'Lightning Case'],
+    connectivityOptions: ['Bluetooth 5.3', 'USB-C'],
     colorOptions: [
       { name: 'White', hex: '#F4F4F5' },
-      { name: 'Black', hex: '#1D1D1F' },
     ],
     defaultImage: '/assets/images/sony_xm5_headphones_1794643998702.jpg',
     sampleImages: [
       '/assets/images/sony_xm5_headphones_1794643998702.jpg',
     ],
+  },
+  {
+    id: 'tpl-sony-wh1000xm5',
+    brand: 'Sony',
+    model: 'WH-1000XM5 Wireless Headphones',
+    category: 'audio',
+    subcategory: 'Over-Ear Headphones',
+    modelYear: 2022,
+    screenSize: '30mm Driver · ANC',
+    operatingSystem: 'Bluetooth 5.2 / 3.5mm Wired',
+    storageOptions: ['Standard'],
+    connectivityOptions: ['Bluetooth + 3.5mm AUX'],
+    colorOptions: [
+      { name: 'Black', hex: '#1F2024' },
+      { name: 'Platinum Silver', hex: '#D7D4CE' },
+      { name: 'Midnight Blue', hex: '#283655' },
+    ],
+    defaultImage: '/assets/images/sony_xm5_headphones_1794643998702.jpg',
+    sampleImages: ['/assets/images/sony_xm5_headphones_1794643998702.jpg'],
+  },
+  {
+    id: 'tpl-jbl-charge-5',
+    brand: 'JBL',
+    model: 'Charge 5 Portable Bluetooth Speaker',
+    category: 'audio',
+    subcategory: 'Bluetooth Speakers',
+    modelYear: 2021,
+    screenSize: '40W RMS Portable',
+    operatingSystem: 'Bluetooth 5.1 · IP67',
+    storageOptions: ['Standard'],
+    connectivityOptions: ['Bluetooth', 'USB-C Powerbank'],
+    colorOptions: [
+      { name: 'Black', hex: '#1F2024' },
+      { name: 'Squad Camo', hex: '#5D6451' },
+      { name: 'Blue', hex: '#26539B' },
+    ],
+    defaultImage: '/assets/images/sony_xm5_headphones_1794643998702.jpg',
+    sampleImages: ['/assets/images/sony_xm5_headphones_1794643998702.jpg'],
+  },
+  {
+    id: 'tpl-sony-ps5-slim',
+    brand: 'Sony',
+    model: 'PlayStation 5 Slim',
+    category: 'gaming',
+    subcategory: 'Consoles',
+    modelYear: 2023,
+    screenSize: '4K 120Hz HDR',
+    operatingSystem: 'PlayStation 5 OS',
+    storageOptions: ['1TB SSD'],
+    editionOptions: ['Disc Edition', 'Digital Edition'],
+    colorOptions: [{ name: 'Glacier White', hex: '#F3F4F6' }],
+    defaultImage: '/assets/images/ps5_console_studio_1794644002000.jpg',
+    sampleImages: ['/assets/images/ps5_console_studio_1794644002000.jpg'],
+  },
+  {
+    id: 'tpl-ps5-dualsense',
+    brand: 'Sony',
+    model: 'DualSense Wireless Controller',
+    category: 'gaming',
+    subcategory: 'Controllers',
+    modelYear: 2020,
+    screenSize: 'Haptic Feedback · Adaptive Triggers',
+    operatingSystem: 'PS5 / PC / Mobile Bluetooth',
+    storageOptions: ['Standard'],
+    connectivityOptions: ['Wireless Bluetooth', 'USB-C'],
+    colorOptions: [
+      { name: 'White', hex: '#F3F4F6' },
+      { name: 'Midnight Black', hex: '#1D1E22' },
+      { name: 'Cobalt Blue', hex: '#2651A8' },
+    ],
+    defaultImage: '/assets/images/ps5_console_studio_1794644002000.jpg',
+    sampleImages: ['/assets/images/ps5_console_studio_1794644002000.jpg'],
+  },
+  {
+    id: 'tpl-nintendo-switch-oled',
+    brand: 'Nintendo',
+    model: 'Switch OLED Model',
+    category: 'gaming',
+    subcategory: 'Handhelds',
+    modelYear: 2021,
+    screenSize: '7.0-inch OLED',
+    operatingSystem: 'Nintendo Switch OS',
+    storageOptions: ['64GB'],
+    editionOptions: ['OLED Edition', 'Mario Red Edition'],
+    colorOptions: [
+      { name: 'White', hex: '#F4F4F5' },
+      { name: 'Neon Red / Blue', hex: '#E11D48' },
+    ],
+    defaultImage: '/assets/images/ps5_console_studio_1794644002000.jpg',
+    sampleImages: ['/assets/images/ps5_console_studio_1794644002000.jpg'],
+  },
+  {
+    id: 'tpl-sony-a7-iv',
+    brand: 'Sony',
+    model: 'Alpha a7 IV',
+    category: 'cameras',
+    subcategory: 'Mirrorless Camera',
+    modelYear: 2021,
+    screenSize: '3.0-inch Vari-Angle LCD',
+    operatingSystem: 'BIONZ XR · 33MP Full-Frame',
+    storageOptions: ['Body Only', '28-70mm Kit Lens'],
+    colorOptions: [{ name: 'Black', hex: '#1F2024' }],
+    defaultImage: '/assets/images/canon_r6_camera_1794644002500.jpg',
+    sampleImages: ['/assets/images/canon_r6_camera_1794644002500.jpg'],
+  },
+  {
+    id: 'tpl-canon-eos-r6-ii',
+    brand: 'Canon',
+    model: 'EOS R6 Mark II',
+    category: 'cameras',
+    subcategory: 'Mirrorless Camera',
+    modelYear: 2022,
+    screenSize: '3.0-inch Vari-Angle Touchscreen',
+    operatingSystem: 'DIGIC X · 24.2MP Full-Frame',
+    storageOptions: ['Body Only', 'RF 24-105mm Kit'],
+    colorOptions: [{ name: 'Black', hex: '#1F2024' }],
+    defaultImage: '/assets/images/canon_r6_camera_1794644002500.jpg',
+    sampleImages: ['/assets/images/canon_r6_camera_1794644002500.jpg'],
+  },
+  {
+    id: 'tpl-fujifilm-xt5',
+    brand: 'Fujifilm',
+    model: 'X-T5 Mirrorless Camera',
+    category: 'cameras',
+    subcategory: 'Mirrorless Camera',
+    modelYear: 2022,
+    screenSize: '3.0-inch Tilting LCD',
+    operatingSystem: '40.2MP APS-C X-Trans',
+    storageOptions: ['Body Only', 'XF 18-55mm Kit'],
+    colorOptions: [
+      { name: 'Black', hex: '#1F2024' },
+      { name: 'Silver', hex: '#D1D5DB' },
+    ],
+    defaultImage: '/assets/images/canon_r6_camera_1794644002500.jpg',
+    sampleImages: ['/assets/images/canon_r6_camera_1794644002500.jpg'],
+  },
+  {
+    id: 'tpl-gopro-hero12',
+    brand: 'GoPro',
+    model: 'HERO12 Black',
+    category: 'cameras',
+    subcategory: 'Action Camera',
+    modelYear: 2023,
+    screenSize: '2.27-inch Rear + 1.4-inch Front',
+    operatingSystem: '5.3K60 HyperSmooth 6.0',
+    storageOptions: ['Standard Bundle', 'Creator Edition'],
+    colorOptions: [{ name: 'Black', hex: '#1F2024' }],
+    defaultImage: '/assets/images/canon_r6_camera_1794644002500.jpg',
+    sampleImages: ['/assets/images/canon_r6_camera_1794644002500.jpg'],
+  },
+  {
+    id: 'tpl-anker-gan-20w',
+    brand: 'Anker',
+    model: 'PowerPort III 20W USB-C Charger',
+    category: 'accessories',
+    subcategory: 'Chargers',
+    modelYear: 2023,
+    screenSize: 'Compact Wall Plug',
+    operatingSystem: 'USB-C Power Delivery',
+    storageOptions: ['Standard'],
+    connectivityOptions: ['USB-C'],
+    colorOptions: [
+      { name: 'Black', hex: '#1F2024' },
+      { name: 'White', hex: '#F4F4F5' },
+    ],
+    defaultImage: '/assets/images/usbc_charger_20w_studio_1794644013084.jpg',
+    sampleImages: ['/assets/images/usbc_charger_20w_studio_1794644013084.jpg'],
+  },
+  {
+    id: 'tpl-magsafe-silicone-case',
+    brand: 'Apple',
+    model: 'MagSafe Protective Phone Case',
+    category: 'accessories',
+    subcategory: 'Phone Cases',
+    modelYear: 2024,
+    screenSize: 'Precision Fit',
+    operatingSystem: 'MagSafe Magnetic Ring',
+    storageOptions: ['iPhone 16 / 15 / 14 Series'],
+    colorOptions: [
+      { name: 'Black', hex: '#1F2024' },
+      { name: 'Clear', hex: '#F8FAFC' },
+      { name: 'Ultramarine', hex: '#4B63D1' },
+    ],
+    defaultImage: '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
+    sampleImages: ['/assets/aistudio/IMG_2196_33cba3a2.jpeg'],
+  },
+  {
+    id: 'tpl-anker-powercore-20k',
+    brand: 'Anker',
+    model: 'PowerCore 20,000mAh PD Power Bank',
+    category: 'accessories',
+    subcategory: 'Power Banks',
+    modelYear: 2023,
+    screenSize: '20,000mAh Dual Port',
+    operatingSystem: 'USB-C + USB-A Fast Charge',
+    storageOptions: ['20,000mAh'],
+    connectivityOptions: ['USB-C', 'USB-A'],
+    colorOptions: [{ name: 'Black', hex: '#1F2024' }],
+    defaultImage: '/assets/images/accessory_powerbank_studio_1794735001532.jpg',
+    sampleImages: ['/assets/images/accessory_powerbank_studio_1794735001532.jpg'],
   },
 ];
 
@@ -242,18 +533,34 @@ export interface BulkDeviceUnitDraft {
   };
 }
 
+export function isActualVendorPhotoUrl(url?: string, template?: CentralModelTemplate): boolean {
+  const clean = String(url || '').trim();
+  if (!clean) return false;
+  if (clean.startsWith('blob:')) return false;
+  if (template) {
+    if (clean === template.defaultImage || template.sampleImages.includes(clean)) {
+      return false;
+    }
+  }
+  if (clean.startsWith('/assets/images/') || clean.startsWith('/assets/aistudio/')) {
+    return false;
+  }
+  return true;
+}
+
 export interface GroupedParentDraft {
   category: Category;
   brand: string;
   model: string;
-  modelYear: number;
-  yearMade: number;
+  modelYear?: number;
+  yearMade?: number;
   sourceCountry: string;
   batchReference: string;
   overview: string;
   warrantyDays: number;
   status?: 'Active' | 'Draft';
   colorImages?: Record<string, string[]>;
+  templateRef?: CentralModelTemplate;
   isCustomised?: boolean;
   customisationSpec?: CustomisationSpec;
   isBodyReplaced?: boolean;
@@ -310,9 +617,8 @@ export function createEmptyUnitDraft(template?: CentralModelTemplate, index: num
         : 420000,
     stockQuantity: 1,
     imeiOrSerial: '',
-    photos: {
-      front: template?.defaultImage || '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
-    },
+    // Keep unit photos empty by default so model reference photos are never treated as actual unit photos
+    photos: {},
   };
 }
 
@@ -359,7 +665,9 @@ export function generateReviewedCombinationDrafts(params: {
             price: Math.max(1000, Math.round((params.basePrice * gradeFactor) / 1000) * 1000),
             // Start un-stocked (0) so vendors explicitly confirm stock & prices before publishing
             stockQuantity: 0,
-            photos: { front: colorPhoto },
+            photos: params.colorImages?.[color]?.[0]
+              ? { front: params.colorImages[color][0] }
+              : {},
           });
           idx += 1;
         }
@@ -446,8 +754,13 @@ export function validateBulkUnitMatrix(
       u.photos.defect,
       ...colorPool,
     ].filter(Boolean);
-    if (!isDraft && unitImages.length === 0) {
-      errors.push(`${label}: Attach at least one actual device photograph or colour gallery image.`);
+    const hasActualPhoto = unitImages.some((img) =>
+      isActualVendorPhotoUrl(img, parent.templateRef)
+    );
+    if (!isDraft && !u.disabled && u.stockQuantity > 0 && !hasActualPhoto) {
+      errors.push(
+        `${label}: Upload at least one actual device photograph (representative model photos cannot be used to publish Active stock; save as Draft if photos are pending).`
+      );
     }
 
     const claimCheck = validateVendorConditionClaims({
@@ -626,7 +939,7 @@ export function buildGroupedListingFromBulkUnits(
     model: parent.model.trim(),
     modelYear: parent.modelYear,
     yearMade: parent.yearMade,
-    yearMadePrecision: 'known',
+    yearMadePrecision: parent.yearMade ? 'known' : 'unknown',
     operatingSystem: template?.operatingSystem,
     storage: leadUnit.storage || undefined,
     ram: leadUnit.ram || undefined,
@@ -677,7 +990,7 @@ export function buildGroupedListingFromBulkUnits(
       specsSummary: `${leadUnit.screenSize || template?.screenSize || ''}${
         leadUnit.storage ? ` · Storage from ${leadUnit.storage}` : ''
       }`,
-      includedItems: 'Device (tested and wiped clean) + protective transit pouch',
+      includedItems: 'Device only',
       previousRepairs: units.some((u) => u.screenStatus !== 'Original, verified')
         ? 'Screen replacement disclosed per unit above.'
         : 'No previous internal repairs disclosed.',
@@ -711,7 +1024,7 @@ export function buildGroupedListingFromBulkUnits(
     repairHistory: [],
     warrantyDays: parent.warrantyDays,
     warrantyPolicyNotes: vendor.warrantyPolicy,
-    deliveryFee: 5000,
+    deliveryFee: 3500,
     freeDeliveryEligible: leadUnit.price >= 500000,
     status: parent.status === 'Draft' ? 'Draft' : totalStock <= 0 ? 'Paused' : 'Active',
     displayOrder: 0,

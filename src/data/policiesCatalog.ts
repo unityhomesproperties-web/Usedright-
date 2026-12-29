@@ -17,7 +17,7 @@ export const VENDOR_REGISTRATION_DECLARATIONS: string[] = [
   'I will provide valid delivery and tracking information where available.',
   'I will cooperate with customer complaints and dispute investigations.',
   'I will follow UrPlug’s returns, refunds, replacement and warranty policies.',
-  'I understand the Vendor Platform Service Fee and the maximum applicable rate of 1%.',
+  'I understand the Vendor Platform Service Fee of 0.5% (min ₦500, capped at ₦1,800 per vendor sub-order).',
   'I understand that UrPlug may use platform fee revenue to cover legitimate operating expenses, including necessary staff salaries, technology, support, administration and marketplace maintenance.',
   'I will not manipulate reviews, submit fake orders, engage in fraud or mislead customers.',
   'I will protect my account and keep my login credentials secure.',
@@ -62,7 +62,7 @@ function makeDoc(params: {
         effectiveDate: EFFECTIVE_DATE,
         publishedAt: EFFECTIVE_DATE,
         updatedBy: 'Adaobi Nwosu (UrPlug Policy Admin)',
-        changeSummary: 'Initial comprehensive v1.0.0 baseline aligned with vendor-managed delivery, ₦5,000 checkout delivery cap, and approved 0.5% / 1.0% fee caps.',
+        changeSummary: 'Commercial baseline aligned with vendor-managed delivery, ₦3,500 checkout delivery cap, transparent customer Service fee, and 0.5% (min ₦500, max ₦1,800) vendor fee.',
         requiresVendorReacceptance: Boolean(params.requiresVendorReacceptance),
         sections: params.sections,
       },
@@ -117,7 +117,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
         heading: '2. Orders, Pricing & Multi-Vendor Fulfilment',
         paragraphs: [
           'When you purchase from multiple merchants in one cart, you make one consolidated payment covering a Parent Order and separate Vendor Sub-Orders. Each vendor fulfils their own items independently.',
-          'All monetary prices are stated in Nigerian Naira (₦). Before payment, UrPlug shows the product subtotal, Service fee (capped at 0.5%), delivery fee (capped at ₦5,000 per checkout), and the exact payable total.',
+          'All monetary prices are stated in Nigerian Naira (₦). Before payment, UrPlug shows the product subtotal, a single transparent Service fee calculated on eligible merchandise (excluding delivery), delivery fee (capped at ₦3,500 per checkout), and the exact payable total.',
         ],
       },
       {
@@ -155,7 +155,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '3. Vendor Platform Service Fee & Revenue Allocation',
         paragraphs: [
-          'Successful sales are subject to the Vendor Platform Service Fee (maximum 1.0% of eligible product value, excluding delivery charges), or a lower rate configured for your storefront.',
+          'Successful sales are subject to the Vendor Platform Service Fee (0.5%, minimum ₦500 and capped at ₦1,800 per vendor sub-order, excluding delivery charges), or a lower rate configured for your storefront.',
           PLATFORM_FEE_REVENUE_DISCLOSURE,
         ],
       },
@@ -347,21 +347,21 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'payments-and-settlement-policy',
     title: 'Payments and Settlement Policy',
     category: 'Fees & Payments',
-    summary: 'Consolidated multi-vendor payment collection, Paystack verification, idempotency, separate provider fee tracking, and transparent settlement status.',
+    summary: 'Consolidated multi-vendor payment collection via Bachs, webhook verification, configurable gateway fee sharing, platform settlement holding, and daily batch vendor payouts.',
     relatedSlugs: ['customer-platform-service-fee-policy', 'vendor-platform-service-fee-policy', 'inspection-and-delivery-verification-policy'],
     sections: [
       {
         heading: '1. Consolidated Payment & Independent Vendor Allocation',
         paragraphs: [
-          'Customers pay once per checkout via Paystack (or Demo Mode simulator during testing), creating one Parent Order and separate Vendor Sub-Orders with immutable pricing and fee snapshots.',
-          'Failed payments never create paid orders. Webhook and verify endpoints enforce idempotency keys so duplicate payment notifications cannot double-charge or duplicate orders.',
+          'Customers pay once per checkout via Bachs (or Demo Mode simulator during testing), creating one Parent Order and separate Vendor Sub-Orders with immutable pricing and fee snapshots.',
+          'Failed, pending, or abandoned payments never create confirmed paid orders. Webhook and verify endpoints enforce cryptographic signature checks and idempotency keys so duplicate payment notifications cannot double-charge or duplicate orders.',
         ],
       },
       {
-        heading: '2. Payment Provider Charges vs Platform Revenue',
+        heading: '2. Payment Gateway Charges, Settlement Hold & Daily Batch Payouts',
         paragraphs: [
-          'Third-party gateway processing charges (such as Paystack fees) are tracked separately from UrPlug’s Platform Service Fees and are never disguised as platform service revenue.',
-          'While automated split-settlement holds require formal payment-provider onboarding in production, UrPlug transparently records approved net payouts, open-dispute holds, and settlement readiness states.',
+          'Customer funds are collected via UrPlug’s Bachs payment flow and held for settlement until verified physical delivery confirmation plus the 24-hour post-delivery inspection window concludes without an open dispute.',
+          'Third-party gateway processing charges reported by Bachs are allocated transparently using the approved 3-party split (Customer, Vendor, and UrPlug Tech Ltd. summing to 100%), separate from UrPlug’s Service Fees. Eligible cleared funds are settled to verified vendors via daily batch payouts (subject to applicable NGN payout fees and any active reserve or dispute holds).',
         ],
       },
     ],
@@ -371,23 +371,23 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'customer-platform-service-fee-policy',
     title: 'Service Fee Policy',
     category: 'Fees & Payments',
-    summary: 'Plain-English explanation of the Service fee (maximum 0.5% of eligible product value, delivery excluded).',
+    summary: 'Plain-English explanation of the Service fee shown at checkout (applied once per checkout order, delivery excluded).',
     relatedSlugs: ['vendor-platform-service-fee-policy', 'payments-and-settlement-policy', 'complaints-and-dispute-resolution-policy'],
     sections: [
       {
         heading: '1. Purpose & Plain-English Explanation',
         paragraphs: [
           'The Service fee is a small charge for the marketplace services provided by UrPlug to support your purchase.',
-          'These services contribute to the operation and maintenance of the marketplace, order processing, transaction records, customer support, administration and access to UrPlug’s complaint and dispute-resolution process.',
-          'The fee is calculated as a percentage of the eligible product value and may be lower than the maximum published rate.',
+          'It contributes to secure transaction processing, order coordination, customer and dispute support, platform security and reliability, and marketplace operations and continuous improvements.',
+          'The fee is calculated once per checkout order on the eligible post-discount product subtotal (excluding delivery charges and separately disclosed gateway charges).',
         ],
       },
       {
-        heading: '2. Maximum Rate Cap & Transparency Rules',
+        heading: '2. Transparency & Protection Rules',
         paragraphs: [
-          'The maximum Service fee rate is 0.5% of eligible product subtotal (excluding delivery fees and separately disclosed third-party fees).',
-          'For example, on a ₦250,000 product with ₦3,000 delivery, at the maximum 0.5% rate the Service fee is ₦1,250, making total payable ₦254,250.',
-          'This fee is NOT an insurance premium, fiduciary escrow trust charge, or guaranteed refund guarantee.',
+          'The exact Service fee in Naira is displayed transparently on your cart and checkout summary before you authorize payment.',
+          'Each order stores an immutable fee snapshot at checkout so historical receipts never change if platform pricing rules are updated later.',
+          'This fee is NOT an insurance premium or fiduciary trust charge.',
         ],
       },
       {
@@ -401,7 +401,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'vendor-platform-service-fee-policy',
     title: 'Vendor Platform Service Fee Policy',
     category: 'Fees & Payments',
-    summary: 'Plain-English explanation of the Vendor Platform Service Fee (maximum 1.0% of eligible product value, excluding delivery).',
+    summary: 'Plain-English explanation of the Vendor Platform Service Fee (0.5% standard rate, minimum ₦500 and maximum ₦1,800 per vendor sub-order, excluding delivery).',
     relatedSlugs: ['customer-platform-service-fee-policy', 'vendor-agreement', 'payments-and-settlement-policy'],
     requiresVendorReacceptance: true,
     sections: [
@@ -410,14 +410,15 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
         paragraphs: [
           'The Vendor Platform Service Fee is a charge for the marketplace services provided by UrPlug to support your selling activities.',
           'These services contribute to marketplace access, product listing, customer reach, order management, transaction records, platform maintenance, vendor support and marketplace administration.',
-          'The fee is calculated as a percentage of the eligible product value of a successful sale and may be lower than the maximum published rate.',
+          'The fee is calculated separately per vendor sub-order on the eligible post-discount merchandise value of a successful sale.',
         ],
       },
       {
-        heading: '2. Rate Limits, Negotiated Discounts & Snapshots',
+        heading: '2. Rate Limits, Minimum & Cap Snapshots',
         paragraphs: [
-          'The maximum Vendor Platform Service Fee rate is 1.0% of eligible product value (combined maximum revenue across both customer 0.5% and vendor 1.0% rates never exceeds 1.5%). Delivery fees are always excluded.',
-          'Admin may configure promotional or vendor-specific negotiated rates below 1.0%, and every order stores an immutable fee snapshot at creation so historical orders are never retroactively increased.',
+          'UrPlug’s Vendor Platform Service Fee is 0.5% of eligible merchandise value per vendor sub-order, subject to a minimum of ₦500 and a maximum cap of ₦1,800 per vendor sub-order. Delivery fees are always excluded.',
+          'If a single customer checkout spans multiple vendors, each vendor sub-order is calculated separately (0.5%, min ₦500, max ₦1,800 per vendor sub-order).',
+          'Super Admin governance controls may configure promotional or vendor-specific rates within approved bounds, and every order stores an immutable fee snapshot at creation so historical orders are never retroactively changed.',
         ],
       },
       {
@@ -605,7 +606,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Platform Responsibilities',
         paragraphs: [
-          'UrPlug commits to enforcing published Platform Service Fee caps (maximum 0.5% customer / 1.0% vendor) and the ₦5,000 checkout delivery cap, preserving immutable historical order and fee snapshots, maintaining transparent audit logs, and reviewing disputes impartially.',
+          'UrPlug commits to enforcing its published Service fee rules, Vendor Platform Service Fee bounds (0.5%, min ₦500 and max ₦1,800 per vendor sub-order), and the ₦3,500 checkout delivery cap, preserving immutable historical order and fee snapshots, maintaining transparent audit logs, and reviewing disputes impartially.',
         ],
       },
       {

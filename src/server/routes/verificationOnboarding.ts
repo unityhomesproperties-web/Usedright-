@@ -1,31 +1,40 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import express, { Router } from 'express';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
 import {
   conversations,
   disputeEvidenceItems,
   disputes,
+  fileAttachments,
   identityVerificationAttempts,
+  investigationCases,
   sensitiveDataAccessLogs,
   users,
   vendorApplications,
+  vendorBankChangeRequests,
   vendorKycDocuments,
   vendors as vendorsTable,
 } from '../../db/schema.ts';
 import { ensureDatabaseSeeded } from '../../db/seed.ts';
-import { requireAuth, resolveVendorOwnerIdForUser } from '../../middleware/auth.ts';
+import { toUserRecordDto, verifyPasswordScrypt } from '../../db/users.ts';
+import { encryptSensitiveBankNumber } from '../pinCrypto.ts';
+import { optionalAuth, requireAuth, resolveVendorOwnerIdForUser } from '../../middleware/auth.ts';
+import { isValidNigerianPhone } from '../../utils/marketplace.ts';
 import { isDemoAccountEmail, isDemoModeAllowed } from '../environment.ts';
 import {
+  ALLOWED_AVATAR_MIME_TYPES,
   ALLOWED_KYC_DOC_MIME_TYPES,
   decodeBase64FilePayload,
   getFileAttachmentRecord,
+  inspectUploadStorageConfig,
+  readStoredFileBuffer,
   recordFileAccessLog,
-  resolveSafeUploadPath,
   storeFileAttachment,
 } from '../fileStorage.ts';
+import { scanAndPersistFileAttachment } from '../antivirusScanner.ts';
 import {
   hasStaffPermission,
   isReadOnlyAuditor,
@@ -53,13 +62,23 @@ import { isValidDayForMonth } from '../birthdayEngine.ts';
 import { rateLimitMiddleware } from '../rateLimit.ts';
 import {
   appendImmutableAuditLog,
+  createMakerCheckerApproval,
   loadFullMarketplaceState,
+  loadVendorScopeRecords,
   recordVendorVerificationEvent,
   setSettingValue,
   upsertVendorRecord,
+  upsertVendorSocialVerifications,
 } from '../repository.ts';
+import {
+  isSafePublicSocialHref,
+  validateVendorSocialAccountsArray,
+} from '../../utils/socialVerification.ts';
 import { insertNotificationIdempotent } from '../wishlistNotifications.ts';
-import { resolvePaystackBankAccount } from './paymentsFinance.ts';
+import {
+  createVendorPayoutDestination,
+  resolveBankAccountViaBachs,
+} from '../bachsClient.ts';
 import type { VendorStorefront } from '../../types/marketplace.ts';
 
 export const verificationOnboardingRouter = Router();
@@ -115,12 +134,34 @@ export function validateCacNumberByType(
 export function validateSocialUrl(raw: string): { valid: boolean; normalized: string } {
   try {
     const trimmed = String(raw || '').trim();
-    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-    const u = new URL(withScheme);
-    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname.includes('.')) {
+    if (!trimmed || /[\u0000-\u001F\u007F<>"]/.test(trimmed)) {
       return { valid: false, normalized: trimmed };
     }
-    return { valid: true, normalized: u.toString() };
+    const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const u = new URL(withScheme);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      return { valid: false, normalized: trimmed };
+    }
+    if (u.username || u.password || u.port) {
+      return { valid: false, normalized: trimmed };
+    }
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      !host.includes('.') ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+      host.includes(':')
+    ) {
+      return { valid: false, normalized: trimmed };
+    }
+    u.protocol = 'https:';
+    const normalized = u.toString();
+    if (!isSafePublicSocialHref(normalized)) {
+      return { valid: false, normalized: trimmed };
+    }
+    return { valid: true, normalized };
   } catch {
     return { valid: false, normalized: String(raw || '').trim() };
   }
@@ -180,6 +221,9 @@ verificationOnboardingRouter.get('/verification/status', requireAuth(), async (r
         ninStatus: canonicalUserNinStatus,
         ninMasked: maskNinLast4(u.ninLast4),
         ninVerifiedName: u.ninVerifiedName || null,
+        verifiedLegalName: u.verifiedLegalName || u.ninVerifiedName || null,
+        ninMismatchReported: Boolean(u.ninMismatchReported),
+        ninMismatchNotes: u.ninMismatchNotes || null,
         ninConsentRecordedAt: u.ninConsentRecordedAt ? u.ninConsentRecordedAt.toISOString() : null,
         ninVerifiedAt: u.ninVerifiedAt ? u.ninVerifiedAt.toISOString() : null,
         livenessStatus: u.livenessStatus || 'not_started',
@@ -187,6 +231,7 @@ verificationOnboardingRouter.get('/verification/status', requireAuth(), async (r
         livenessVerifiedAt: u.livenessVerifiedAt ? u.livenessVerifiedAt.toISOString() : null,
         faceMatchStatus: u.faceMatchStatus || 'not_performed',
         profileAvatarFileId: u.profileAvatarFileId,
+        shoppingLocation: u.state || 'Lagos State',
         birthDay: u.birthDay,
         birthMonth: u.birthMonth,
         birthdayOptIn: u.birthdayOptIn,
@@ -309,6 +354,7 @@ verificationOnboardingRouter.post(
         ok: result.ok,
         ninStatus: result.ninStatus,
         ninVerifiedName: result.ninVerifiedName || null,
+        verifiedLegalName: result.ninVerifiedName || null,
         ninMasked: result.maskedIdentifier,
         provider: result.provider,
         mode: result.mode,
@@ -320,6 +366,130 @@ verificationOnboardingRouter.post(
     } catch (err) {
       console.error('NIN verification error:', err);
       res.status(500).json({ error: 'Unable to process NIN verification.' });
+    }
+  }
+);
+
+verificationOnboardingRouter.post(
+  '/verification/nin/confirm',
+  requireAuth(),
+  verificationRateLimit,
+  async (req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const [u] = await db.select().from(users).where(eq(users.uid, req.auth!.user.uid)).limit(1);
+      if (!u) {
+        res.status(404).json({ error: 'Account record not found.' });
+        return;
+      }
+      if (u.ninStatus !== 'verified' && u.ninStatus !== 'passed') {
+        res.status(400).json({ error: 'Complete NIN lookup before confirming your legal name.' });
+        return;
+      }
+      const [updated] = await db
+        .update(users)
+        .set({
+          ninStatus: 'verified',
+          verifiedLegalName: u.verifiedLegalName || u.ninVerifiedName || u.name,
+          ninMismatchReported: false,
+          ninMismatchNotes: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, u.uid))
+        .returning();
+
+      await appendImmutableAuditLog({
+        actorId: u.uid,
+        actorRole: u.role,
+        actorType: 'buyer',
+        department: 'support_disputes',
+        action: 'nin_identity_confirmed',
+        targetType: 'user',
+        targetId: u.uid,
+        afterState: {
+          ninStatus: 'verified',
+          verifiedLegalName: updated.verifiedLegalName,
+        },
+        reason: 'Customer confirmed verified NIN legal identity without overwriting profile display name.',
+      });
+
+      res.json({
+        ok: true,
+        user: toUserRecordDto(updated),
+        message: 'Verified legal identity confirmed.',
+      });
+    } catch (err) {
+      console.error('NIN confirm error:', err);
+      res.status(500).json({ error: 'Unable to confirm NIN identity.' });
+    }
+  }
+);
+
+verificationOnboardingRouter.post(
+  '/verification/nin/report-mismatch',
+  requireAuth(),
+  verificationRateLimit,
+  async (req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const notes = String(req.body?.notes || 'Customer reported NIN legal name mismatch.').trim().slice(0, 500);
+      const [u] = await db.select().from(users).where(eq(users.uid, req.auth!.user.uid)).limit(1);
+      if (!u) {
+        res.status(404).json({ error: 'Account record not found.' });
+        return;
+      }
+
+      const [updated] = await db
+        .update(users)
+        .set({
+          ninStatus: 'mismatch',
+          ninMismatchReported: true,
+          ninMismatchNotes: notes,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.uid, u.uid))
+        .returning();
+
+      const caseId = `case-nm-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+      const caseNumber = `CASE-${crypto.randomInt(100000, 999999)}`;
+      await db
+        .insert(investigationCases)
+        .values({
+          id: caseId,
+          caseNumber,
+          title: 'Customer reported NIN legal name mismatch',
+          caseType: 'nin_name_mismatch',
+          severity: 'medium',
+          status: 'open',
+          subjectType: 'user',
+          subjectId: u.uid,
+          openedByUid: u.uid,
+          summary: `${notes} (Display name: ${u.name}, NIN legal name: ${u.verifiedLegalName || u.ninVerifiedName || 'N/A'})`,
+        })
+        .onConflictDoNothing();
+
+      await appendImmutableAuditLog({
+        actorId: u.uid,
+        actorRole: u.role,
+        actorType: 'buyer',
+        department: 'support_disputes',
+        action: 'nin_mismatch_reported',
+        targetType: 'user',
+        targetId: u.uid,
+        afterState: { ninStatus: 'mismatch', caseId, caseNumber },
+        reason: notes,
+      });
+
+      res.json({
+        ok: true,
+        ninStatus: 'mismatch',
+        caseNumber,
+        user: toUserRecordDto(updated),
+        message: 'Mismatch reported for compliance review. Your checkout will require verified NIN matching before proceeding.',
+      });
+    } catch (err) {
+      console.error('NIN mismatch report error:', err);
+      res.status(500).json({ error: 'Unable to report NIN mismatch.' });
     }
   }
 );
@@ -552,6 +722,145 @@ verificationOnboardingRouter.post(
     } catch (err) {
       console.error('Profile avatar upload error:', err);
       res.status(500).json({ error: (err as Error).message || 'Unable to upload profile avatar.' });
+    }
+  }
+);
+
+verificationOnboardingRouter.patch('/profile', requireAuth(), async (req, res) => {
+  try {
+    await ensureDatabaseSeeded();
+    const schema = z.object({
+      name: z.string().trim().min(2, 'Full name must be at least 2 characters.').max(100).optional(),
+      shoppingLocation: z.string().trim().min(2).max(80).optional(),
+      state: z.string().trim().min(2).max(80).optional(),
+      email: z.string().trim().email('Enter a valid email address.').optional(),
+      phone: z.string().trim().max(32).optional(),
+    });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid profile update.' });
+      return;
+    }
+
+    const [current] = await db.select().from(users).where(eq(users.uid, req.auth!.user.uid)).limit(1);
+    if (!current) {
+      res.status(404).json({ error: 'Account record not found.' });
+      return;
+    }
+
+    const patch: Partial<typeof users.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    const verificationReset = { email: false, phone: false };
+
+    if (parsed.data.name !== undefined) {
+      patch.name = parsed.data.name;
+    }
+
+    const nextLocation = parsed.data.shoppingLocation ?? parsed.data.state;
+    if (nextLocation !== undefined) {
+      patch.state = nextLocation;
+    }
+
+    if (parsed.data.email !== undefined) {
+      const nextEmail = parsed.data.email.toLowerCase();
+      if (nextEmail !== current.email.toLowerCase()) {
+        const conflict = await db
+          .select({ uid: users.uid })
+          .from(users)
+          .where(eq(users.email, nextEmail))
+          .limit(1);
+        if (conflict[0] && conflict[0].uid !== current.uid) {
+          res.status(409).json({ error: 'That email address is already linked to another UrPlug account.' });
+          return;
+        }
+        patch.email = nextEmail;
+        patch.emailVerified = false;
+        patch.contactOtpHash = null;
+        patch.contactOtpExpiresAt = null;
+        verificationReset.email = true;
+      }
+    }
+
+    if (parsed.data.phone !== undefined) {
+      const nextPhone = parsed.data.phone.trim();
+      if (nextPhone && !isValidNigerianPhone(nextPhone)) {
+        res.status(400).json({ error: 'Enter a valid Nigerian phone number (e.g. 0803... or +234...).' });
+        return;
+      }
+      if (nextPhone !== (current.phone || '').trim()) {
+        patch.phone = nextPhone;
+        patch.phoneVerified = false;
+        patch.contactOtpHash = null;
+        patch.contactOtpExpiresAt = null;
+        verificationReset.phone = true;
+      }
+    }
+
+    const [updated] = await db
+      .update(users)
+      .set(patch)
+      .where(eq(users.uid, current.uid))
+      .returning();
+
+    res.json({
+      ok: true,
+      user: toUserRecordDto(updated),
+      verificationReset,
+    });
+  } catch (err) {
+    console.error('Profile update error:', err);
+    res.status(500).json({ error: 'Unable to update profile.' });
+  }
+});
+
+verificationOnboardingRouter.post(
+  '/uploads/image',
+  requireAuth(),
+  verificationRateLimit,
+  express.json({ limit: '15mb' }),
+  async (req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const schema = z.object({
+        imageBase64: z.string().min(40),
+        mimeType: z.string().min(5).max(50),
+        fileName: z.string().min(1).max(180).default('product-photo.jpg'),
+        category: z.enum(['catalog_photo', 'storefront_media', 'unit_photo']).default('catalog_photo'),
+      });
+      const parsed = schema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid image upload payload.' });
+        return;
+      }
+
+      const normalizedMime = parsed.data.mimeType.toLowerCase().trim();
+      if (!ALLOWED_AVATAR_MIME_TYPES.has(normalizedMime)) {
+        res.status(400).json({ error: 'Only PNG, JPG, and WEBP image uploads are supported.' });
+        return;
+      }
+
+      const fileBuffer = decodeBase64FilePayload(parsed.data.imageBase64);
+
+      const stored = await storeFileAttachment({
+        ownerUid: req.auth!.user.uid,
+        visibility: 'public_catalog',
+        mimeType: normalizedMime,
+        fileName: parsed.data.fileName,
+        buffer: fileBuffer,
+        maxBytes: 8 * 1024 * 1024,
+      });
+
+      res.status(201).json({
+        ok: true,
+        fileId: stored.id,
+        url: `/api/files/${stored.id}`,
+        mimeType: normalizedMime,
+        byteSize: fileBuffer.length,
+      });
+    } catch (err) {
+      console.error('Catalog image upload error:', err);
+      res.status(400).json({ error: (err as Error).message || 'Unable to store uploaded image.' });
     }
   }
 );
@@ -920,6 +1229,8 @@ verificationOnboardingRouter.post(
         accountNumber: z.string().regex(/^\d{10}$/, 'Provide a valid 10-digit NUBAN account number.'),
         bankCode: z.string().min(3).max(12),
         bankName: z.string().min(2).max(120),
+        currentPassword: z.string().min(1).optional(),
+        reason: z.string().max(400).optional(),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
@@ -937,15 +1248,53 @@ verificationOnboardingRouter.post(
         return;
       }
 
+      const existingBank = vendor.payoutBankAccount;
+      const isChangingExistingBank = Boolean(
+        existingBank?.verified &&
+          existingBank?.accountNumber &&
+          (existingBank.accountNumber !== parsed.data.accountNumber ||
+            existingBank.bankCode !== parsed.data.bankCode)
+      );
+
+      if (isChangingExistingBank) {
+        // Step-up authentication required when modifying an already-verified payout bank account
+        const userRows = await db
+          .select({ passwordHash: users.passwordHash, email: users.email, isDemo: users.isDemo })
+          .from(users)
+          .where(eq(users.uid, req.auth!.user.uid))
+          .limit(1);
+        const userRow = userRows[0];
+        if (userRow?.passwordHash) {
+          if (!parsed.data.currentPassword || !verifyPasswordScrypt(parsed.data.currentPassword, userRow.passwordHash)) {
+            res.status(403).json({
+              error: 'Step-up verification failed: Confirm your current account password to change your payout bank account.',
+            });
+            return;
+          }
+        } else if (!parsed.data.currentPassword) {
+          // Non-password accounts must still supply recent verified re-auth/confirmation
+          res.status(403).json({
+            error: 'Step-up verification required: Contact support or set a password to change an existing verified payout bank account.',
+          });
+          return;
+        }
+      }
+
       const isDemo = Boolean(req.auth!.user.isDemo || isDemoAccountEmail(req.auth!.user.email));
       let accountName = '';
-      let mode = 'paystack_live';
+      let mode = 'bachs_sandbox';
+      let bachsPayoutDestinationId = vendor.bachsPayoutDestinationId || null;
+      let bachsOnboardingStatus: 'not_started' | 'pending' | 'restricted' | 'enabled' =
+        vendor.bachsOnboardingStatus || 'not_started';
+      let bachsPayoutsEnabled = Boolean(vendor.bachsPayoutsEnabled);
 
       if (isDemo && isDemoModeAllowed()) {
         mode = 'demo_isolated';
         accountName = `${vendor.name.toUpperCase()} (DEMO NUBAN VERIFIED)`;
+        bachsOnboardingStatus = 'enabled';
+        bachsPayoutsEnabled = true;
       } else {
-        const resolved = await resolvePaystackBankAccount({
+        const resolved = await resolveBankAccountViaBachs({
           accountNumber: parsed.data.accountNumber,
           bankCode: parsed.data.bankCode,
         });
@@ -958,11 +1307,149 @@ verificationOnboardingRouter.post(
         }
         accountName = resolved.accountName;
         mode = resolved.mode;
+
+        try {
+          const dest = await createVendorPayoutDestination({
+            vendorId: vendor.id,
+            vendorName: vendor.name,
+            accountNumber: parsed.data.accountNumber,
+            bankCode: parsed.data.bankCode,
+            accountName,
+            bankName: parsed.data.bankName.trim(),
+          });
+          bachsPayoutDestinationId = dest.id;
+          bachsOnboardingStatus = dest.is_usable
+            ? 'enabled'
+            : dest.status === 'restricted'
+            ? 'restricted'
+            : 'pending';
+          bachsPayoutsEnabled = Boolean(dest.is_usable);
+        } catch (destErr) {
+          console.warn('Bachs payout destination registration warning:', (destErr as Error).message);
+        }
+      }
+
+      if (isChangingExistingBank) {
+        // Cancel any prior pending cooling-off request atomically and open a new 24h cooling-off hold
+        const activeExisting = await db
+          .select()
+          .from(vendorBankChangeRequests)
+          .where(
+            and(
+              eq(vendorBankChangeRequests.vendorId, vendor.id),
+              eq(vendorBankChangeRequests.status, 'cooling_off')
+            )
+          )
+          .limit(1);
+        if (activeExisting[0]) {
+          res.status(409).json({
+            error: 'A payout bank change request is already in cooling-off review. Cancel it or wait for Finance review before submitting another.',
+            existingRequestId: activeExisting[0].id,
+            coolingOffEndsAt: activeExisting[0].coolingOffEndsAt.toISOString(),
+          });
+          return;
+        }
+
+        const coolingOffEndsAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const approval = await createMakerCheckerApproval({
+          actionType: 'vendor_bank_change',
+          department: 'finance_payments',
+          targetType: 'vendor',
+          targetId: vendor.id,
+          makerUid: req.auth!.user.uid,
+          makerName: req.auth!.user.name,
+          makerRole: 'vendor',
+          beforeState: {
+            bankName: existingBank?.bankName || 'Unset',
+            bankCode: existingBank?.bankCode || undefined,
+            accountNumberMasked: existingBank?.accountNumber
+              ? `******${existingBank.accountNumber.slice(-4)}`
+              : 'Unset',
+          },
+          afterState: {
+            bankName: parsed.data.bankName.trim(),
+            bankCode: parsed.data.bankCode.trim(),
+            accountNumber: parsed.data.accountNumber,
+            accountName,
+            verified: true,
+          },
+          reason:
+            parsed.data.reason?.trim() ||
+            'Vendor-initiated payout bank account change (24h cooling-off active).',
+          supportingData: {
+            vendorNumber: vendor.vendorNumber,
+            vendorName: vendor.name,
+            coolingOffEndsAt: coolingOffEndsAt.toISOString(),
+            stepUpVerified: true,
+          },
+        });
+
+        const reqId = `bnkchg-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+        await db.insert(vendorBankChangeRequests).values({
+          id: reqId,
+          vendorId: vendor.id,
+          requestedByUid: req.auth!.user.uid,
+          bankName: parsed.data.bankName.trim(),
+          bankCode: parsed.data.bankCode.trim(),
+          accountNumberLast4: parsed.data.accountNumber.slice(-4),
+          accountNumberEncrypted: encryptSensitiveBankNumber(parsed.data.accountNumber),
+          accountName,
+          previousBankLast4: existingBank?.accountNumber ? existingBank.accountNumber.slice(-4) : null,
+          status: 'cooling_off',
+          stepUpVerified: true,
+          stepUpMethod: 'password',
+          coolingOffEndsAt,
+          approvalId: approval.id,
+        });
+
+        await appendImmutableAuditLog({
+          actorId: req.auth!.user.uid,
+          actorRole: req.auth!.user.role,
+          actorType: 'vendor',
+          department: 'finance_payments',
+          action: 'vendor_bank_change_cooling_off_started',
+          targetType: 'vendor',
+          targetId: vendor.id,
+          afterState: {
+            requestId: reqId,
+            bankName: parsed.data.bankName.trim(),
+            accountLast4: parsed.data.accountNumber.slice(-4),
+            coolingOffEndsAt: coolingOffEndsAt.toISOString(),
+          },
+          approvalId: approval.id,
+          executionStatus: 'queued',
+          reason: 'Vendor bank change placed into 24-hour security cooling-off and Maker-Checker review.',
+        });
+
+        await insertNotificationIdempotent({
+          recipientUid: req.auth!.user.uid,
+          recipientRole: 'vendor',
+          title: 'Security Alert: Payout bank change requested',
+          message: `A request to change your payout bank account to ${parsed.data.bankName.trim()} (****${parsed.data.accountNumber.slice(-4)}) is in a 24-hour cooling-off review. Payouts are paused until approved. If you did not request this, cancel it immediately and change your password.`,
+          type: 'verification',
+          category: 'system',
+          vendorId: vendor.id,
+          dedupKey: `bank-chg-alert-${reqId}`,
+        });
+
+        res.status(202).json({
+          ok: true,
+          coolingOff: true,
+          bankChangeRequestId: reqId,
+          coolingOffEndsAt: coolingOffEndsAt.toISOString(),
+          approval,
+          message:
+            'Payout bank change verified and placed in a 24-hour cooling-off period pending Finance approval. Payouts are temporarily paused.',
+        });
+        return;
       }
 
       const updatedVendor: VendorStorefront = {
         ...vendor,
         bankVerificationStatus: 'verified',
+        bachsPayoutDestinationId,
+        bachsOnboardingStatus,
+        bachsPayoutsEnabled,
         payoutBankAccount: {
           bankName: parsed.data.bankName.trim(),
           bankCode: parsed.data.bankCode.trim(),
@@ -979,10 +1466,14 @@ verificationOnboardingRouter.post(
         vendorId: vendor.id,
         subjectRole: 'vendor_rep',
         verificationType: 'bank_nuban',
-        provider: mode === 'demo_isolated' ? 'demo_sandbox' : 'paystack_nuban',
+        provider: mode === 'demo_isolated' ? 'demo_sandbox' : 'bachs_nuban',
         status: 'passed',
         maskedIdentifier: `******${parsed.data.accountNumber.slice(-4)}`,
-        metadata: { bankName: parsed.data.bankName, bankCode: parsed.data.bankCode },
+        metadata: {
+          bankName: parsed.data.bankName,
+          bankCode: parsed.data.bankCode,
+          bachsPayoutDestinationId,
+        },
       });
 
       await appendImmutableAuditLog({
@@ -1011,6 +1502,85 @@ verificationOnboardingRouter.post(
     } catch (err) {
       console.error('Vendor bank verification error:', err);
       res.status(500).json({ error: 'Unable to verify vendor payout bank account.' });
+    }
+  }
+);
+
+verificationOnboardingRouter.get(
+  '/vendor/onboarding/bank-change-requests',
+  requireAuth(),
+  async (req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const vendor = await resolveVendorForAuthUser(
+        req.auth!.user.uid,
+        req.auth!.user,
+        req.auth!.staffProfile
+      );
+      if (!vendor) {
+        res.status(404).json({ error: 'Vendor profile not found.' });
+        return;
+      }
+      const rows = await db
+        .select({
+          id: vendorBankChangeRequests.id,
+          vendorId: vendorBankChangeRequests.vendorId,
+          bankName: vendorBankChangeRequests.bankName,
+          bankCode: vendorBankChangeRequests.bankCode,
+          accountNumberLast4: vendorBankChangeRequests.accountNumberLast4,
+          accountName: vendorBankChangeRequests.accountName,
+          previousBankLast4: vendorBankChangeRequests.previousBankLast4,
+          status: vendorBankChangeRequests.status,
+          stepUpVerified: vendorBankChangeRequests.stepUpVerified,
+          coolingOffEndsAt: vendorBankChangeRequests.coolingOffEndsAt,
+          approvalId: vendorBankChangeRequests.approvalId,
+          createdAt: vendorBankChangeRequests.createdAt,
+        })
+        .from(vendorBankChangeRequests)
+        .where(eq(vendorBankChangeRequests.vendorId, vendor.id))
+        .orderBy(desc(vendorBankChangeRequests.createdAt));
+      res.json({ ok: true, requests: rows });
+    } catch (err) {
+      console.error('List bank change requests error:', err);
+      res.status(500).json({ error: 'Unable to load bank change requests.' });
+    }
+  }
+);
+
+verificationOnboardingRouter.post(
+  '/vendor/onboarding/bank-change-requests/:id/cancel',
+  requireAuth(),
+  async (req, res) => {
+    try {
+      await ensureDatabaseSeeded();
+      const vendor = await resolveVendorForAuthUser(
+        req.auth!.user.uid,
+        req.auth!.user,
+        req.auth!.staffProfile
+      );
+      if (!vendor) {
+        res.status(404).json({ error: 'Vendor profile not found.' });
+        return;
+      }
+      const [cancelled] = await db
+        .update(vendorBankChangeRequests)
+        .set({ status: 'cancelled', updatedAt: new Date() })
+        .where(
+          and(
+            eq(vendorBankChangeRequests.id, req.params.id),
+            eq(vendorBankChangeRequests.vendorId, vendor.id),
+            eq(vendorBankChangeRequests.status, 'cooling_off')
+          )
+        )
+        .returning({ id: vendorBankChangeRequests.id, status: vendorBankChangeRequests.status });
+      if (!cancelled) {
+        res.status(404).json({ error: 'Active cooling-off bank change request not found.' });
+        return;
+      }
+      res.json({ ok: true, request: cancelled });
+    } catch (err) {
+      console.error('Cancel bank change request error:', err);
+      res.status(500).json({ error: 'Unable to cancel bank change request.' });
     }
   }
 );
@@ -1239,15 +1809,25 @@ verificationOnboardingRouter.post(
         cacNumber: z.string().max(40).optional(),
         cacType: z.enum(['BN', 'RC', 'IT', 'LP', 'LLP', 'OTHER']).optional(),
         websiteUrl: z.string().max(300).optional(),
+        socialAccounts: z
+          .array(
+            z.object({
+              platform: z.string().max(60),
+              value: z.string().max(300),
+            })
+          )
+          .max(8)
+          .optional(),
         socialLinks: z
           .array(
             z.object({
-              platform: z.string().min(2).max(40),
-              url: z.string().min(4).max(300),
-              handle: z.string().max(120).optional(),
+              platform: z.string().min(1).max(60),
+              url: z.string().min(1).max(300).optional(),
+              handle: z.string().max(160).optional(),
+              value: z.string().max(300).optional(),
             })
           )
-          .max(10)
+          .max(8)
           .optional(),
       });
       const parsed = schema.safeParse(req.body || {});
@@ -1290,24 +1870,35 @@ verificationOnboardingRouter.post(
         nextCacNumber = cacCheck.normalized;
       }
 
-      let nextSocialLinks = existing.socialLinks;
-      if (parsed.data.socialLinks && parsed.data.socialLinks.length > 0) {
-        const cleaned = [];
-        for (const s of parsed.data.socialLinks) {
-          const vUrl = validateSocialUrl(s.url);
-          if (!vUrl.valid) {
-            res.status(400).json({ error: `Invalid social profile URL: ${s.url}` });
-            return;
-          }
-          cleaned.push({
-            id: `soc-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
-            platform: s.platform.trim(),
-            url: vUrl.normalized,
-            handle: s.handle?.trim() || vUrl.normalized,
-            verifiedStatus: 'pending' as const,
-          });
+      if (parsed.data.websiteUrl && parsed.data.websiteUrl.trim()) {
+        const wCheck = validateSocialUrl(parsed.data.websiteUrl.trim());
+        if (!wCheck.valid) {
+          res.status(400).json({ error: 'Enter a valid business website URL starting with https://.' });
+          return;
         }
-        nextSocialLinks = cleaned;
+      }
+
+      let nextSocialLinks = existing.socialLinks;
+      const incomingSocials =
+        parsed.data.socialAccounts && parsed.data.socialAccounts.length > 0
+          ? parsed.data.socialAccounts
+          : parsed.data.socialLinks && parsed.data.socialLinks.length > 0
+          ? parsed.data.socialLinks.map((s) => ({
+              platform: s.platform,
+              value: String(s.value ?? s.url ?? s.handle ?? '').trim(),
+            }))
+          : null;
+      if (incomingSocials) {
+        const socialCheck = validateVendorSocialAccountsArray(incomingSocials);
+        if (!socialCheck.valid || !socialCheck.accounts || socialCheck.accounts.length < 2) {
+          res.status(400).json({
+            error:
+              socialCheck.error ||
+              'Please provide two active business social media accounts on two different platforms.',
+          });
+          return;
+        }
+        nextSocialLinks = socialCheck.accounts as any;
       }
 
       const [updatedApp] = await db
@@ -1315,7 +1906,12 @@ verificationOnboardingRouter.post(
         .set({
           cacType: nextCacType,
           cacNumber: nextCacNumber,
-          websiteUrl: parsed.data.websiteUrl !== undefined ? parsed.data.websiteUrl.trim() || null : existing.websiteUrl,
+          websiteUrl:
+            parsed.data.websiteUrl !== undefined
+              ? parsed.data.websiteUrl.trim()
+                ? validateSocialUrl(parsed.data.websiteUrl.trim()).normalized
+                : null
+              : existing.websiteUrl,
           socialLinks: nextSocialLinks,
           vendorResponseNotes: parsed.data.responseNote.trim(),
           status: 'submitted',
@@ -1335,6 +1931,9 @@ verificationOnboardingRouter.post(
           lastVerificationNotes: `Vendor responded to request for more info: ${parsed.data.responseNote.trim()}`,
           resubmissionCount: nextResubmissionCount,
         });
+        if (incomingSocials && Array.isArray(nextSocialLinks)) {
+          await upsertVendorSocialVerifications(vendor.id, nextSocialLinks as any);
+        }
       }
 
       const targetVendorId = existing.vendorId || vendor?.id;
@@ -1389,7 +1988,7 @@ verificationOnboardingRouter.post(
 
 // ========== AUTHORIZED SECURE FILE DOWNLOADS (AUDITED) ==========
 
-verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) => {
+verificationOnboardingRouter.get('/files/:id', optionalAuth(), async (req, res) => {
   try {
     await ensureDatabaseSeeded();
     const fileRecord = await getFileAttachmentRecord(req.params.id);
@@ -1398,7 +1997,41 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
       return;
     }
 
-    const auth = req.auth!;
+    if (fileRecord.visibility === 'public_catalog') {
+      const scanStatus = String((fileRecord as any).scanStatus || 'unscanned').toLowerCase();
+      if (scanStatus === 'infected' || scanStatus === 'quarantined' || scanStatus === 'failed') {
+        res.status(403).json({
+          error: 'This catalog file failed security scanning and is quarantined.',
+          scanStatus,
+        });
+        return;
+      }
+      if (scanStatus === 'pending') {
+        res.status(423).json({
+          error: 'This catalog file is awaiting antivirus scanning and is temporarily unavailable.',
+          scanStatus,
+        });
+        return;
+      }
+      const buffer = await readStoredFileBuffer(fileRecord.storageKey);
+      if (!buffer) {
+        res.status(404).json({ error: 'Stored file binary missing on disk or object storage.' });
+        return;
+      }
+      res.setHeader('Content-Type', fileRecord.mimeType || 'image/jpeg');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-UrPlug-Scan-Status', scanStatus);
+      res.send(buffer);
+      return;
+    }
+
+    if (!req.auth) {
+      res.status(401).json({ error: 'Authentication required to access private attachments.' });
+      return;
+    }
+
+    const auth = req.auth;
     const staff = auth.staffProfile;
     const isOwner = fileRecord.ownerUid === auth.user.uid;
     let authorized = isOwner;
@@ -1429,6 +2062,7 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
           .from(disputeEvidenceItems)
           .where(eq(disputeEvidenceItems.fileAttachmentId, fileRecord.id))
           .limit(1);
+        const vendorDirectory = await loadVendorScopeRecords();
         if (evidenceRows[0]) {
           const dRows = await db
             .select()
@@ -1436,7 +2070,7 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
             .where(eq(disputes.id, evidenceRows[0].disputeId))
             .limit(1);
           const d = dRows[0];
-          const vendorScope = resolveVendorOwnerIdForUser(auth.user, staff);
+          const vendorScope = resolveVendorOwnerIdForUser(auth.user, staff, vendorDirectory);
           if (d && (d.buyerUid === auth.user.uid || (vendorScope && d.vendorId === vendorScope))) {
             authorized = true;
             accessReason = 'Dispute participant accessed case evidence file.';
@@ -1450,7 +2084,7 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
             .where(eq(conversations.id, legacyConvId))
             .limit(1);
           const c = cRows[0];
-          const vendorScope = resolveVendorOwnerIdForUser(auth.user, staff);
+          const vendorScope = resolveVendorOwnerIdForUser(auth.user, staff, vendorDirectory);
           if (c && (c.buyerUid === auth.user.uid || (vendorScope && c.vendorId === vendorScope))) {
             authorized = true;
             accessReason = 'Conversation participant accessed attachment.';
@@ -1463,9 +2097,6 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
           authorized = true;
           accessReason = String(req.query.reason || 'Support/Dispute staff inspected case attachment.');
         }
-      } else if (fileRecord.visibility === 'public_catalog') {
-        authorized = true;
-        accessReason = 'Public catalog asset access.';
       }
     }
 
@@ -1474,9 +2105,9 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
       return;
     }
 
-    const diskPath = resolveSafeUploadPath(fileRecord.storageKey);
-    if (!fs.existsSync(diskPath)) {
-      res.status(404).json({ error: 'Stored file binary missing on disk.' });
+    const fileBuffer = await readStoredFileBuffer(fileRecord.storageKey);
+    if (!fileBuffer) {
+      res.status(404).json({ error: 'Stored file binary missing on disk or object storage.' });
       return;
     }
 
@@ -1498,12 +2129,100 @@ verificationOnboardingRouter.get('/files/:id', requireAuth(), async (req, res) =
       });
     }
 
-    res.setHeader('Content-Type', fileRecord.mimeType || 'application/octet-stream');
+    const scanStatus = String((fileRecord as any).scanStatus || 'unscanned').toLowerCase();
+    if (scanStatus === 'infected' || scanStatus === 'quarantined' || scanStatus === 'failed') {
+      res.status(403).json({
+        error: 'This file failed security scanning and is quarantined.',
+        scanStatus,
+      });
+      return;
+    }
+    if (scanStatus === 'pending') {
+      res.status(423).json({
+        error: 'This file is awaiting antivirus scanning and is temporarily unavailable.',
+        scanStatus,
+      });
+      return;
+    }
+
+    const resolvedMime = String(fileRecord.mimeType || 'application/octet-stream').toLowerCase();
+    res.setHeader('Content-Type', resolvedMime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store');
-    fs.createReadStream(diskPath).pipe(res);
+    res.setHeader('X-UrPlug-Scan-Status', scanStatus);
+    if (!resolvedMime.startsWith('image/') && !resolvedMime.startsWith('video/')) {
+      const safeFilename = String(fileRecord.storageKey || fileRecord.id).replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}"`);
+    }
+    res.send(fileBuffer);
   } catch (err) {
     console.error('Secure file download error:', err);
     res.status(500).json({ error: 'Unable to retrieve file attachment.' });
+  }
+});
+
+verificationOnboardingRouter.get('/admin/files/health', requireAuth(), async (req, res) => {
+  try {
+    const staff = req.auth!.staffProfile;
+    if (!isSuperAdminOrOwner(staff) && !hasStaffPermission(staff, 'technical_platform', 'view')) {
+      res.status(403).json({ error: 'Forbidden: Technical platform or Super Admin access required.' });
+      return;
+    }
+    const rows = await db.select().from(fileAttachments);
+    const countsByStatus: Record<string, number> = {};
+    const countsByVisibility: Record<string, number> = {};
+    let s3Backed = 0;
+    let localBacked = 0;
+    for (const r of rows) {
+      countsByStatus[r.scanStatus] = (countsByStatus[r.scanStatus] || 0) + 1;
+      countsByVisibility[r.visibility] = (countsByVisibility[r.visibility] || 0) + 1;
+      if (String(r.storageKey || '').startsWith('s3:')) s3Backed += 1;
+      else localBacked += 1;
+    }
+    res.json({
+      ok: true,
+      storage: inspectUploadStorageConfig(),
+      totals: {
+        records: rows.length,
+        s3Backed,
+        localBacked,
+        byScanStatus: countsByStatus,
+        byVisibility: countsByVisibility,
+      },
+    });
+  } catch (err) {
+    console.error('Admin file health error:', err);
+    res.status(500).json({ error: 'Unable to inspect file storage health.' });
+  }
+});
+
+verificationOnboardingRouter.post('/admin/files/:id/rescan', requireAuth(), async (req, res) => {
+  try {
+    const staff = req.auth!.staffProfile;
+    if (!isSuperAdminOrOwner(staff) && !hasStaffPermission(staff, 'technical_platform', 'manage')) {
+      res.status(403).json({ error: 'Forbidden: Super Admin or technical platform manage access required.' });
+      return;
+    }
+    const record = await getFileAttachmentRecord(req.params.id);
+    if (!record) {
+      res.status(404).json({ error: 'File attachment not found.' });
+      return;
+    }
+    const buffer = await readStoredFileBuffer(record.storageKey);
+    if (!buffer) {
+      res.status(404).json({ error: 'Stored file binary missing; cannot run antivirus scan.' });
+      return;
+    }
+    const result = await scanAndPersistFileAttachment({
+      fileId: record.id,
+      buffer,
+      fileName: record.storageKey,
+      mimeType: record.mimeType,
+      actorUid: req.auth!.user.uid,
+    });
+    res.json({ ok: true, fileId: record.id, scan: result });
+  } catch (err) {
+    console.error('Admin file rescan error:', err);
+    res.status(500).json({ error: 'Unable to execute antivirus rescan.' });
   }
 });

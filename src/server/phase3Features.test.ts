@@ -394,6 +394,30 @@ test('Phase 3 End-to-End Integration Suite: Starter Packs, Compatibility, Promo 
     assert.equal(faultRes.data.returnCase.vendorDeliveryShareNaira, 4000);
     assert.equal(faultRes.data.returnCase.buyerDeliveryShareNaira, 0);
 
+    // Duplicate concurrent open return on the same order must be blocked with 409
+    const dupReturnRes = await apiJson(baseUrl, '/api/returns', {
+      method: 'POST',
+      token: buyer.token,
+      body: {
+        orderId: deliveredOrderId,
+        reason: 'goodwill_change_of_mind',
+        description: 'Attempting duplicate concurrent return while first is active.',
+        returnDeliveryCostNaira: 4000,
+      },
+    });
+    assert.equal(dupReturnRes.status, 409);
+
+    // Close the first return case so we can verify goodwill 50/50 split on the order
+    const closeFaultRes = await apiJson(baseUrl, `/api/admin/returns/${faultRes.data.returnCase.id}/resolve`, {
+      method: 'POST',
+      token: admin.token,
+      body: {
+        status: 'closed',
+        adminDecision: 'Closed fault claim after buyer withdrew to file goodwill return.',
+      },
+    });
+    assert.equal(closeFaultRes.status, 200, JSON.stringify(closeFaultRes.data));
+
     const goodwillRes = await apiJson(baseUrl, '/api/returns', {
       method: 'POST',
       token: buyer.token,

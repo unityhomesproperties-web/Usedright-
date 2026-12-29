@@ -1,9 +1,5 @@
-import React, { useRef, useState } from 'react';
-import {
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-} from 'lucide-react';
+import React from 'react';
+import { ArrowRight } from 'lucide-react';
 import {
   AccessoryItem,
   Category,
@@ -25,13 +21,9 @@ import { selectPopularDevices } from '../../utils/homeUiPolicy';
 import { CATEGORY_PHOTO_MAP } from '../../data/richNigerianCatalog';
 import { SmartImage } from '../common/SmartImage';
 import { TrustTileIcon } from '../common/TrustGraphics';
-import {
-  InspectionClock3DIcon,
-  TransparentDetails3DIcon,
-  VerifiedVendor3DIcon,
-} from '../common/UrPlug3DIcons';
 import { HeroCarousel } from './HeroCarousel';
 import { ProductCard } from './ProductCard';
+import { HomeGuidesSection } from '../editorial/HomeGuidesSection';
 
 interface BuyerHomeProps {
   listings: DeviceListing[];
@@ -46,7 +38,10 @@ interface BuyerHomeProps {
   onSelectSpecialDiscovery?: (discovery: SpecialDiscoveryFilter) => void;
   onSelectDeals: () => void;
   onSelectStarterPacks?: () => void;
+  onShopPreorders?: () => void;
+  onSelectReadyStock?: () => void;
   onViewDetails: (listing: DeviceListing) => void;
+  onQuickView?: (listing: DeviceListing, triggerEl?: HTMLElement | null) => void;
   onAddToCart: (listing: DeviceListing, selectedAccessories?: AccessoryItem[]) => void;
   onOpenHowItWorks: () => void;
   onOpenBuyerProtection: () => void;
@@ -56,6 +51,8 @@ interface BuyerHomeProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
   onNavigateToExplore: (category?: Category) => void;
+  onBrowseAllGuides?: () => void;
+  onOpenArticle?: (slug: string) => void;
 }
 
 export const BuyerHome: React.FC<BuyerHomeProps> = ({
@@ -65,17 +62,19 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
   platformConfig,
   onSelectCategory,
   onSelectBrandCategory,
-  onSelectSpecialDiscovery,
   onSelectDeals,
   onSelectStarterPacks,
+  onShopPreorders,
+  onSelectReadyStock,
   onViewDetails,
+  onQuickView,
   onAddToCart,
-  onOpenHowItWorks,
   onOpenBuyerProtection,
-  onOpenInspectionEducationModal,
   savedItemIds,
   onToggleSave,
   onNavigateToExplore,
+  onBrowseAllGuides,
+  onOpenArticle,
 }) => {
   const baseActiveListings = filterListings(listings, {}, platformConfig, vendors);
 
@@ -89,7 +88,8 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
     listings,
     { dealsOnly: true, sortBy: 'deals_first' },
     platformConfig,
-    vendors
+    vendors,
+    activeCampaigns
   ).slice(0, 8);
 
   const preOwnedPhones = baseActiveListings
@@ -143,61 +143,31 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
       brandFilter: 'Android',
     },
     ...enabledCategories
-      .filter((c) => c.id !== 'phones')
+      .filter((c) => c.id !== 'phones' && c.id !== 'computer_accessories')
       .map((c) => ({
         key: c.id,
-        label: c.id === 'computer_accessories' ? 'Laptop Accessories' : c.label,
-        subtitle: c.brands.slice(0, 3).join(', '),
+        label: c.label,
+        subtitle:
+          c.id === 'accessories'
+            ? 'Chargers, cases, laptop & audio gear'
+            : c.brands.slice(0, 3).join(', '),
         image: CATEGORY_PHOTO_MAP[c.id] || '/assets/aistudio/IMG_2196_33cba3a2.jpeg',
         category: c.id,
       })),
   ];
 
   const inspectionHours = platformConfig.inspectionHours || 24;
-  const trustCarouselRef = useRef<HTMLDivElement | null>(null);
-  const [activeTrustSlide, setActiveTrustSlide] = useState(0);
-
-  const trustHighlights = [
-    {
-      id: 'verified-vendors',
-      title: 'Verified Vendors',
-      description: 'Identity-checked tech merchants with approved store records.',
-      icon: <VerifiedVendor3DIcon className="w-11 h-11 shrink-0" />,
-      onClick: onOpenHowItWorks,
-    },
-    {
-      id: 'transparent-details',
-      title: 'Transparent Device Details',
-      description: 'Cosmetic grade, battery health & fault history disclosed upfront.',
-      icon: <TransparentDetails3DIcon className="w-11 h-11 shrink-0" />,
-      onClick: onOpenHowItWorks,
-    },
-    {
-      id: 'inspection-window',
-      title: `${inspectionHours}-Hour Inspection`,
-      description: 'Starts only after verified physical delivery or pickup.',
-      icon: <InspectionClock3DIcon className="w-11 h-11 shrink-0" />,
-      onClick: onOpenBuyerProtection,
-    },
-  ];
-
-  const scrollToTrustSlide = (index: number) => {
-    const clamped = Math.max(0, Math.min(trustHighlights.length - 1, index));
-    setActiveTrustSlide(clamped);
-    const track = trustCarouselRef.current;
-    if (!track) return;
-    const target = track.children[clamped] as HTMLElement | undefined;
-    if (target) {
-      track.scrollTo({ left: target.offsetLeft - track.offsetLeft, behavior: 'smooth' });
-    }
-  };
 
   return (
-    <div className="space-y-5 sm:space-y-7 pb-[calc(7.5rem+env(safe-area-inset-bottom))] md:pb-12 bg-[#FAF9FC] min-w-0">
-      {/* 2. Hero Image Carousel */}
+    <div className="space-y-5 sm:space-y-7 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-12 bg-[#FAF9FC] min-w-0">
+      {/* 2. Featured Product & Curated Naira Hero Carousel */}
       <HeroCarousel
         onExploreDevices={() => onNavigateToExplore()}
-        onHowItWorks={onOpenHowItWorks}
+        onSelectCategory={onSelectCategory}
+        onSelectDeals={onSelectDeals}
+        onShopPreorders={onShopPreorders}
+        onSelectReadyStock={onSelectReadyStock}
+        onOpenBuyerProtection={onOpenBuyerProtection}
       />
 
       {/* 3. Shop by Category */}
@@ -257,11 +227,39 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
             </button>
           ))}
 
+          {/* Permanent "Shop Pre-orders" Fulfilment Destination Tile */}
+          <button
+            type="button"
+            onClick={() => (onShopPreorders ? onShopPreorders() : onNavigateToExplore())}
+            data-testid="category-tile-shop-preorders"
+            className="group p-3 rounded-2xl bg-gradient-to-br from-[#30102F] via-[#3D1A46] to-[#24212B] border border-[#A981FF] shadow-sm hover:shadow-md hover:border-[#D0BCFC] text-left transition-all duration-200 flex flex-col gap-2.5"
+          >
+            <div className="aspect-[4/3] w-full rounded-xl bg-white/95 relative flex items-center justify-center p-2 overflow-hidden">
+              <SmartImage
+                src="/assets/aistudio/IMG_2362_fd8ee2e8.jpeg"
+                alt="Pre-order devices sourced after checkout"
+                category="laptops"
+                className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+              />
+              <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#30102F] border border-[#A981FF]/60 text-[9px] font-semibold text-white">
+                PRE-ORDER
+              </span>
+            </div>
+            <div className="px-0.5">
+              <div className="text-xs sm:text-[13px] font-semibold text-white group-hover:text-[#D0BCFC] transition-colors truncate">
+                Shop Pre-orders
+              </div>
+              <div className="text-[11px] text-[#D0BCFC] leading-tight line-clamp-2">
+                Explore devices sourced after checkout
+              </div>
+            </div>
+          </button>
+
           {/* Distinct Promotional "Latest Deals" Action Card */}
           <button
             type="button"
             onClick={onSelectDeals}
-            className="group p-3 rounded-2xl bg-[#24212B] border border-[#A981FF]/60 shadow-sm hover:shadow-md hover:border-[#B796FE] text-left transition-all duration-200 flex flex-col gap-2.5"
+            className="group p-3 rounded-2xl bg-gradient-to-br from-[#24212B] via-[#30102F] to-[#24212B] border border-[#A981FF]/65 shadow-sm hover:shadow-md hover:border-[#B796FE] text-left transition-all duration-200 flex flex-col gap-2.5"
           >
             <div className="aspect-[4/3] w-full rounded-xl bg-white relative flex items-center justify-center p-2 overflow-hidden">
               <SmartImage
@@ -271,7 +269,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
               />
               <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#24212B] border border-[#A981FF]/60 text-[9px] font-semibold text-white">
-                🔥 DEALS
+                HOLIDAY &amp; DEALS
               </span>
             </div>
             <div className="px-0.5">
@@ -279,7 +277,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 Latest Deals
               </div>
               <div className="text-[11px] text-[#D0BCFC] truncate">
-                Weekly drops &amp; offers
+                Holiday drops &amp; vendor offers
               </div>
             </div>
           </button>
@@ -347,7 +345,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 Popular Devices
               </h2>
               <p className="text-xs text-[#716B7B]">
-                High-demand pre-owned inventory with transparent grades and fault disclosures
+                Ready for Delivery &amp; Pre-order picks from verified vendors with transparent disclosures
               </p>
             </div>
             <button
@@ -366,6 +364,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 vendors={vendors}
                 activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
+                onQuickView={onQuickView}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
                 onToggleSave={onToggleSave}
@@ -417,6 +416,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 vendors={vendors}
                 activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
+                onQuickView={onQuickView}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
                 onToggleSave={onToggleSave}
@@ -458,6 +458,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 vendors={vendors}
                 activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
+                onQuickView={onQuickView}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
                 onToggleSave={onToggleSave}
@@ -499,6 +500,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                 vendors={vendors}
                 activeCampaigns={activeCampaigns}
                 onViewDetails={onViewDetails}
+                onQuickView={onQuickView}
                 onAddToCart={onAddToCart}
                 isSaved={savedItemIds.includes(item.id)}
                 onToggleSave={onToggleSave}
@@ -523,7 +525,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                     Other Available Categories
                   </h2>
                   <p className="text-xs text-[#716B7B]">
-                    Tablets, smartwatches, audio, gaming, cameras &amp; laptop accessories
+                    Tablets, smartwatches, audio, gaming, cameras &amp; accessories
                   </p>
                 </div>
                 <button
@@ -542,6 +544,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                     vendors={vendors}
                     activeCampaigns={activeCampaigns}
                     onViewDetails={onViewDetails}
+                    onQuickView={onQuickView}
                     onAddToCart={onAddToCart}
                     isSaved={savedItemIds.includes(item.id)}
                     onToggleSave={onToggleSave}
@@ -571,6 +574,7 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
                     vendors={vendors}
                     activeCampaigns={activeCampaigns}
                     onViewDetails={onViewDetails}
+                    onQuickView={onQuickView}
                     onAddToCart={onAddToCart}
                     isSaved={savedItemIds.includes(item.id)}
                     onToggleSave={onToggleSave}
@@ -661,178 +665,12 @@ export const BuyerHome: React.FC<BuyerHomeProps> = ({
         </div>
       </section>
 
-      {/* 11. How UrPlug Works */}
-      <section
-        aria-labelledby="home-how-it-works"
-        data-section="how-urplug-works"
-        className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 min-w-0"
-      >
-        <div className="bg-gradient-to-br from-[#F5F0FF]/80 via-white to-[#FAF8F4] rounded-2xl border border-[#D0BCFC]/70 p-5 sm:p-6 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div>
-              <h2 id="home-how-it-works" className="text-base sm:text-lg font-semibold text-[#24212B]">
-                How UrPlug Works
-              </h2>
-              <p className="text-xs sm:text-sm text-[#4A4356] mt-0.5">
-                Protected ordering from device inspection to {inspectionHours}-hour post-delivery check.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {onOpenInspectionEducationModal && (
-                <button
-                  type="button"
-                  onClick={onOpenInspectionEducationModal}
-                  className="px-3.5 py-2 rounded-xl bg-white border border-[#EAE6F0] hover:border-[#A981FF] text-xs font-medium text-[#211B2B] transition-colors min-h-[38px]"
-                >
-                  10-Point Inspection Guide
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onOpenHowItWorks}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#A981FF] hover:bg-[#9366FA] text-white text-xs font-medium transition-colors min-h-[38px]"
-              >
-                Full Protection Guide
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div className="p-4 rounded-2xl bg-white border border-[#EAE6F0] space-y-2">
-              <TrustTileIcon variant="disclosure" size="sm" />
-              <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                1. Review Condition Details
-              </h3>
-              <p className="text-xs text-[#716B7B] leading-relaxed">
-                Check cosmetic grade, battery health, and any disclosed repairs or limitations.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white border border-[#EAE6F0] space-y-2">
-              <TrustTileIcon variant="lock" size="sm" />
-              <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                2. Complete Order Checkout
-              </h3>
-              <p className="text-xs text-[#716B7B] leading-relaxed">
-                Pay securely in Naira with itemized fees before your 6-digit handover PIN is issued.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white border border-[#EAE6F0] space-y-2">
-              <TrustTileIcon variant="delivery" size="sm" />
-              <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                3. Confirm With 6-Digit PIN
-              </h3>
-              <p className="text-xs text-[#716B7B] leading-relaxed">
-                The {inspectionHours}-hour inspection window begins only after physical delivery confirmation.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-white border border-[#EAE6F0] space-y-2">
-              <TrustTileIcon variant="inspection" size="sm" />
-              <h3 className="text-xs sm:text-sm font-semibold text-[#211B2B]">
-                4. Inspect or Open a Dispute
-              </h3>
-              <p className="text-xs text-[#716B7B] leading-relaxed">
-                Verify screen, cameras, SIM, and ports—or report an issue directly in transaction chat.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 12. Bottom Swipeable Marketplace Trust Carousel */}
-      <section
-        aria-label="Marketplace trust highlights"
-        data-section="trust-carousel"
-        className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-3 min-w-0"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm sm:text-base font-semibold text-[#24212B]">
-              UrPlug Buyer Guarantees
-            </h2>
-            <p className="text-[11px] sm:text-xs text-[#716B7B]">
-              Swipe or tap to explore our vendor &amp; inspection protections
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => scrollToTrustSlide((activeTrustSlide - 1 + trustHighlights.length) % trustHighlights.length)}
-              aria-label="Previous trust highlight"
-              className="w-8 h-8 rounded-full bg-white border border-[#EAE6F0] hover:border-[#A981FF] flex items-center justify-center text-[#24212B] transition-colors"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToTrustSlide((activeTrustSlide + 1) % trustHighlights.length)}
-              aria-label="Next trust highlight"
-              className="w-8 h-8 rounded-full bg-white border border-[#EAE6F0] hover:border-[#A981FF] flex items-center justify-center text-[#24212B] transition-colors"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div
-          ref={trustCarouselRef}
-          onScroll={(e) => {
-            const track = e.currentTarget;
-            const slideEls = Array.from(track.children) as HTMLElement[];
-            if (slideEls.length === 0) return;
-            let closestIdx = 0;
-            let bestDist = Infinity;
-            slideEls.forEach((el, idx) => {
-              const dist = Math.abs(el.offsetLeft - track.offsetLeft - track.scrollLeft);
-              if (dist < bestDist) {
-                bestDist = dist;
-                closestIdx = idx;
-              }
-            });
-            setActiveTrustSlide(closestIdx);
-          }}
-          className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-1"
-        >
-          {trustHighlights.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={item.onClick}
-              className="w-full sm:w-[75%] md:w-[52%] shrink-0 snap-center p-4 sm:p-5 rounded-2xl bg-white border border-[#D0BCFC]/80 hover:border-[#A981FF] text-left flex items-center gap-3.5 shadow-xs transition-all"
-            >
-              {item.icon}
-              <div className="min-w-0 space-y-0.5">
-                <div className="text-xs sm:text-sm font-semibold text-[#24212B]">
-                  {item.title}
-                </div>
-                <div className="text-xs text-[#716B7B] leading-relaxed">
-                  {item.description}
-                </div>
-              </div>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center justify-center gap-1.5 pt-0.5">
-          {trustHighlights.map((item, idx) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-label={`View ${item.title}`}
-              aria-current={activeTrustSlide === idx ? 'true' : undefined}
-              onClick={() => scrollToTrustSlide(idx)}
-              className={`h-2 rounded-full transition-all ${
-                activeTrustSlide === idx
-                  ? 'w-6 bg-[#A981FF]'
-                  : 'w-2 bg-[#D0BCFC] hover:bg-[#B796FE]'
-              }`}
-            />
-          ))}
-        </div>
-      </section>
+      {onBrowseAllGuides && onOpenArticle && (
+        <HomeGuidesSection
+          onBrowseAllGuides={onBrowseAllGuides}
+          onOpenArticle={onOpenArticle}
+        />
+      )}
     </div>
   );
 };

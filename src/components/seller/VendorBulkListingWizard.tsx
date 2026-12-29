@@ -59,7 +59,7 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
     brand: CENTRAL_PARENT_MODELS[0].brand,
     model: CENTRAL_PARENT_MODELS[0].model,
     modelYear: CENTRAL_PARENT_MODELS[0].modelYear,
-    yearMade: CENTRAL_PARENT_MODELS[0].modelYear + 1,
+    yearMade: CENTRAL_PARENT_MODELS[0].modelYear,
     sourceCountry: 'United States',
     batchReference: evidenceBatches[0]?.batchNumber || 'US-BATCH-2026-041',
     overview: '',
@@ -122,7 +122,7 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
       brand: tpl.brand,
       model: tpl.model,
       modelYear: tpl.modelYear,
-      yearMade: tpl.modelYear + 1,
+      yearMade: tpl.modelYear,
     }));
     setUnits([createEmptyUnitDraft(tpl, 0)]);
     setColorImages({});
@@ -191,17 +191,26 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
     file?: File
   ) => {
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    setUnits((prev) =>
-      prev.map((u) =>
-        u.id === unitId
-          ? {
-              ...u,
-              photos: { ...u.photos, [slot]: url },
-            }
-          : u
-      )
-    );
+    if (file.size > 4 * 1024 * 1024) {
+      setErrors(['Each device photo must be 4MB or smaller.']);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setUnits((prev) =>
+        prev.map((u) =>
+          u.id === unitId
+            ? {
+                ...u,
+                photos: { ...u.photos, [slot]: dataUrl },
+              }
+            : u
+        )
+      );
+    };
+    reader.readAsDataURL(file);
   };
 
   const addColorGalleryUrl = (colorName: string, url: string) => {
@@ -259,6 +268,7 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
       ...parentDraft,
       status: targetStatus,
       colorImages: Object.keys(colorImages).length > 0 ? colorImages : undefined,
+      templateRef: useCustomModel ? undefined : selectedTemplate,
       isCustomised,
       customisationSpec: isCustomised
         ? {
@@ -469,22 +479,30 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
             />
           </div>
           <div>
-            <label className="block font-medium text-[#211B2B] mb-1">Model Year / Made</label>
+            <label className="block font-medium text-[#211B2B] mb-1">Model Year / Made <span className="font-normal text-[#716B7B]">(Optional)</span></label>
             <div className="grid grid-cols-2 gap-1.5">
               <input
                 type="number"
-                value={parentDraft.modelYear}
+                value={parentDraft.modelYear ?? ''}
+                placeholder="Optional"
                 onChange={(e) =>
-                  setParentDraft((p) => ({ ...p, modelYear: Number(e.target.value) }))
+                  setParentDraft((p) => ({
+                    ...p,
+                    modelYear: e.target.value.trim() ? Number(e.target.value) : undefined,
+                  }))
                 }
                 aria-label="Model year"
                 className="px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
               />
               <input
                 type="number"
-                value={parentDraft.yearMade}
+                value={parentDraft.yearMade ?? ''}
+                placeholder="Optional"
                 onChange={(e) =>
-                  setParentDraft((p) => ({ ...p, yearMade: Number(e.target.value) }))
+                  setParentDraft((p) => ({
+                    ...p,
+                    yearMade: e.target.value.trim() ? Number(e.target.value) : undefined,
+                  }))
                 }
                 aria-label="Year made"
                 className="px-2.5 py-2 rounded-xl border border-[#EAE6F0] bg-[#FAF9FC]"
@@ -1454,13 +1472,13 @@ export const VendorBulkListingWizard: React.FC<VendorBulkListingWizardProps> = (
 
                 {/* Actual Device Photographs per Unit */}
                 <div className="p-3 rounded-xl bg-white border border-[#EAE6F0] space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[#211B2B] flex items-center gap-1.5">
                       <Camera className="w-3.5 h-3.5 text-[#A981FF]" />
                       Actual Device Photographs (Unit #{idx + 1})
                     </span>
                     <span className="text-[11px] text-[#716B7B]">
-                      Front, Back, Sides, Defect Close-Up
+                      Required to publish Active · Model stock images do not satisfy this check
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

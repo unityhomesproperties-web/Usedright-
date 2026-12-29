@@ -17,6 +17,7 @@ interface SmartImageProps {
   alt: string;
   category?: Category;
   className?: string;
+  loading?: 'eager' | 'lazy';
 }
 
 export const SmartImage: React.FC<SmartImageProps> = ({
@@ -24,6 +25,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   alt,
   category = 'phones',
   className = '',
+  loading = 'lazy',
 }) => {
   const [hasError, setHasError] = useState(false);
 
@@ -75,7 +77,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
       src={src}
       alt={alt}
       className={className}
-      loading="lazy"
+      loading={loading}
       onError={() => setHasError(true)}
     />
   );

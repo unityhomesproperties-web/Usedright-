@@ -25,8 +25,9 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  BookOpen,
+  Info,
 } from 'lucide-react';
+import { SculptedIconBadge } from '../common/SculptedIconBadge';
 import {
   DeliveryProblemType,
   DisputeRecord,
@@ -69,6 +70,7 @@ import {
   VendorStore3DIcon,
   VerifiedCheck3DIcon,
 } from '../common/UrPlug3DIcons';
+import { PreorderTimelinePanel } from './PreorderTimelinePanel';
 
 interface OrderDetailViewProps {
   order: Order;
@@ -107,6 +109,8 @@ interface OrderDetailViewProps {
   onOpenGiftRecipientPortal?: (orderId: string, recipientToken?: string) => void;
   onOpenPolicyCentre?: () => void;
   onOpenHelp?: () => void;
+  onOpenInspectionGuide?: (category?: string) => void;
+  onPreorderUpdated?: () => void;
 }
 
 export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
@@ -133,7 +137,11 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
   onOpenGiftRecipientPortal,
   onOpenPolicyCentre,
   onOpenHelp,
+  onOpenInspectionGuide,
+  onPreorderUpdated,
 }) => {
+  void onOpenPolicyCentre;
+  void onOpenHelp;
   const [confirmReceiptModalOpen, setConfirmReceiptModalOpen] = useState(false);
   const [deliveryProblemOpen, setDeliveryProblemOpen] = useState(false);
   const [problemType, setProblemType] = useState<DeliveryProblemType>('reschedule_requested');
@@ -163,6 +171,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
   const [claimSuccessNotice, setClaimSuccessNotice] = useState<string | null>(null);
   const [warrantyTermsExpanded, setWarrantyTermsExpanded] = useState(false);
   const [activityExpanded, setActivityExpanded] = useState(false);
+  const [showServiceFeeWhy, setShowServiceFeeWhy] = useState(false);
 
   const safeDispute = dispute
     ? getRoleSafeDisputeView(
@@ -309,7 +318,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-[calc(6.75rem+env(safe-area-inset-bottom))] md:pb-12 space-y-5">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-[calc(9.5rem+env(safe-area-inset-bottom))] md:pb-12 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -339,7 +348,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                 onClick={() => setDeliveryProblemOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-[#EAE6F0] hover:border-[#A981FF] text-[#211B2B] text-xs font-medium min-h-[44px]"
               >
-                <CalendarClock className="w-4 h-4 text-[#A981FF]" />
+                <SculptedIconBadge kind="calendarClock" size="sm" tone="soft" />
                 Delivery Issue / Reschedule
               </button>
             )}
@@ -366,12 +375,12 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         <div className="bg-white rounded-2xl border border-[#EAE6F0] p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-[#211B2B] flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-[#A981FF]" />
+              <SculptedIconBadge kind="layers" size="sm" />
               Parent Order{' '}
               <span className="font-mono text-[#7E4EF2]">
                 {order.parentOrderNumber || order.orderNumber}
               </span>{' '}
-              · {siblingSubOrders.length} Vendor Fulfilments
+              · {siblingSubOrders.length} {siblingSubOrders.length === 1 ? 'Shipment' : 'Shipments'}
             </span>
             <span className="text-[11px] text-[#716B7B]">
               Each vendor sub-order tracks dispatch &amp; inspection independently
@@ -759,7 +768,9 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             </p>
           </div>
           <span className="px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] text-xs font-medium text-[#30102F]">
-            Stage {Math.min(stageIndex + 1, ORDER_STAGES_8.length)} of {ORDER_STAGES_8.length}
+            {order.fulfillmentType === 'preorder' || order.preorderStage
+              ? 'Pre-order Sourcing'
+              : `Stage ${Math.min(stageIndex + 1, ORDER_STAGES_8.length)} of ${ORDER_STAGES_8.length}`}
           </span>
         </div>
 
@@ -852,41 +863,68 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-          {ORDER_STAGES_8.map((stageLabel, idx) => {
-            const done = idx <= stageIndex;
-            const current = idx === stageIndex;
-            return (
-              <div key={stageLabel} className="space-y-1.5">
-                <div
-                  className={`h-1.5 w-full rounded-full transition-colors ${
-                    done ? 'bg-[#A981FF]' : 'bg-[#EAE6F0]'
-                  }`}
-                />
-                <div className="flex items-start gap-1.5">
-                  <span
-                    className={`w-5 h-5 rounded-full text-[10px] font-semibold flex items-center justify-center shrink-0 ${
-                      current
-                        ? 'bg-[#A981FF] text-white'
-                        : done
-                        ? 'bg-[#F5F0FF] text-[#7E4EF2] border border-[#D0BCFC]'
-                        : 'bg-[#FAF9FC] text-[#716B7B] border border-[#EAE6F0]'
+        {!(order.fulfillmentType === 'preorder' || order.preorderStage) && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+            {ORDER_STAGES_8.map((stageLabel, idx) => {
+              const done = idx <= stageIndex;
+              const current = idx === stageIndex;
+              return (
+                <div key={stageLabel} className="space-y-1.5">
+                  <div
+                    className={`h-1.5 w-full rounded-full transition-colors ${
+                      done ? 'bg-[#A981FF]' : 'bg-[#EAE6F0]'
                     }`}
-                  >
-                    {done && idx < stageIndex ? '✓' : idx + 1}
-                  </span>
-                  <span
-                    className={`text-[11px] leading-tight ${
-                      done ? 'font-medium text-[#211B2B]' : 'text-[#716B7B]'
-                    }`}
-                  >
-                    {stageLabel}
-                  </span>
+                  />
+                  <div className="flex items-start gap-1.5">
+                    <span
+                      className={`w-5 h-5 rounded-full text-[10px] font-semibold flex items-center justify-center shrink-0 ${
+                        current
+                          ? 'bg-[#A981FF] text-white'
+                          : done
+                          ? 'bg-[#F5F0FF] text-[#7E4EF2] border border-[#D0BCFC]'
+                          : 'bg-[#FAF9FC] text-[#716B7B] border border-[#EAE6F0]'
+                      }`}
+                    >
+                      {done && idx < stageIndex ? '✓' : idx + 1}
+                    </span>
+                    <span
+                      className={`text-[11px] leading-tight ${
+                        done ? 'font-medium text-[#211B2B]' : 'text-[#716B7B]'
+                      }`}
+                    >
+                      {stageLabel}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
+
+        {(order.fulfillmentType === 'preorder' || order.preorderStage) && (
+          <PreorderTimelinePanel
+            orderId={order.id}
+            viewerRole={viewerRole}
+            onUpdated={onPreorderUpdated}
+          />
+        )}
+
+        {onOpenInspectionGuide && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#EAE6F0] bg-[#FAF8F4] px-4 py-2.5 text-xs">
+            <span className="text-[#4A4356]">
+              Inspecting your {(order.listing?.category || 'device').replace(/_/g, ' ')}? Use our step-by-step{' '}
+              {inspectionHours}-hour inspection guide.
+            </span>
+            <button
+              type="button"
+              data-testid="order-detail-inspection-guide-btn"
+              onClick={() => onOpenInspectionGuide(order.listing?.category)}
+              className="font-semibold text-[#5E3AB8] hover:underline whitespace-nowrap"
+            >
+              Open Inspection Guide →
+            </button>
+          </div>
+        )}
 
         {/* PROMINENT BUYER RECEIPT PROMPT */}
         {viewerRole === 'buyer' && isAwaitingBuyerReceipt && onConfirmReceipt && (
@@ -1088,15 +1126,50 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
             {viewerRole === 'vendor' ? (
               <>
                 <div className="flex justify-between border-t border-[#EAE6F0] pt-2">
-                  <span className="text-[#716B7B]">Eligible Product Subtotal</span>
+                  <span className="text-[#716B7B]">Eligible Merchandise Subtotal</span>
                   <span className="tabular-nums">{formatNaira(feeBase)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#716B7B]">Vendor Platform Service Fee (Up to 1%)</span>
+                <div className="flex justify-between text-[11px] text-[#716B7B]">
+                  <span>
+                    Rate Applied ({((order.vendorFeeRate ?? 0.005) * 100).toFixed(2).replace(/\.?0+$/, '')}% · min{' '}
+                    {formatNaira(order.vendorFeeMinNairaSnapshot ?? 500)} · max{' '}
+                    {formatNaira(order.vendorFeeCapNairaSnapshot ?? 1800)})
+                  </span>
+                  <span className="tabular-nums">
+                    Pre-clamp:{' '}
+                    {formatNaira(
+                      order.vendorFeeCalculatedBeforeClampKobo !== undefined
+                        ? Math.round(order.vendorFeeCalculatedBeforeClampKobo / 100)
+                        : Math.round(feeBase * (order.vendorFeeRate ?? 0.005))
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-[#716B7B] inline-flex items-center gap-1.5 flex-wrap">
+                    <span>Vendor Platform Service Fee</span>
+                    {order.vendorFeeClampApplied === 'min' && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#FAF8F4] border border-[#D0BCFC] text-[#30102F] text-[10px] font-medium">
+                        Min ₦500 applied
+                      </span>
+                    )}
+                    {order.vendorFeeClampApplied === 'max' && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#FAF8F4] border border-[#D0BCFC] text-[#30102F] text-[10px] font-medium">
+                        Max ₦1,800 cap applied
+                      </span>
+                    )}
+                  </span>
                   <span className="tabular-nums text-[#716B7B]">-{formatNaira(vendorFee)}</span>
                 </div>
+                {(paymentHold?.vendorProcessingShareNaira ?? 0) > 0 && (
+                  <div className="flex justify-between text-[11px] text-[#716B7B]">
+                    <span>Authorized Gateway Processing Share</span>
+                    <span className="tabular-nums">
+                      -{formatNaira(paymentHold!.vendorProcessingShareNaira!)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold text-[#211B2B]">
-                  <span>Expected Vendor Payout</span>
+                  <span>Expected Net Vendor Payout</span>
                   <span className="tabular-nums">{formatNaira(expectedVendorPayout)}</span>
                 </div>
               </>
@@ -1106,9 +1179,31 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                   <span className="text-[#716B7B]">Product Subtotal</span>
                   <span className="tabular-nums">{formatNaira(feeBase)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#716B7B]">Service fee (Up to 0.5%)</span>
-                  <span className="tabular-nums">{formatNaira(customerFee)}</span>
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[#716B7B] inline-flex items-center gap-1.5">
+                      <span>Service fee</span>
+                      <button
+                        type="button"
+                        aria-label="About service fee"
+                        aria-expanded={showServiceFeeWhy}
+                        onClick={() => setShowServiceFeeWhy((prev) => !prev)}
+                        data-testid="order-service-fee-info-btn"
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#7E4EF2] hover:bg-[#F5F0FF] transition-colors"
+                      >
+                        <Info className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                    <span className="tabular-nums">{formatNaira(customerFee)}</span>
+                  </div>
+                  {showServiceFeeWhy && (
+                    <p
+                      data-testid="order-service-fee-popover"
+                      className="text-[11px] text-[#30102F] bg-[#FAF8F4] border border-[#D0BCFC] rounded-xl px-3 py-2 leading-relaxed"
+                    >
+                      Supports secure transaction processing, order coordination, buyer support, and marketplace operations.
+                    </p>
+                  )}
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#716B7B]">Fixed Delivery Fee</span>
@@ -1489,40 +1584,13 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
         </div>
       </div>
 
-      {(onOpenPolicyCentre || onOpenHelp) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#FAF8F4] border border-[#EAE6F0] text-xs text-[#716B7B]">
-          <span>Questions about delivery, inspection protection, or warranty terms?</span>
-          <div className="flex items-center gap-4">
-            {onOpenHelp && (
-              <button
-                type="button"
-                onClick={onOpenHelp}
-                className="font-medium text-[#5B37B7] hover:underline"
-              >
-                Help &amp; Support
-              </button>
-            )}
-            {onOpenPolicyCentre && (
-              <button
-                type="button"
-                onClick={onOpenPolicyCentre}
-                className="inline-flex items-center gap-1 font-medium text-[#5B37B7] hover:underline"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                Policies &amp; Guidelines
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* SUBMIT 3-MONTH WARRANTY CLAIM MODAL */}
       {warrantyModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Submit 3-month warranty claim"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleSubmitWarrantyClaimForm}
@@ -1623,7 +1691,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Report delivery issue or reschedule"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
         >
           <form
             onSubmit={handleSubmitDeliveryProblem}
@@ -1714,7 +1782,7 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Confirm device receipt"
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/50 flex items-center justify-center p-4"
         >
           <div className="bg-white max-w-md w-full rounded-2xl border border-[#EAE6F0] p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">

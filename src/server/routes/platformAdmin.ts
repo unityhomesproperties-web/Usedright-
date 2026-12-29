@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../db/index.ts';
-import { makerCheckerApprovals, staffProfiles, users } from '../../db/schema.ts';
+import {
+  makerCheckerApprovals,
+  staffProfiles,
+  users,
+  vendorBankChangeRequests,
+} from '../../db/schema.ts';
 import {
   getOrCreateUser,
   hashPasswordScrypt,
@@ -28,11 +33,14 @@ import {
 import {
   DEFAULT_DEMO_STAFF_PASSCODE,
   getEnvironmentReadinessSummary,
+  inspectBachsConfiguration,
   isDemoModeAllowed,
-  verifyPaystackSecretSafely,
 } from '../environment.ts';
+import { createVendorPayoutDestination, verifyBachsCredentialsSafely } from '../bachsClient.ts';
 import { reverseOrderCampaignEffects } from '../campaignEngine.ts';
+import { createVendorReserve, recordNegativeLiabilityForRefund } from '../payoutEngine.ts';
 import { emitRealtimeEvent } from '../realtimeHub.ts';
+import { calculateRefundFeeAdjustment } from '../../utils/marketplace.ts';
 import {
   ADMIN_ROLE_PRESETS,
   AdminRolePresetId,
@@ -59,6 +67,7 @@ import {
   listMakerCheckerApprovals,
   listVendorVerificationAccessLogs,
   loadFullMarketplaceState,
+  resolveVendorOwnerUidFromState,
   runMarketplaceLifecycleSweeper,
   setSettingValue,
   SystemAlertRecord,
@@ -68,8 +77,51 @@ import {
   upsertPaymentHoldRecord,
   upsertVendorRecord,
 } from '../repository.ts';
+import { formatNairaServer, insertNotificationIdempotent } from '../wishlistNotifications.ts';
+import { recordSettlementOrRefundLedgerEntry } from './paymentsFinance.ts';
+import {
+  BrandConfigUpdateSchema,
+  getBrandConfig,
+  saveBrandConfig,
+} from '../brandConfig.ts';
 
 export const platformAdminRouter = Router();
+
+platformAdminRouter.get('/config/public', async (_req, res) => {
+  try {
+    const brandConfig = await getBrandConfig();
+    res.json({ ok: true, brandConfig });
+  } catch (err) {
+    console.error('Public brand config error:', err);
+    res.status(500).json({ error: 'Unable to load public brand configuration.' });
+  }
+});
+
+platformAdminRouter.patch('/admin/brand-settings', requireSuperAdminOrOwner(), async (req, res) => {
+  try {
+    const parsed = BrandConfigUpdateSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid brand settings payload.' });
+      return;
+    }
+    const before = await getBrandConfig();
+    const updated = await saveBrandConfig(parsed.data, req.auth!.user.uid);
+    await appendImmutableAuditLog({
+      actorId: req.auth!.user.uid,
+      actorRole: req.auth!.staffProfile?.hierarchyRole || 'super_admin',
+      department: 'technical_platform',
+      action: 'brand_settings_updated',
+      targetType: 'platform_settings',
+      targetId: 'brand_config',
+      beforeState: before as unknown as Record<string, unknown>,
+      afterState: updated as unknown as Record<string, unknown>,
+      reason: String(req.body?.reason || 'Super Admin updated UrPlug official contact & social URLs.'),
+    });
+    res.json({ ok: true, brandConfig: updated });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Unable to save brand settings.' });
+  }
+});
 
 platformAdminRouter.get('/admin/command-centre', requireAnyStaff(), async (req, res) => {
   try {
@@ -237,8 +289,38 @@ platformAdminRouter.post('/admin/approvals/:id/decide', requireAnyStaff(), async
       return;
     }
 
-    // Update decision status first inside DB
-    await db
+    // Pre-check elevated action permissions BEFORE changing approval state
+    if (decision === 'approved' && row.actionType === 'fee_config_change' && !isSuperAdminOrOwner(req.auth!.staffProfile)) {
+      res.status(403).json({
+        error: 'Forbidden: Only Super Admin / Platform Owner may manage or approve platform fee configurations.',
+      });
+      return;
+    }
+
+    // Enforce 24-hour cooling-off window BEFORE claiming a vendor_bank_change approval
+    if (decision === 'approved' && row.actionType === 'vendor_bank_change') {
+      const activeBankReqs = await db
+        .select()
+        .from(vendorBankChangeRequests)
+        .where(
+          and(
+            eq(vendorBankChangeRequests.vendorId, row.targetId),
+            eq(vendorBankChangeRequests.approvalId, row.id)
+          )
+        )
+        .limit(1);
+      const bankReq = activeBankReqs[0];
+      if (bankReq && bankReq.status === 'cooling_off' && bankReq.coolingOffEndsAt > new Date()) {
+        res.status(409).json({
+          error: `Bank change cooling-off period has not elapsed yet (ends ${bankReq.coolingOffEndsAt.toISOString()}). Approval cannot bypass the 24-hour security hold.`,
+          coolingOffEndsAt: bankReq.coolingOffEndsAt.toISOString(),
+        });
+        return;
+      }
+    }
+
+    // Atomically claim the pending approval to prevent concurrent double-approval execution
+    const claimedRows = await db
       .update(makerCheckerApprovals)
       .set({
         status: decision,
@@ -247,7 +329,15 @@ platformAdminRouter.post('/admin/approvals/:id/decide', requireAnyStaff(), async
         decisionNote: decisionNote || (decision === 'approved' ? 'Verified and approved by Checker' : 'Rejected by Checker'),
         decidedAt: new Date(),
       })
-      .where(eq(makerCheckerApprovals.id, row.id));
+      .where(and(eq(makerCheckerApprovals.id, row.id), eq(makerCheckerApprovals.status, 'pending')))
+      .returning();
+
+    if (claimedRows.length === 0) {
+      res.status(409).json({
+        error: 'This approval request has already been decided.',
+      });
+      return;
+    }
 
     if (decision === 'approved') {
       const state = await loadFullMarketplaceState();
@@ -261,18 +351,88 @@ platformAdminRouter.post('/admin/approvals/:id/decide', requireAnyStaff(), async
           const nextOrder = next.orders.find((o) => o.id === hold.orderId);
           if (nextHold) await upsertPaymentHoldRecord(nextHold);
           if (nextOrder) await upsertOrderRecord(nextOrder);
+
+          await recordSettlementOrRefundLedgerEntry({
+            id: `le-settle-${hold.id}`,
+            transactionRef: `SETTLE-${hold.orderNumber}`,
+            vendorId: hold.vendorId,
+            orderId: hold.orderId,
+            parentOrderId: nextOrder?.parentOrderId,
+            entryType: 'debit',
+            category: 'vendor_settlement',
+            amountNaira: hold.netVendorPayout,
+            description: `Maker-Checker settled net payout of ${formatNairaServer(hold.netVendorPayout)} to vendor for ${hold.orderNumber}`,
+            isDemo: Boolean(nextOrder?.isDemoTransaction),
+            metadata: {
+              actorUid: req.auth!.user.uid,
+              approvalId: row.id,
+              holdId: hold.id,
+            },
+          });
+
+          const vendorOwnerUid = resolveVendorOwnerUidFromState(
+            hold.vendorId,
+            next.vendors as any
+          );
+          await insertNotificationIdempotent({
+            recipientUid: vendorOwnerUid,
+            recipientRole: 'vendor',
+            title: `Payout settled (${hold.orderNumber})`,
+            message: `${formatNairaServer(hold.netVendorPayout)} has been cleared for settlement on ${hold.orderNumber}.`,
+            type: 'order',
+            category: 'order',
+            orderId: hold.orderId,
+            vendorId: hold.vendorId,
+            actionLabel: 'View Ledger',
+            dedupKey: `settle-rel-${hold.id}`,
+          });
+
           emitRealtimeEvent({
             eventType: 'order.updated',
             recipientUids: nextOrder ? [nextOrder.orderOwnerId || nextOrder.buyerId] : undefined,
             vendorIds: [hold.vendorId],
             adminStaff: true,
-            payload: { orderId: hold.orderId, status: 'Settled' },
+            payload: { orderId: hold.orderId, paymentHoldId: hold.id, status: 'Settled' },
           });
         }
       } else if (row.actionType === 'fee_config_change') {
+        const checkerIsSuperAdmin = isSuperAdminOrOwner(req.auth!.staffProfile);
+        if (!checkerIsSuperAdmin) {
+          res.status(403).json({
+            error: 'Forbidden: Only Super Admin / Platform Owner may manage or approve platform fee configurations.',
+          });
+          return;
+        }
         const updateRes = adminUpdatePlatformFees(state, {
           customerFeeRate: Number(after.customerFeeRate),
           vendorFeeRate: Number(after.vendorFeeRate),
+          customerFeeMinNaira:
+            after.customerFeeMinNaira !== undefined ? Number(after.customerFeeMinNaira) : undefined,
+          vendorFeeMinNaira:
+            after.vendorFeeMinNaira !== undefined ? Number(after.vendorFeeMinNaira) : undefined,
+          customerFeeCapNaira:
+            after.customerFeeCapNaira !== undefined ? Number(after.customerFeeCapNaira) : undefined,
+          vendorFeeCapNaira:
+            after.vendorFeeCapNaira !== undefined ? Number(after.vendorFeeCapNaira) : undefined,
+          deliveryCapNaira:
+            after.deliveryCapNaira !== undefined ? Number(after.deliveryCapNaira) : undefined,
+          customerProcessingSharePct:
+            after.customerProcessingSharePct !== undefined
+              ? Number(after.customerProcessingSharePct)
+              : undefined,
+          vendorProcessingSharePct:
+            after.vendorProcessingSharePct !== undefined
+              ? Number(after.vendorProcessingSharePct)
+              : undefined,
+          urplugProcessingSharePct:
+            after.urplugProcessingSharePct !== undefined
+              ? Number(after.urplugProcessingSharePct)
+              : undefined,
+          processingSplitConfigured: after.processingSplitConfigured,
+          processingSplitApproved: checkerIsSuperAdmin
+            ? Boolean(after.processingSplitApproved ?? state.feeConfig?.processingSplitApproved)
+            : state.feeConfig?.processingSplitApproved,
+          processingSplitApprovedBy: checkerIsSuperAdmin ? req.auth!.user.name : undefined,
           vendorSpecificRates: after.vendorSpecificRates,
           promotionalLabel: after.promotionalLabel,
           effectiveDate: after.effectiveDate,
@@ -294,29 +454,144 @@ platformAdminRouter.post('/admin/approvals/:id/decide', requireAnyStaff(), async
       } else if (row.actionType === 'vendor_bank_change') {
         const vendor = state.vendors.find((v) => v.id === row.targetId);
         if (vendor) {
+          const bankCode = after.bankCode ? String(after.bankCode) : vendor.payoutBankAccount?.bankCode;
+          let nextDestId: string | undefined = undefined;
+          let nextOnboardingStatus: 'not_started' | 'pending' | 'enabled' | 'restricted' = 'pending';
+          let nextPayoutsEnabled = false;
+          const bachsCfg = inspectBachsConfiguration();
+          if (bachsCfg.usableForCurrentEnvironment && bankCode) {
+            try {
+              const dest = await createVendorPayoutDestination({
+                vendorId: vendor.id,
+                vendorName: vendor.name,
+                accountNumber: String(after.accountNumber),
+                bankCode,
+                accountName: String(after.accountName),
+                bankName: String(after.bankName),
+              });
+              nextDestId = dest.id;
+              nextOnboardingStatus = dest.is_usable ? 'enabled' : 'pending';
+              nextPayoutsEnabled = Boolean(dest.is_usable);
+            } catch {
+              // Keep cleared destination so batch job retries or admin inspects
+            }
+          }
           await upsertVendorRecord({
             ...vendor,
+            bachsPayoutDestinationId: nextDestId,
+            bachsOnboardingStatus: nextOnboardingStatus,
+            bachsPayoutsEnabled: nextPayoutsEnabled,
             payoutBankAccount: {
               bankName: String(after.bankName),
+              bankCode,
               accountNumber: String(after.accountNumber),
               accountName: String(after.accountName),
               verified: true,
               updatedAt: new Date().toISOString(),
             },
           });
+          await db
+            .update(vendorBankChangeRequests)
+            .set({
+              status: 'active',
+              reviewedByUid: req.auth!.user.uid,
+              reviewNotes: decisionNote || row.reason,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(vendorBankChangeRequests.vendorId, vendor.id),
+                eq(vendorBankChangeRequests.approvalId, row.id)
+              )
+            );
         }
+      } else if (row.actionType === 'vendor_reserve_create') {
+        await createVendorReserve({
+          vendorId: String(after.vendorId || row.targetId),
+          reserveType: (after.reserveType as any) || 'rolling',
+          amountNaira: Math.round(Number(after.amountNaira || row.amountNaira || 0)),
+          reason: row.reason,
+          releaseAt: after.releaseAt ? String(after.releaseAt) : null,
+          createdByUid: row.makerUid,
+        });
       } else if (row.actionType === 'refund_issue') {
         const order = state.orders.find((o) => o.id === row.targetId);
-        if (order) {
+        const hold = state.paymentHolds.find((h) => h.orderId === row.targetId);
+        const refundAmountNaira = Number(after.refundedAmount || row.amountNaira || 0);
+        if (order && order.paymentStatus !== 'Refunded') {
+          const snapshotEligibleSubtotal = Number(
+            order.eligibleSubtotalNaira ?? order.feeBaseAmount ?? order.itemPrice ?? 0
+          );
+          const snapshotCustomerFee = Number(
+            order.customer_platform_service_fee ?? order.buyerServiceCharge ?? hold?.platformFeeBuyer ?? 0
+          );
+          const snapshotVendorFee = Number(
+            order.vendor_platform_service_fee ?? hold?.platformFeeVendor ?? 0
+          );
+          const refundFeeAdj = calculateRefundFeeAdjustment({
+            originalEligibleSubtotal: snapshotEligibleSubtotal,
+            refundProductAmount: refundAmountNaira,
+            customerFeeAmount: snapshotCustomerFee,
+            vendorFeeAmount: snapshotVendorFee,
+          });
+
           await upsertOrderRecord({
             ...order,
             paymentStatus: 'Refunded',
             fulfillmentStatus: 'Refunded',
           });
+          if (hold && hold.status !== 'Refunded') {
+            const wasSettled = hold.status === 'Settled';
+            await upsertPaymentHoldRecord({
+              ...hold,
+              status: 'Refunded',
+              refundedAmount: refundAmountNaira,
+              feeAdjustmentAmount: refundFeeAdj.customerFeeRefund + refundFeeAdj.vendorFeeCredit,
+              ...(wasSettled ? { negativeLiabilityNaira: refundAmountNaira } : {}),
+            });
+            if (wasSettled) {
+              await recordNegativeLiabilityForRefund({
+                vendorId: hold.vendorId,
+                orderId: order.id,
+                amountNaira: refundAmountNaira,
+                reason: row.reason,
+                actorUid: req.auth!.user.uid,
+              });
+            }
+          }
+          await recordSettlementOrRefundLedgerEntry({
+            id: `le-refund-${order.id}-${Date.now()}`,
+            transactionRef: `REFUND-${order.orderNumber}`,
+            vendorId: order.vendorId || order.listing.sellerId,
+            orderId: order.id,
+            parentOrderId: order.parentOrderId,
+            entryType: 'debit',
+            category: 'refund',
+            amountNaira: refundAmountNaira,
+            description: `Maker-Checker refund issued for ${order.orderNumber}: ${row.reason}`,
+            metadata: {
+              approvalId: row.id,
+              refundFeeAdjustmentCustomer: refundFeeAdj.customerFeeRefund,
+              refundFeeAdjustmentVendor: refundFeeAdj.vendorFeeCredit,
+              preservedFeeConfigVersion: order.feeConfigVersion,
+            },
+            isDemo: Boolean(order.isDemoTransaction),
+          });
           await reverseOrderCampaignEffects({
             orderId: order.id,
             parentOrderId: order.parentOrderId,
             reason: row.reason,
+          });
+          await insertNotificationIdempotent({
+            recipientUid: order.buyerId,
+            recipientRole: 'buyer',
+            title: `Refund processed (${order.orderNumber})`,
+            message: `A refund of ${formatNairaServer(refundAmountNaira)} for ${order.orderNumber} has been issued (${row.reason}).`,
+            type: 'dispute',
+            category: 'order',
+            orderId: order.id,
+            actionLabel: 'View Order',
+            dedupKey: `refund-iss-${order.id}`,
           });
           emitRealtimeEvent({
             eventType: 'order.updated',
@@ -325,13 +600,11 @@ platformAdminRouter.post('/admin/approvals/:id/decide', requireAnyStaff(), async
             adminStaff: true,
             payload: { orderId: order.id, status: 'Refunded' },
           });
-        }
-        const hold = state.paymentHolds.find((h) => h.orderId === row.targetId);
-        if (hold) {
+        } else if (hold && hold.status !== 'Refunded') {
           await upsertPaymentHoldRecord({
             ...hold,
             status: 'Refunded',
-            refundedAmount: Number(after.refundedAmount || row.amountNaira || 0),
+            refundedAmount: refundAmountNaira,
           });
         }
       } else if (row.actionType === 'dispute_resolve') {
@@ -1112,12 +1385,12 @@ platformAdminRouter.post(
 platformAdminRouter.get('/admin/system/readiness', requireAnyStaff(), async (req, res) => {
   try {
     const jobMetrics = await jobQueue.getMetrics();
-    const verifyPaystack =
-      req.query.verifyPaystack === '1' ? await verifyPaystackSecretSafely() : undefined;
+    const verifyBachs =
+      req.query.verifyBachs === '1' ? await verifyBachsCredentialsSafely() : undefined;
     res.json({
       ok: true,
       readiness: getEnvironmentReadinessSummary(),
-      ...(verifyPaystack ? { paystackVerification: verifyPaystack } : {}),
+      ...(verifyBachs ? { bachsVerification: verifyBachs } : {}),
       jobMetrics,
     });
   } catch (err) {
@@ -1127,18 +1400,18 @@ platformAdminRouter.get('/admin/system/readiness', requireAnyStaff(), async (req
 });
 
 platformAdminRouter.post(
-  '/admin/system/verify-paystack',
+  '/admin/system/verify-bachs',
   requireStaffScope('technical_platform', 'manage'),
   async (req, res) => {
     try {
-      const verification = await verifyPaystackSecretSafely();
+      const verification = await verifyBachsCredentialsSafely();
       await appendImmutableAuditLog({
         actorId: req.auth!.user.uid,
         actorRole: req.auth!.staffProfile?.hierarchyRole || 'department_staff',
         department: 'technical_platform',
-        action: 'paystack_config_checked',
+        action: 'bachs_config_checked',
         targetType: 'system',
-        targetId: 'PAYSTACK_SECRET_KEY',
+        targetId: 'BACHS_API_KEY',
         afterState: {
           checked: verification.checked,
           verified: verification.verified,
@@ -1146,13 +1419,14 @@ platformAdminRouter.post(
           keyMode: verification.keyMode,
           formatValid: verification.formatValid,
           environmentPolicyValid: verification.environmentPolicyValid,
+          webhookSecretConfigured: verification.webhookSecretConfigured,
         },
-        reason: 'Safe non-secret Paystack configuration verification performed.',
+        reason: 'Safe non-secret Bachs SDK configuration verification performed.',
       });
       res.json({ ok: true, verification });
     } catch (err) {
-      console.error('Verify Paystack config error:', err);
-      res.status(500).json({ error: 'Unable to verify Paystack configuration.' });
+      console.error('Verify Bachs config error:', err);
+      res.status(500).json({ error: 'Unable to verify Bachs configuration.' });
     }
   }
 );

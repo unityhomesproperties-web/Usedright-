@@ -28,6 +28,13 @@ import {
   normalizeCosmeticGradeKey,
   validateVendorConditionClaims,
 } from './deviceCondition';
+import {
+  isListingPreorder,
+  resolveEstimatedDeliveryDates,
+  resolveSourcingModeFromListing,
+  type FulfillmentType,
+  type SourcingMode,
+} from './fulfilmentEngine';
 import { inferListingSubcategory } from './taxonomyAndCompatibility';
 import {
   getListingStartingPrice,
@@ -45,38 +52,361 @@ import {
 export * from './taxonomyAndCompatibility';
 
 // Approved UrPlug platform commercial ceilings and defaults
-export const MAX_CUSTOMER_FEE_RATE = 0.005; // 0.5% max Service fee
-export const MAX_VENDOR_FEE_RATE = 0.01; // 1.0% max Vendor platform fee
-export const MAX_COMBINED_FEE_RATE = 0.015; // 1.5% max combined
-export const BUYER_FEE_RATE = 0.005; // 0.5% Service fee
-export const SELLER_FEE_RATE = 0.01; // 1.0% Vendor Platform Service Fee
+export const MAX_CUSTOMER_FEE_RATE = 0.003; // 0.3% strict max & default customer service fee
+export const MIN_CUSTOMER_FEE_NAIRA = 500; // ₦500 minimum customer service fee per parent checkout
+export const MAX_CUSTOMER_FEE_NAIRA = 1200; // ₦1,200 strict cap per parent checkout
+export const CUSTOMER_FEE_CAP_NAIRA = 1200;
+export const MAX_VENDOR_FEE_RATE = 0.005; // 0.5% strict max & default vendor service fee
+export const MIN_VENDOR_FEE_NAIRA = 500; // ₦500 minimum vendor service fee per vendor sub-order
+export const MAX_VENDOR_FEE_NAIRA = 1800; // ₦1,800 strict cap per vendor sub-order
+export const VENDOR_FEE_CAP_NAIRA = 1800;
+export const MAX_COMBINED_FEE_RATE = 0.008; // 0.8% max combined nominal rate before clamps
+export const BUYER_FEE_RATE = 0.003; // 0.3% Service fee
+export const SELLER_FEE_RATE = 0.005; // 0.5% Vendor Service Fee
+export const FEE_CONFIG_VERSION = '2026.4';
 export const DEFAULT_FIXED_DELIVERY_FEE = 3000; // ₦3,000 per vendor before checkout cap
-export const MAX_CHECKOUT_DELIVERY_FEE = 5000; // ₦5,000 hard checkout delivery cap for customers
+export const MAX_CHECKOUT_DELIVERY_FEE = 3500; // ₦3,500 hard checkout delivery cap for customers across entire checkout
+export const DEFAULT_NIN_THRESHOLD_NAIRA = 1_000_000; // ₦1,000,000 threshold requiring customer NIN verification
+
+export type FeeClampApplied = 'none' | 'min' | 'max';
+
+export interface ServiceFeeKoboBreakdown {
+  eligibleSubtotalKobo: number;
+  eligibleSubtotalNaira: number;
+  rate: number;
+  rateBpsScaled100k: number;
+  minFeeKobo: number;
+  maxFeeKobo: number;
+  calculatedBeforeClampKobo: number;
+  calculatedBeforeClampNaira: number;
+  feeKobo: number;
+  feeNaira: number;
+  clampApplied: FeeClampApplied;
+}
+
+/**
+ * Integer-safe currency conversion & kobo-authoritative fee calculation (zero IEEE-754 float math).
+ */
+export function toKobo(nairaAmount: number): number {
+  if (!Number.isFinite(nairaAmount)) return 0;
+  return Math.round(nairaAmount * 100);
+}
+
+export function fromKoboRound(koboAmount: number): number {
+  if (!Number.isFinite(koboAmount)) return 0;
+  return Math.round(koboAmount / 100);
+}
+
+export function calculateServiceFeeKoboBreakdown(params: {
+  eligibleSubtotalKobo: number;
+  rate: number;
+  maxAllowedRate: number;
+  minFeeKobo: number;
+  maxFeeKobo: number;
+}): ServiceFeeKoboBreakdown {
+  const cleanSubtotalKobo =
+    Number.isFinite(params.eligibleSubtotalKobo) && params.eligibleSubtotalKobo > 0
+      ? Math.round(params.eligibleSubtotalKobo)
+      : 0;
+  const cleanRate = Number.isFinite(params.rate) && params.rate > 0
+    ? Math.min(params.rate, params.maxAllowedRate)
+    : 0;
+  const rateBpsScaled100k = Math.round(cleanRate * 100_000); // e.g. 0.003 -> 300, 0.005 -> 500
+  const maxFeeKobo =
+    Number.isFinite(params.maxFeeKobo) && params.maxFeeKobo >= 0
+      ? Math.round(params.maxFeeKobo)
+      : 0;
+  const rawMinKobo =
+    Number.isFinite(params.minFeeKobo) && params.minFeeKobo >= 0
+      ? Math.round(params.minFeeKobo)
+      : 0;
+  const minFeeKobo = maxFeeKobo > 0 ? Math.min(rawMinKobo, maxFeeKobo) : rawMinKobo;
+
+  if (cleanSubtotalKobo <= 0 || rateBpsScaled100k <= 0) {
+    return {
+      eligibleSubtotalKobo: cleanSubtotalKobo,
+      eligibleSubtotalNaira: fromKoboRound(cleanSubtotalKobo),
+      rate: cleanRate,
+      rateBpsScaled100k,
+      minFeeKobo,
+      maxFeeKobo,
+      calculatedBeforeClampKobo: 0,
+      calculatedBeforeClampNaira: 0,
+      feeKobo: 0,
+      feeNaira: 0,
+      clampApplied: 'none',
+    };
+  }
+
+  // Integer kobo calculation with round half-up via Math.round on integer numerator
+  const calculatedBeforeClampKobo = Math.round(
+    (cleanSubtotalKobo * rateBpsScaled100k) / 100_000
+  );
+
+  let feeKobo = calculatedBeforeClampKobo;
+  let clampApplied: FeeClampApplied = 'none';
+  if (minFeeKobo > 0 && calculatedBeforeClampKobo < minFeeKobo) {
+    feeKobo = minFeeKobo;
+    clampApplied = 'min';
+  } else if (maxFeeKobo > 0 && calculatedBeforeClampKobo > maxFeeKobo) {
+    feeKobo = maxFeeKobo;
+    clampApplied = 'max';
+  }
+
+  return {
+    eligibleSubtotalKobo: cleanSubtotalKobo,
+    eligibleSubtotalNaira: fromKoboRound(cleanSubtotalKobo),
+    rate: cleanRate,
+    rateBpsScaled100k,
+    minFeeKobo,
+    maxFeeKobo,
+    calculatedBeforeClampKobo,
+    calculatedBeforeClampNaira: fromKoboRound(calculatedBeforeClampKobo),
+    feeKobo,
+    feeNaira: fromKoboRound(feeKobo),
+    clampApplied,
+  };
+}
+
+export function calculateCustomerServiceFeeKobo(params: {
+  eligibleSubtotalKobo: number;
+  rate?: number;
+  minFeeKobo?: number;
+  maxFeeKobo?: number;
+}): ServiceFeeKoboBreakdown {
+  const maxAllowedCapKobo = toKobo(MAX_CUSTOMER_FEE_NAIRA);
+  const requestedCapKobo =
+    params.maxFeeKobo !== undefined && Number.isFinite(params.maxFeeKobo) && params.maxFeeKobo >= 0
+      ? Math.min(Math.round(params.maxFeeKobo), maxAllowedCapKobo)
+      : maxAllowedCapKobo;
+  const requestedMinKobo =
+    params.minFeeKobo !== undefined && Number.isFinite(params.minFeeKobo) && params.minFeeKobo >= 0
+      ? Math.min(Math.round(params.minFeeKobo), requestedCapKobo)
+      : Math.min(toKobo(MIN_CUSTOMER_FEE_NAIRA), requestedCapKobo);
+
+  return calculateServiceFeeKoboBreakdown({
+    eligibleSubtotalKobo: params.eligibleSubtotalKobo,
+    rate: params.rate ?? BUYER_FEE_RATE,
+    maxAllowedRate: MAX_CUSTOMER_FEE_RATE,
+    minFeeKobo: requestedMinKobo,
+    maxFeeKobo: requestedCapKobo,
+  });
+}
+
+export function calculateVendorServiceFeeKobo(params: {
+  eligibleSubtotalKobo: number;
+  rate?: number;
+  minFeeKobo?: number;
+  maxFeeKobo?: number;
+}): ServiceFeeKoboBreakdown {
+  const maxAllowedCapKobo = toKobo(MAX_VENDOR_FEE_NAIRA);
+  const requestedCapKobo =
+    params.maxFeeKobo !== undefined && Number.isFinite(params.maxFeeKobo) && params.maxFeeKobo >= 0
+      ? Math.min(Math.round(params.maxFeeKobo), maxAllowedCapKobo)
+      : maxAllowedCapKobo;
+  const requestedMinKobo =
+    params.minFeeKobo !== undefined && Number.isFinite(params.minFeeKobo) && params.minFeeKobo >= 0
+      ? Math.min(Math.round(params.minFeeKobo), requestedCapKobo)
+      : Math.min(toKobo(MIN_VENDOR_FEE_NAIRA), requestedCapKobo);
+
+  return calculateServiceFeeKoboBreakdown({
+    eligibleSubtotalKobo: params.eligibleSubtotalKobo,
+    rate: params.rate ?? SELLER_FEE_RATE,
+    maxAllowedRate: MAX_VENDOR_FEE_RATE,
+    minFeeKobo: requestedMinKobo,
+    maxFeeKobo: requestedCapKobo,
+  });
+}
+
+export interface ThreePartyProcessingSplit {
+  customerProcessingSharePct: number;
+  vendorProcessingSharePct: number;
+  urplugProcessingSharePct: number;
+}
+
+export function validateThreePartyProcessingSplit(
+  input: Partial<ThreePartyProcessingSplit>
+): { valid: boolean; errors: string[]; normalized?: ThreePartyProcessingSplit } {
+  const errors: string[] = [];
+  const c = Number(input.customerProcessingSharePct);
+  const v = Number(input.vendorProcessingSharePct);
+  const u = Number(input.urplugProcessingSharePct);
+
+  if (!Number.isFinite(c) || c < 0 || c > 100) {
+    errors.push('Customer processing fee share percentage must be between 0% and 100%.');
+  }
+  if (!Number.isFinite(v) || v < 0 || v > 100) {
+    errors.push('Vendor processing fee share percentage must be between 0% and 100%.');
+  }
+  if (!Number.isFinite(u) || u < 0 || u > 100) {
+    errors.push('UrPlug processing fee share percentage must be between 0% and 100%.');
+  }
+
+  if (errors.length === 0) {
+    const sum = Math.round((c + v + u) * 100) / 100;
+    if (Math.abs(sum - 100) > 0.01) {
+      errors.push(`Three-party processing fee split must sum strictly to 100% (currently ${sum}%).`);
+    }
+  }
+
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+
+  return {
+    valid: true,
+    errors: [],
+    normalized: {
+      customerProcessingSharePct: Math.round(c * 100) / 100,
+      vendorProcessingSharePct: Math.round(v * 100) / 100,
+      urplugProcessingSharePct: Math.round(u * 100) / 100,
+    },
+  };
+}
+
+export function isLiveProcessingSplitReady(
+  feeConfig: PlatformFeeConfig | undefined | null,
+  isDemo: boolean
+): {
+  ready: boolean;
+  reason?: string;
+  split: ThreePartyProcessingSplit | null;
+} {
+  if (feeConfig) {
+    const hasFields =
+      feeConfig.customerProcessingSharePct !== undefined &&
+      feeConfig.vendorProcessingSharePct !== undefined &&
+      feeConfig.urplugProcessingSharePct !== undefined;
+    if (hasFields) {
+      const check = validateThreePartyProcessingSplit({
+        customerProcessingSharePct: feeConfig.customerProcessingSharePct,
+        vendorProcessingSharePct: feeConfig.vendorProcessingSharePct,
+        urplugProcessingSharePct: feeConfig.urplugProcessingSharePct,
+      });
+      if (isDemo && check.valid && check.normalized) {
+        return { ready: true, split: check.normalized };
+      }
+      if (
+        !isDemo &&
+        feeConfig.processingSplitConfigured === true &&
+        feeConfig.processingSplitApproved === true &&
+        check.valid &&
+        check.normalized
+      ) {
+        return { ready: true, split: check.normalized };
+      }
+      if (!isDemo) {
+        return {
+          ready: false,
+          reason: !check.valid
+            ? check.errors[0]
+            : 'Live checkout is blocked until Super Admin configures and explicitly approves the 3-party Bachs processing fee allocation.',
+          split: null,
+        };
+      }
+    }
+  }
+
+  if (isDemo) {
+    // Isolated demo-mode simulation fallback only (never applied to live payments)
+    return {
+      ready: true,
+      split: {
+        customerProcessingSharePct: 0,
+        vendorProcessingSharePct: 50,
+        urplugProcessingSharePct: 50,
+      },
+    };
+  }
+
+  return {
+    ready: false,
+    reason:
+      'Live checkout is blocked: Super Admin must configure and approve the 3-party Bachs processing fee percentages (Customer + Vendor + UrPlug = 100%) before live payments can start.',
+    split: null,
+  };
+}
+
+export function allocateThreePartyBachsFee(
+  totalProcessingFeeNaira: number,
+  split: ThreePartyProcessingSplit
+): {
+  totalFeeNaira: number;
+  customerShareNaira: number;
+  vendorShareNaira: number;
+  urplugShareNaira: number;
+} {
+  const totalFeeNaira = Number.isFinite(totalProcessingFeeNaira)
+    ? Math.max(0, Math.round(totalProcessingFeeNaira))
+    : 0;
+  if (totalFeeNaira === 0) {
+    return {
+      totalFeeNaira: 0,
+      customerShareNaira: 0,
+      vendorShareNaira: 0,
+      urplugShareNaira: 0,
+    };
+  }
+
+  const customerShareNaira = Math.round((totalFeeNaira * split.customerProcessingSharePct) / 100);
+  const vendorShareNaira = Math.min(
+    Math.max(0, totalFeeNaira - customerShareNaira),
+    Math.round((totalFeeNaira * split.vendorProcessingSharePct) / 100)
+  );
+  const urplugShareNaira = Math.max(0, totalFeeNaira - customerShareNaira - vendorShareNaira);
+
+  return {
+    totalFeeNaira,
+    customerShareNaira,
+    vendorShareNaira,
+    urplugShareNaira,
+  };
+}
 
 export function calculateBuyerServiceCharge(
   itemPrice: number,
-  rate: number = BUYER_FEE_RATE
+  rate: number = BUYER_FEE_RATE,
+  capNaira: number = MAX_CUSTOMER_FEE_NAIRA,
+  minNaira: number = MIN_CUSTOMER_FEE_NAIRA
 ): number {
-  if (itemPrice <= 0 || rate <= 0) return 0;
-  const clamped = Math.min(rate, MAX_CUSTOMER_FEE_RATE);
-  return Math.round(itemPrice * clamped);
+  if (!Number.isFinite(itemPrice) || itemPrice <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+  return calculateCustomerServiceFeeKobo({
+    eligibleSubtotalKobo: toKobo(Math.round(itemPrice)),
+    rate,
+    minFeeKobo: toKobo(minNaira),
+    maxFeeKobo: toKobo(capNaira),
+  }).feeNaira;
 }
 
 export function calculateSellerServiceCharge(
   itemPrice: number,
-  rate: number = SELLER_FEE_RATE
+  rate: number = SELLER_FEE_RATE,
+  capNaira: number = MAX_VENDOR_FEE_NAIRA,
+  minNaira: number = MIN_VENDOR_FEE_NAIRA
 ): number {
-  if (itemPrice <= 0 || rate <= 0) return 0;
-  const clamped = Math.min(rate, MAX_VENDOR_FEE_RATE);
-  return Math.round(itemPrice * clamped);
+  if (!Number.isFinite(itemPrice) || itemPrice <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
+  return calculateVendorServiceFeeKobo({
+    eligibleSubtotalKobo: toKobo(Math.round(itemPrice)),
+    rate,
+    minFeeKobo: toKobo(minNaira),
+    maxFeeKobo: toKobo(capNaira),
+  }).feeNaira;
 }
 
 export function calculateSellerNetPayout(
   itemPrice: number,
-  rate: number = SELLER_FEE_RATE
+  rate: number = SELLER_FEE_RATE,
+  capNaira: number = MAX_VENDOR_FEE_NAIRA,
+  minNaira: number = MIN_VENDOR_FEE_NAIRA
 ): number {
-  const fee = calculateSellerServiceCharge(itemPrice, rate);
-  return Math.max(0, itemPrice - fee);
+  const cleanSubtotalKobo = toKobo(Math.max(0, Math.round(itemPrice)));
+  const feeKobo = calculateVendorServiceFeeKobo({
+    eligibleSubtotalKobo: cleanSubtotalKobo,
+    rate,
+    minFeeKobo: toKobo(minNaira),
+    maxFeeKobo: toKobo(capNaira),
+  }).feeKobo;
+  return fromKoboRound(Math.max(0, cleanSubtotalKobo - feeKobo));
 }
 
 export function calculateOrderFinancials(
@@ -84,20 +414,35 @@ export function calculateOrderFinancials(
   deliveryFee: number,
   accessoriesPrice: number = 0,
   referralDiscount: number = 0,
-  customerFeeRate: number = BUYER_FEE_RATE
+  customerFeeRate: number = BUYER_FEE_RATE,
+  customerFeeCapNaira: number = MAX_CUSTOMER_FEE_NAIRA,
+  customerFeeMinNaira: number = MIN_CUSTOMER_FEE_NAIRA
 ) {
-  const subtotal = itemPrice + accessoriesPrice;
-  const serviceCharge = calculateBuyerServiceCharge(subtotal, customerFeeRate);
-  const total = Math.max(0, subtotal + serviceCharge + deliveryFee - referralDiscount);
+  const subtotal = Math.round(itemPrice) + Math.round(accessoriesPrice);
+  const effectiveDeliveryFee = Math.min(Math.max(0, Math.round(deliveryFee)), MAX_CHECKOUT_DELIVERY_FEE);
+  const feeBreakdown = calculateCustomerServiceFeeKobo({
+    eligibleSubtotalKobo: toKobo(subtotal),
+    rate: customerFeeRate,
+    minFeeKobo: toKobo(customerFeeMinNaira),
+    maxFeeKobo: toKobo(customerFeeCapNaira),
+  });
+  const serviceCharge = feeBreakdown.feeNaira;
+  const total = Math.max(0, subtotal + serviceCharge + effectiveDeliveryFee - Math.round(referralDiscount));
   return {
-    itemPrice,
-    accessoriesPrice,
+    itemPrice: Math.round(itemPrice),
+    accessoriesPrice: Math.round(accessoriesPrice),
     subtotal,
+    eligibleSubtotalKobo: feeBreakdown.eligibleSubtotalKobo,
     serviceCharge,
     customer_platform_service_fee: serviceCharge,
-    customerFeeRate,
-    deliveryFee,
-    referralDiscount,
+    customerFeeKobo: feeBreakdown.feeKobo,
+    customerFeeCalculatedBeforeClampKobo: feeBreakdown.calculatedBeforeClampKobo,
+    customerFeeClampApplied: feeBreakdown.clampApplied,
+    customerFeeRate: feeBreakdown.rate,
+    customerFeeMinNaira: fromKoboRound(feeBreakdown.minFeeKobo),
+    customerFeeCapNaira: fromKoboRound(feeBreakdown.maxFeeKobo),
+    deliveryFee: effectiveDeliveryFee,
+    referralDiscount: Math.round(referralDiscount),
     total,
   };
 }
@@ -105,25 +450,106 @@ export function calculateOrderFinancials(
 export function validatePlatformFeeConfig(input: {
   customerFeeRate: number;
   vendorFeeRate: number;
+  customerFeeMinNaira?: number;
+  vendorFeeMinNaira?: number;
+  customerFeeCapNaira?: number;
+  vendorFeeCapNaira?: number;
+  deliveryCapNaira?: number;
+  customerProcessingSharePct?: number;
+  vendorProcessingSharePct?: number;
+  urplugProcessingSharePct?: number;
   vendorSpecificRates?: Record<string, number>;
+  effectiveDate?: string;
 }): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   if (!Number.isFinite(input.customerFeeRate) || input.customerFeeRate < 0) {
-    errors.push('Service fee rate cannot be negative.');
+    errors.push('Customer service fee rate cannot be negative.');
   } else if (input.customerFeeRate > MAX_CUSTOMER_FEE_RATE + 1e-9) {
-    errors.push('Service fee cannot exceed the maximum 0.5% limit.');
+    errors.push('Customer service fee cannot exceed the maximum 0.3% limit.');
   }
 
   if (!Number.isFinite(input.vendorFeeRate) || input.vendorFeeRate < 0) {
     errors.push('Vendor Platform Service Fee rate cannot be negative.');
   } else if (input.vendorFeeRate > MAX_VENDOR_FEE_RATE + 1e-9) {
-    errors.push('Vendor Platform Service Fee cannot exceed the maximum 1.0% limit.');
+    errors.push('Vendor Platform Service Fee cannot exceed the maximum 0.5% limit.');
+  }
+
+  const effectiveCustomerCap =
+    input.customerFeeCapNaira !== undefined ? input.customerFeeCapNaira : MAX_CUSTOMER_FEE_NAIRA;
+  if (input.customerFeeCapNaira !== undefined) {
+    if (!Number.isFinite(input.customerFeeCapNaira) || input.customerFeeCapNaira < 0) {
+      errors.push('Customer service fee cap cannot be negative.');
+    } else if (input.customerFeeCapNaira > MAX_CUSTOMER_FEE_NAIRA) {
+      errors.push(`Customer service fee cap cannot exceed ₦${MAX_CUSTOMER_FEE_NAIRA.toLocaleString('en-NG')}.`);
+    }
+  }
+
+  if (input.customerFeeMinNaira !== undefined) {
+    if (!Number.isFinite(input.customerFeeMinNaira) || input.customerFeeMinNaira < 0) {
+      errors.push('Customer service fee minimum cannot be negative.');
+    } else if (input.customerFeeMinNaira > effectiveCustomerCap) {
+      errors.push(
+        `Customer service fee minimum (₦${Math.round(input.customerFeeMinNaira).toLocaleString('en-NG')}) cannot exceed the customer cap (₦${Math.round(effectiveCustomerCap).toLocaleString('en-NG')}).`
+      );
+    } else if (input.customerFeeMinNaira > MAX_CUSTOMER_FEE_NAIRA) {
+      errors.push(`Customer service fee minimum cannot exceed ₦${MAX_CUSTOMER_FEE_NAIRA.toLocaleString('en-NG')}.`);
+    }
+  }
+
+  const effectiveVendorCap =
+    input.vendorFeeCapNaira !== undefined ? input.vendorFeeCapNaira : MAX_VENDOR_FEE_NAIRA;
+  if (input.vendorFeeCapNaira !== undefined) {
+    if (!Number.isFinite(input.vendorFeeCapNaira) || input.vendorFeeCapNaira < 0) {
+      errors.push('Vendor service fee cap cannot be negative.');
+    } else if (input.vendorFeeCapNaira > MAX_VENDOR_FEE_NAIRA) {
+      errors.push(`Vendor service fee cap cannot exceed ₦${MAX_VENDOR_FEE_NAIRA.toLocaleString('en-NG')}.`);
+    }
+  }
+
+  if (input.vendorFeeMinNaira !== undefined) {
+    if (!Number.isFinite(input.vendorFeeMinNaira) || input.vendorFeeMinNaira < 0) {
+      errors.push('Vendor service fee minimum cannot be negative.');
+    } else if (input.vendorFeeMinNaira > effectiveVendorCap) {
+      errors.push(
+        `Vendor service fee minimum (₦${Math.round(input.vendorFeeMinNaira).toLocaleString('en-NG')}) cannot exceed the vendor cap (₦${Math.round(effectiveVendorCap).toLocaleString('en-NG')}).`
+      );
+    } else if (input.vendorFeeMinNaira > MAX_VENDOR_FEE_NAIRA) {
+      errors.push(`Vendor service fee minimum cannot exceed ₦${MAX_VENDOR_FEE_NAIRA.toLocaleString('en-NG')}.`);
+    }
+  }
+
+  if (input.effectiveDate !== undefined) {
+    const trimmedDate = String(input.effectiveDate).trim();
+    if (!/^\d{4}-\d{2}-\d{2}/.test(trimmedDate) || Number.isNaN(Date.parse(trimmedDate))) {
+      errors.push('Effective date must be a valid YYYY-MM-DD calendar date.');
+    }
+  }
+
+  if (input.deliveryCapNaira !== undefined) {
+    if (!Number.isFinite(input.deliveryCapNaira) || input.deliveryCapNaira < 0) {
+      errors.push('Delivery fee cap cannot be negative.');
+    } else if (input.deliveryCapNaira > MAX_CHECKOUT_DELIVERY_FEE) {
+      errors.push(`Checkout delivery fee cap cannot exceed ₦${MAX_CHECKOUT_DELIVERY_FEE.toLocaleString('en-NG')}.`);
+    }
+  }
+
+  const anyProcessingProvided =
+    input.customerProcessingSharePct !== undefined ||
+    input.vendorProcessingSharePct !== undefined ||
+    input.urplugProcessingSharePct !== undefined;
+  if (anyProcessingProvided) {
+    const splitValidation = validateThreePartyProcessingSplit({
+      customerProcessingSharePct: input.customerProcessingSharePct,
+      vendorProcessingSharePct: input.vendorProcessingSharePct,
+      urplugProcessingSharePct: input.urplugProcessingSharePct,
+    });
+    errors.push(...splitValidation.errors);
   }
 
   if (input.vendorSpecificRates) {
     for (const [vendorId, rate] of Object.entries(input.vendorSpecificRates)) {
       if (!Number.isFinite(rate) || rate < 0 || rate > MAX_VENDOR_FEE_RATE + 1e-9) {
-        errors.push(`Negotiated vendor rate for ${vendorId} must be between 0% and 1.0%.`);
+        errors.push(`Negotiated vendor rate for ${vendorId} must be between 0% and 0.5%.`);
       }
     }
   }
@@ -138,6 +564,13 @@ export interface VendorQuoteGroup {
   vendorNumber: string;
   vendorRating: number;
   vendorVerified: boolean;
+  shipmentKey?: string;
+  shipmentNumber?: number;
+  fulfillmentType?: FulfillmentType;
+  sourcingMode?: SourcingMode;
+  estimatedDeliveryStart?: string;
+  estimatedDeliveryEnd?: string;
+  preorderSourcingStatus?: string;
   pickupLocation: string;
   pickupHours: string;
   pickupInstructions: string;
@@ -145,6 +578,7 @@ export interface VendorQuoteGroup {
     cartItemId: string;
     listing: DeviceListing;
     selectedVariation?: CartItem['selectedVariation'];
+    selectedUnitId?: string;
     quantity: number;
     unitPrice: number;
     accessoriesTotal: number;
@@ -155,13 +589,24 @@ export interface VendorQuoteGroup {
     starterPackItems?: { listingId: string; title: string; quantity: number; role: string }[];
   }[];
   vendorSubtotal: number;
+  vendorEligibleSubtotal: number;
+  vendorEligibleSubtotalKobo: number;
   vendorDeliveryFee: number;
   actualVendorDeliveryFee: number;
   vendorDeliverySubsidy: number;
   customerFeeShare: number;
+  customerProcessingShareNaira: number;
+  vendorProcessingShareNaira: number;
+  urplugProcessingShareNaira: number;
   vendorFeeRate: number;
   vendor_platform_service_fee: number;
+  vendorFeeKobo: number;
+  vendorFeeCalculatedBeforeClampKobo: number;
+  vendorFeeClampApplied: FeeClampApplied;
+  vendorFeeMinNaira: number;
+  vendorFeeCapNaira: number;
   netVendorPayout: number;
+  netVendorPayoutKobo: number;
   estimatedDeliveryWindow: string;
 }
 
@@ -170,8 +615,27 @@ export interface MultiVendorCheckoutQuote {
   vendorCount: number;
   totalItemsCount: number;
   subtotal: number;
+  eligibleSubtotalNaira: number;
+  eligibleSubtotalKobo: number;
+  vendorDiscountNaira: number;
+  platformDiscountNaira: number;
   customerFeeRate: number;
   customer_platform_service_fee: number;
+  customerFeeKobo: number;
+  customerFeeCalculatedBeforeClampKobo: number;
+  customerFeeClampApplied: FeeClampApplied;
+  customerFeeMinNaira: number;
+  customerFeeCapNaira: number;
+  customerProcessingSharePct: number;
+  vendorProcessingSharePct: number;
+  urplugProcessingSharePct: number;
+  customerProcessingShareNaira: number;
+  vendorProcessingShareNaira: number;
+  urplugProcessingShareNaira: number;
+  estimatedProcessingFeeNaira?: number;
+  processingSplitReady: boolean;
+  processingSplitBlockReason?: string;
+  feeConfigVersion: string;
   deliveryFeeTotal: number;
   actualDeliveryCostTotal: number;
   deliverySubsidyTotal: number;
@@ -185,6 +649,9 @@ export interface MultiVendorCheckoutQuote {
   unavailableItemIds: string[];
   priceChangedItems: { listingId: string; title: string; oldPrice: number; newPrice: number }[];
   hasBlockingIssues: boolean;
+  isMixedCart?: boolean;
+  hasReadyStockItems?: boolean;
+  hasPreorderItems?: boolean;
 }
 
 export function calculateMultiVendorCheckoutQuote(params: {
@@ -196,6 +663,10 @@ export function calculateMultiVendorCheckoutQuote(params: {
   feeConfig?: PlatformFeeConfig;
   deliveryConfig?: DeliveryConfig;
   referralDiscount?: number;
+  vendorDiscountNaira?: number;
+  platformDiscountNaira?: number;
+  estimatedBachsProcessingFeeNaira?: number;
+  isDemo?: boolean;
 }): MultiVendorCheckoutQuote {
   const {
     cartItems,
@@ -206,20 +677,44 @@ export function calculateMultiVendorCheckoutQuote(params: {
     feeConfig,
     deliveryConfig,
     referralDiscount = 0,
+    vendorDiscountNaira = 0,
+    platformDiscountNaira = 0,
+    estimatedBachsProcessingFeeNaira = 0,
+    isDemo = true,
   } = params;
 
   const customerFeeRate = Math.min(
-    feeConfig?.customerFeeRate ?? BUYER_FEE_RATE,
+    Math.max(0, feeConfig?.customerFeeRate ?? BUYER_FEE_RATE),
     MAX_CUSTOMER_FEE_RATE
   );
+  const customerFeeCapNaira = Math.min(
+    Math.max(0, Math.round(feeConfig?.customerFeeCapNaira ?? MAX_CUSTOMER_FEE_NAIRA)),
+    MAX_CUSTOMER_FEE_NAIRA
+  );
+  const customerFeeMinNaira = Math.min(
+    Math.max(0, Math.round(feeConfig?.customerFeeMinNaira ?? MIN_CUSTOMER_FEE_NAIRA)),
+    customerFeeCapNaira
+  );
   const defaultVendorFeeRate = Math.min(
-    feeConfig?.vendorFeeRate ?? SELLER_FEE_RATE,
+    Math.max(0, feeConfig?.vendorFeeRate ?? SELLER_FEE_RATE),
     MAX_VENDOR_FEE_RATE
+  );
+  const vendorFeeCapNaira = Math.min(
+    Math.max(0, Math.round(feeConfig?.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA)),
+    MAX_VENDOR_FEE_NAIRA
+  );
+  const vendorFeeMinNaira = Math.min(
+    Math.max(0, Math.round(feeConfig?.vendorFeeMinNaira ?? MIN_VENDOR_FEE_NAIRA)),
+    vendorFeeCapNaira
+  );
+  const deliveryCapLimit = Math.min(
+    Math.max(0, feeConfig?.deliveryCapNaira ?? MAX_CHECKOUT_DELIVERY_FEE),
+    MAX_CHECKOUT_DELIVERY_FEE
   );
   const fixedPerVendorFee =
     deliveryMethod === 'physical_pickup'
       ? 0
-      : Math.max(0, deliveryConfig?.fixedDeliveryFee ?? DEFAULT_FIXED_DELIVERY_FEE);
+      : Math.max(0, Math.round(deliveryConfig?.fixedDeliveryFee ?? DEFAULT_FIXED_DELIVERY_FEE));
 
   const unavailableItemIds: string[] = [];
   const priceChangedItems: { listingId: string; title: string; oldPrice: number; newPrice: number }[] = [];
@@ -242,7 +737,7 @@ export function calculateMultiVendorCheckoutQuote(params: {
         ? IPHONE_12_VARIATIONS
         : latestListing?.id === 'dev-phone-2'
         ? IPHONE_13_PRO_VARIATIONS
-        : latestListing?.title.toLowerCase().includes('macbook pro 14')
+        : latestListing?.id === 'dev-laptop-1'
         ? MACBOOK_PRO_M2_VARIATIONS
         : [];
     const matchedEffectiveVar =
@@ -282,16 +777,18 @@ export function calculateMultiVendorCheckoutQuote(params: {
       }
     }
 
-    const quotedUnitPrice = item.selectedVariation?.price ?? item.listing.price;
-    const authoritativeUnitPrice = matchedPack
-      ? (matchedPack.packagePriceNaira ?? matchedPack.bundlePrice ?? quotedUnitPrice)
-      : latestListing
-      ? matchedEffectiveVar
-        ? matchedEffectiveVar.price
-        : item.selectedVariation?.id.startsWith('cfg-')
-        ? item.selectedVariation.price
-        : latestListing.price
-      : quotedUnitPrice;
+    const quotedUnitPrice = Math.round(item.selectedVariation?.price ?? item.listing.price);
+    const authoritativeUnitPrice = Math.round(
+      matchedPack
+        ? matchedPack.packagePriceNaira ?? matchedPack.bundlePrice ?? quotedUnitPrice
+        : latestListing
+        ? matchedEffectiveVar
+          ? matchedEffectiveVar.price
+          : item.selectedVariation?.id.startsWith('cfg-')
+          ? item.selectedVariation.price
+          : latestListing.price
+        : quotedUnitPrice
+    );
 
     if ((matchedPack || latestListing) && authoritativeUnitPrice !== quotedUnitPrice) {
       priceChangedItems.push({
@@ -314,21 +811,51 @@ export function calculateMultiVendorCheckoutQuote(params: {
 
     const vendorId = activeListing.sellerId;
     const vendorRecord = vendors.find((v) => v.id === vendorId);
+    const activeListingAny = activeListing as DeviceListing & {
+      availabilityType?: string;
+      preorderMeta?: { sourcingCountry?: string; sourcingStatus?: string; estimatedDeliveryDaysMin?: number; estimatedDeliveryDaysMax?: number } | null;
+      preorderMetaJson?: { sourcingCountry?: string; sourcingStatus?: string; estimatedDeliveryDaysMin?: number; estimatedDeliveryDaysMax?: number } | null;
+    };
+    const itemFulfillmentType: FulfillmentType = isListingPreorder(activeListingAny)
+      ? 'preorder'
+      : 'ready_stock';
+    const shipmentKey = `${vendorId}::${itemFulfillmentType}`;
 
-    if (!groupMap.has(vendorId)) {
+    if (!groupMap.has(shipmentKey)) {
       const configuredRate =
         feeConfig?.vendorSpecificRates?.[vendorId] ??
         vendorRecord?.negotiatedVendorFeeRate ??
         defaultVendorFeeRate;
       const clampedVendorRate = Math.min(Math.max(0, configuredRate), MAX_VENDOR_FEE_RATE);
+      const sourcingMode: SourcingMode | undefined =
+        itemFulfillmentType === 'preorder'
+          ? resolveSourcingModeFromListing(
+              activeListingAny,
+              (vendorRecord as { jurisdictionType?: string } | undefined)?.jurisdictionType
+            )
+          : undefined;
+      const pMeta = activeListingAny.preorderMeta || activeListingAny.preorderMetaJson || null;
+      const eta = resolveEstimatedDeliveryDates({
+        fulfillmentType: itemFulfillmentType,
+        preorderMeta: pMeta,
+      });
 
-      groupMap.set(vendorId, {
+      groupMap.set(shipmentKey, {
         vendorId,
         vendorName: vendorRecord?.name || activeListing.sellerName,
         vendorState: vendorRecord?.state || activeListing.sellerState || 'Lagos State',
         vendorNumber: vendorRecord?.vendorNumber || `UR-VND-${vendorId.slice(-3).toUpperCase()}`,
         vendorRating: vendorRecord?.rating || activeListing.sellerRating || 4.8,
         vendorVerified: vendorRecord?.verificationBadge ?? activeListing.sellerVerified,
+        shipmentKey,
+        fulfillmentType: itemFulfillmentType,
+        sourcingMode,
+        estimatedDeliveryStart: eta.startIso,
+        estimatedDeliveryEnd: eta.endIso,
+        preorderSourcingStatus:
+          itemFulfillmentType === 'preorder'
+            ? pMeta?.sourcingStatus || 'not_yet_ordered'
+            : undefined,
         pickupLocation: vendorRecord?.pickupLocation || vendorRecord?.location || 'Vendor Storefront Desk, Ikeja',
         pickupHours: vendorRecord?.pickupHours || 'Mon–Sat, 9:00 AM – 6:00 PM',
         pickupInstructions:
@@ -336,25 +863,41 @@ export function calculateMultiVendorCheckoutQuote(params: {
           'Present your confidential Pickup Verification Code and valid government ID at the collection desk.',
         items: [],
         vendorSubtotal: 0,
+        vendorEligibleSubtotal: 0,
+        vendorEligibleSubtotalKobo: 0,
         vendorDeliveryFee: fixedPerVendorFee,
         actualVendorDeliveryFee: fixedPerVendorFee,
         vendorDeliverySubsidy: 0,
         customerFeeShare: 0,
+        customerProcessingShareNaira: 0,
+        vendorProcessingShareNaira: 0,
+        urplugProcessingShareNaira: 0,
         vendorFeeRate: clampedVendorRate,
         vendor_platform_service_fee: 0,
+        vendorFeeKobo: 0,
+        vendorFeeCalculatedBeforeClampKobo: 0,
+        vendorFeeClampApplied: 'none',
+        vendorFeeMinNaira,
+        vendorFeeCapNaira,
         netVendorPayout: 0,
+        netVendorPayoutKobo: 0,
         estimatedDeliveryWindow:
           deliveryMethod === 'physical_pickup'
-            ? 'Ready once vendor confirms pickup slot'
+            ? itemFulfillmentType === 'preorder'
+              ? `${eta.label} (in-store pickup once arrived)`
+              : 'Ready once vendor confirms pickup slot'
+            : itemFulfillmentType === 'preorder'
+            ? eta.label
             : deliveryConfig?.estimatedDeliveryWindow || '1–3 business days after vendor dispatch',
       });
     }
 
-    const group = groupMap.get(vendorId)!;
+    const group = groupMap.get(shipmentKey)!;
     group.items.push({
       cartItemId,
       listing: activeListing,
       selectedVariation: item.selectedVariation,
+      selectedUnitId: item.selectedUnitId,
       quantity: qty,
       unitPrice: authoritativeUnitPrice,
       accessoriesTotal,
@@ -376,7 +919,17 @@ export function calculateMultiVendorCheckoutQuote(params: {
     group.vendorSubtotal += lineSubtotal;
   }
 
-  const vendorGroups = Array.from(groupMap.values());
+  const vendorGroups = Array.from(groupMap.values())
+    .sort((a, b) => {
+      const fa = a.fulfillmentType === 'preorder' ? 1 : 0;
+      const fb = b.fulfillmentType === 'preorder' ? 1 : 0;
+      if (fa !== fb) return fa - fb;
+      return a.vendorName.localeCompare(b.vendorName);
+    })
+    .map((g, idx) => ({ ...g, shipmentNumber: idx + 1 }));
+  const hasReadyStockItems = vendorGroups.some((g) => g.fulfillmentType !== 'preorder');
+  const hasPreorderItems = vendorGroups.some((g) => g.fulfillmentType === 'preorder');
+  const isMixedCart = hasReadyStockItems && hasPreorderItems;
   let subtotal = 0;
   let actualDeliveryCostTotal = 0;
   let totalItemsCount = 0;
@@ -385,20 +938,52 @@ export function calculateMultiVendorCheckoutQuote(params: {
     subtotal += group.vendorSubtotal;
     actualDeliveryCostTotal += group.actualVendorDeliveryFee;
     totalItemsCount += group.items.reduce((sum, i) => sum + i.quantity, 0);
-    // Delivery fee excluded from platform fees
-    group.vendor_platform_service_fee = calculateSellerServiceCharge(group.vendorSubtotal, group.vendorFeeRate);
-    group.netVendorPayout = Math.max(0, group.vendorSubtotal - group.vendor_platform_service_fee);
   }
 
-  // Enforce hard ₦5,000 maximum checkout delivery fee for customers; platform records any excess as subsidy
+  const appliedVendorDiscount = Math.min(Math.max(0, Math.round(vendorDiscountNaira)), subtotal);
+  const eligibleSubtotalNaira = Math.max(0, subtotal - appliedVendorDiscount);
+  const appliedPlatformDiscount = Math.min(
+    Math.max(0, Math.round(platformDiscountNaira) + Math.round(referralDiscount)),
+    eligibleSubtotalNaira
+  );
+
+  let allocatedVendorDiscount = 0;
+  for (let i = 0; i < vendorGroups.length; i++) {
+    const group = vendorGroups[i];
+    const groupDiscount =
+      i === vendorGroups.length - 1
+        ? Math.max(0, appliedVendorDiscount - allocatedVendorDiscount)
+        : subtotal > 0
+        ? Math.round((group.vendorSubtotal / subtotal) * appliedVendorDiscount)
+        : 0;
+    allocatedVendorDiscount += groupDiscount;
+    group.vendorEligibleSubtotal = Math.max(0, group.vendorSubtotal - groupDiscount);
+    const vendorEligibleKobo = toKobo(group.vendorEligibleSubtotal);
+    group.vendorEligibleSubtotalKobo = vendorEligibleKobo;
+    // Delivery fee & Bachs processing share excluded from platform fees; computed strictly in integer kobo
+    const vFeeBreakdown = calculateVendorServiceFeeKobo({
+      eligibleSubtotalKobo: vendorEligibleKobo,
+      rate: group.vendorFeeRate,
+      minFeeKobo: toKobo(vendorFeeMinNaira),
+      maxFeeKobo: toKobo(vendorFeeCapNaira),
+    });
+    group.vendor_platform_service_fee = vFeeBreakdown.feeNaira;
+    group.vendorFeeKobo = vFeeBreakdown.feeKobo;
+    group.vendorFeeCalculatedBeforeClampKobo = vFeeBreakdown.calculatedBeforeClampKobo;
+    group.vendorFeeClampApplied = vFeeBreakdown.clampApplied;
+    group.netVendorPayoutKobo = Math.max(0, vendorEligibleKobo - vFeeBreakdown.feeKobo);
+    group.netVendorPayout = fromKoboRound(group.netVendorPayoutKobo);
+  }
+
+  // Enforce strict ₦3,500 maximum checkout delivery fee across entire order; platform records any excess as subsidy
   const deliveryFeeTotal =
     deliveryMethod === 'physical_pickup'
       ? 0
-      : Math.min(actualDeliveryCostTotal, MAX_CHECKOUT_DELIVERY_FEE);
+      : Math.min(actualDeliveryCostTotal, deliveryCapLimit);
   const deliverySubsidyTotal = Math.max(0, actualDeliveryCostTotal - deliveryFeeTotal);
   const subsidyPayer: 'platform' | 'none' = deliverySubsidyTotal > 0 ? 'platform' : 'none';
   const deliveryCapApplied =
-    deliveryMethod !== 'physical_pickup' && actualDeliveryCostTotal > MAX_CHECKOUT_DELIVERY_FEE;
+    deliveryMethod !== 'physical_pickup' && actualDeliveryCostTotal > deliveryCapLimit;
 
   // Allocate capped customer delivery charge proportionally across vendor groups
   if (deliveryMethod === 'physical_pickup' || actualDeliveryCostTotal === 0) {
@@ -426,7 +1011,15 @@ export function calculateMultiVendorCheckoutQuote(params: {
     }
   }
 
-  const customer_platform_service_fee = calculateBuyerServiceCharge(subtotal, customerFeeRate);
+  // Buyer Service Fee calculated strictly in integer kobo on eligible discounted product subtotal (delivery & processing excluded)
+  const eligibleSubtotalKobo = toKobo(eligibleSubtotalNaira);
+  const customerFeeBreakdown = calculateCustomerServiceFeeKobo({
+    eligibleSubtotalKobo,
+    rate: customerFeeRate,
+    minFeeKobo: toKobo(customerFeeMinNaira),
+    maxFeeKobo: toKobo(customerFeeCapNaira),
+  });
+  const customer_platform_service_fee = customerFeeBreakdown.feeNaira;
 
   // Allocate proportional customer fee share per vendor group strictly matching rounded total
   let allocatedCustomerFee = 0;
@@ -434,17 +1027,52 @@ export function calculateMultiVendorCheckoutQuote(params: {
     const group = vendorGroups[i];
     if (i === vendorGroups.length - 1) {
       group.customerFeeShare = Math.max(0, customer_platform_service_fee - allocatedCustomerFee);
-    } else if (subtotal > 0) {
-      const share = Math.round((group.vendorSubtotal / subtotal) * customer_platform_service_fee);
+    } else if (eligibleSubtotalNaira > 0) {
+      const share = Math.round(
+        (group.vendorEligibleSubtotal / eligibleSubtotalNaira) * customer_platform_service_fee
+      );
       group.customerFeeShare = share;
       allocatedCustomerFee += share;
     }
   }
 
-  const appliedDiscount = Math.min(Math.max(0, referralDiscount), subtotal);
+  // Configurable 3-party Bachs processing fee allocation
+  const splitStatus = isLiveProcessingSplitReady(feeConfig, isDemo);
+  const activeSplit: ThreePartyProcessingSplit = splitStatus.split || {
+    customerProcessingSharePct: 0,
+    vendorProcessingSharePct: 0,
+    urplugProcessingSharePct: 0,
+  };
+  const allocatedProcessing = allocateThreePartyBachsFee(
+    estimatedBachsProcessingFeeNaira,
+    activeSplit
+  );
+
+  let remCustProc = allocatedProcessing.customerShareNaira;
+  let remVendProc = allocatedProcessing.vendorShareNaira;
+  let remUrpProc = allocatedProcessing.urplugShareNaira;
+  for (let i = 0; i < vendorGroups.length; i++) {
+    const group = vendorGroups[i];
+    const isLast = i === vendorGroups.length - 1;
+    const ratio = eligibleSubtotalNaira > 0 ? group.vendorEligibleSubtotal / eligibleSubtotalNaira : 0;
+    const cShare = isLast ? remCustProc : Math.round(allocatedProcessing.customerShareNaira * ratio);
+    const vShare = isLast ? remVendProc : Math.round(allocatedProcessing.vendorShareNaira * ratio);
+    const uShare = isLast ? remUrpProc : Math.round(allocatedProcessing.urplugShareNaira * ratio);
+    group.customerProcessingShareNaira = Math.max(0, cShare);
+    group.vendorProcessingShareNaira = Math.max(0, vShare);
+    group.urplugProcessingShareNaira = Math.max(0, uShare);
+    remCustProc = Math.max(0, remCustProc - group.customerProcessingShareNaira);
+    remVendProc = Math.max(0, remVendProc - group.vendorProcessingShareNaira);
+    remUrpProc = Math.max(0, remUrpProc - group.urplugProcessingShareNaira);
+  }
+
   const totalAmount = Math.max(
     0,
-    subtotal + customer_platform_service_fee + deliveryFeeTotal - appliedDiscount
+    eligibleSubtotalNaira +
+      customer_platform_service_fee +
+      deliveryFeeTotal +
+      allocatedProcessing.customerShareNaira -
+      appliedPlatformDiscount
   );
 
   return {
@@ -452,21 +1080,42 @@ export function calculateMultiVendorCheckoutQuote(params: {
     vendorCount: vendorGroups.length,
     totalItemsCount,
     subtotal,
+    eligibleSubtotalNaira,
+    eligibleSubtotalKobo,
+    vendorDiscountNaira: appliedVendorDiscount,
+    platformDiscountNaira: appliedPlatformDiscount,
     customerFeeRate,
     customer_platform_service_fee,
+    customerFeeKobo: customerFeeBreakdown.feeKobo,
+    customerFeeCalculatedBeforeClampKobo: customerFeeBreakdown.calculatedBeforeClampKobo,
+    customerFeeClampApplied: customerFeeBreakdown.clampApplied,
+    customerFeeMinNaira,
+    customerFeeCapNaira,
+    customerProcessingSharePct: activeSplit.customerProcessingSharePct,
+    vendorProcessingSharePct: activeSplit.vendorProcessingSharePct,
+    urplugProcessingSharePct: activeSplit.urplugProcessingSharePct,
+    customerProcessingShareNaira: allocatedProcessing.customerShareNaira,
+    vendorProcessingShareNaira: allocatedProcessing.vendorShareNaira,
+    urplugProcessingShareNaira: allocatedProcessing.urplugShareNaira,
+    processingSplitReady: splitStatus.ready,
+    processingSplitBlockReason: splitStatus.reason,
+    feeConfigVersion: feeConfig?.version || FEE_CONFIG_VERSION,
     deliveryFeeTotal,
     actualDeliveryCostTotal,
     deliverySubsidyTotal,
     subsidyPayer,
     deliveryCapApplied,
-    deliveryCapLimit: MAX_CHECKOUT_DELIVERY_FEE,
+    deliveryCapLimit,
     deliveryProvider: deliveryMethod === 'physical_pickup' ? 'in_store_pickup' : 'vendor_managed',
     fixedDeliveryFeePerVendor: fixedPerVendorFee,
-    referralDiscount: appliedDiscount,
+    referralDiscount: appliedPlatformDiscount,
     totalAmount,
     unavailableItemIds,
     priceChangedItems,
     hasBlockingIssues: unavailableItemIds.length > 0 || priceChangedItems.length > 0,
+    isMixedCart,
+    hasReadyStockItems,
+    hasPreorderItems,
   };
 }
 
@@ -523,8 +1172,9 @@ export function getOrderStageIndex(order: Order): number {
 /**
  * Formats a number to Nigerian Naira string (e.g. ₦420,000)
  */
-export function formatNaira(amount: number): string {
-  return `₦${amount.toLocaleString('en-NG')}`;
+export function formatNaira(amount: number | null | undefined): string {
+  const safeAmount = typeof amount === 'number' && Number.isFinite(amount) ? amount : Number(amount ?? 0);
+  return `₦${(Number.isFinite(safeAmount) ? safeAmount : 0).toLocaleString('en-NG')}`;
 }
 
 /**
@@ -666,6 +1316,7 @@ export type CatalogSortOption =
   | 'price_asc'
   | 'price_desc'
   | 'top_rated'
+  | 'newest'
   | 'deals_first';
 
 export type CatalogPriceBucket = 'all' | 'under_300k' | '300k_600k' | '600k_1m' | 'above_1m';
@@ -685,6 +1336,7 @@ export interface CatalogToolbarFilters {
   originReviewedOnly?: boolean;
   bodyReplacedOnly?: boolean;
   customisedOnly?: boolean;
+  availability?: 'all' | 'ready_stock' | 'preorder';
   specialDiscovery?: SpecialDiscoveryFilter | null;
 }
 
@@ -703,6 +1355,7 @@ export const DEFAULT_CATALOG_TOOLBAR_FILTERS: CatalogToolbarFilters = {
   originReviewedOnly: false,
   bodyReplacedOnly: false,
   customisedOnly: false,
+  availability: 'all',
   specialDiscovery: null,
 };
 
@@ -722,6 +1375,7 @@ export function hasActiveCatalogFilters(filters: CatalogToolbarFilters): boolean
     Boolean(filters.originReviewedOnly) ||
     Boolean(filters.bodyReplacedOnly) ||
     Boolean(filters.customisedOnly) ||
+    (Boolean(filters.availability) && filters.availability !== 'all') ||
     Boolean(filters.specialDiscovery)
   );
 }
@@ -741,12 +1395,68 @@ export function getPriceRangeForBucket(bucket: CatalogPriceBucket): [number, num
   }
 }
 
-export function isDealListing(item: DeviceListing): boolean {
+export interface DealCampaignMatcher {
+  status: string;
+  vendorId?: string | null;
+  campaignType?: string;
+  discountType?: string;
+  discountValue?: number;
+  eligibleListingIds?: string[];
+  eligibleCategories?: string[];
+  startsAt?: string | null;
+  endsAt?: string | null;
+}
+
+export function doesCampaignMatchListing(
+  campaign: DealCampaignMatcher,
+  listing: DeviceListing
+): boolean {
+  if (campaign.status !== 'active') return false;
+  const now = Date.now();
+  if (campaign.startsAt) {
+    const startMs = Date.parse(campaign.startsAt);
+    if (Number.isFinite(startMs) && startMs > now) return false;
+  }
+  if (campaign.endsAt) {
+    const endMs = Date.parse(campaign.endsAt);
+    if (Number.isFinite(endMs) && endMs < now) return false;
+  }
+  if (campaign.vendorId && campaign.vendorId !== listing.sellerId) return false;
+  const ids = campaign.eligibleListingIds || [];
+  const cats = campaign.eligibleCategories || [];
+  if (ids.length > 0) {
+    return ids.includes(listing.id);
+  }
+  if (cats.length > 0) {
+    return cats.includes(listing.category);
+  }
+  // Vendor-wide or platform-wide active promo/discount campaigns with no explicit narrowing apply to eligible items
   return Boolean(
-    item.promoBadge ||
-      (item.originalPrice && item.originalPrice > item.price) ||
-      item.freeGift
+    campaign.vendorId === listing.sellerId ||
+      campaign.campaignType === 'black_friday' ||
+      campaign.campaignType === 'flash_sale' ||
+      campaign.campaignType === 'starter_pack' ||
+      campaign.campaignType === 'promo_discount' ||
+      campaign.campaignType === 'holiday' ||
+      (typeof campaign.discountValue === 'number' && campaign.discountValue > 0)
   );
+}
+
+export function isDealListing(
+  item: DeviceListing,
+  activeCampaigns?: DealCampaignMatcher[]
+): boolean {
+  if (
+    item.promoBadge ||
+    (item.originalPrice && item.originalPrice > item.price) ||
+    item.freeGift
+  ) {
+    return true;
+  }
+  if (activeCampaigns && activeCampaigns.length > 0) {
+    return activeCampaigns.some((c) => doesCampaignMatchListing(c, item));
+  }
+  return false;
 }
 
 export function isStarterPackListing(item: DeviceListing): boolean {
@@ -769,7 +1479,8 @@ export function filterListings(
   listings: DeviceListing[],
   filters: ListingFilters,
   platformConfig?: PlatformConfig,
-  vendors?: VendorStorefront[]
+  vendors?: VendorStorefront[],
+  activeCampaigns?: DealCampaignMatcher[]
 ): DeviceListing[] {
   const enabledCategoryIds = platformConfig
     ? new Set(platformConfig.categories.filter((c) => c.enabled).map((c) => c.id))
@@ -800,8 +1511,19 @@ export function filterListings(
         if (item.condition !== filters.condition) return false;
       }
 
+      if (filters.availability && filters.availability !== 'all') {
+        const itemAvail = item.availabilityType || 'ready_stock';
+        if (itemAvail !== filters.availability) return false;
+      }
+
       if (filters.category && filters.category !== 'all') {
-        if (item.category !== filters.category) return false;
+        if (filters.category === 'accessories') {
+          if (item.category !== 'accessories' && item.category !== 'computer_accessories') {
+            return false;
+          }
+        } else if (item.category !== filters.category) {
+          return false;
+        }
       }
 
       if (filters.subcategory && filters.subcategory !== 'all') {
@@ -836,7 +1558,7 @@ export function filterListings(
         if (!customHay.includes(needle)) return false;
       }
 
-      if (filters.dealsOnly && !isDealListing(item)) {
+      if (filters.dealsOnly && !isDealListing(item, activeCampaigns)) {
         return false;
       }
 
@@ -1014,8 +1736,8 @@ export function filterListings(
         case 'price_desc':
           return startB - startA;
         case 'top_rated': {
-          const ratingA = a.modelRating ?? a.sellerRating;
-          const ratingB = b.modelRating ?? b.sellerRating;
+          const ratingA = a.modelRating ?? a.sellerRating ?? 0;
+          const ratingB = b.modelRating ?? b.sellerRating ?? 0;
           return ratingB - ratingA || (b.views || 0) - (a.views || 0);
         }
         case 'deals_first': {
@@ -1049,7 +1771,10 @@ export function filterListings(
             const orderB = b.displayOrder ?? 9999;
             if (orderA !== orderB) return orderA - orderB;
           }
-          return b.sellerRating * 100 - a.sellerRating * 100 || (b.views || 0) - (a.views || 0);
+          return (
+            (b.sellerRating ?? 0) * 100 - (a.sellerRating ?? 0) * 100 ||
+            (b.views || 0) - (a.views || 0)
+          );
       }
     });
 }
@@ -1081,7 +1806,8 @@ export function applyCatalogToolbarFilters(
   toolbar: CatalogToolbarFilters,
   platformConfig?: PlatformConfig,
   extra?: Partial<ListingFilters>,
-  vendors?: VendorStorefront[]
+  vendors?: VendorStorefront[],
+  activeCampaigns?: DealCampaignMatcher[]
 ): DeviceListing[] {
   return filterListings(
     listings,
@@ -1112,6 +1838,10 @@ export function applyCatalogToolbarFilters(
       originReviewedOnly: toolbar.originReviewedOnly || extra?.originReviewedOnly,
       bodyReplacedOnly: toolbar.bodyReplacedOnly || extra?.bodyReplacedOnly,
       customisedOnly: toolbar.customisedOnly || extra?.customisedOnly,
+      availability:
+        toolbar.availability && toolbar.availability !== 'all'
+          ? toolbar.availability
+          : extra?.availability,
       specialDiscovery: toolbar.specialDiscovery || extra?.specialDiscovery,
       locationState:
         toolbar.locationState && toolbar.locationState !== 'all'
@@ -1119,7 +1849,8 @@ export function applyCatalogToolbarFilters(
           : extra?.locationState,
     },
     platformConfig,
-    vendors
+    vendors,
+    activeCampaigns
   );
 }
 
@@ -1245,7 +1976,15 @@ export function generateVendorNumber(seq: number): string {
 }
 
 export function normalizeSocialUrl(
-  platform: 'Instagram' | 'Facebook' | 'TikTok' | 'X (Twitter)' | 'Website' | 'LinkedIn',
+  platform:
+    | 'Instagram'
+    | 'Facebook'
+    | 'TikTok'
+    | 'X'
+    | 'X (Twitter)'
+    | 'Website'
+    | 'LinkedIn'
+    | 'YouTube',
   rawInput: string
 ): string {
   const trimmed = (rawInput || '').trim();
@@ -1259,10 +1998,13 @@ export function normalizeSocialUrl(
       return `https://tiktok.com/@${cleanHandle}`;
     case 'Facebook':
       return `https://facebook.com/${cleanHandle}`;
+    case 'X':
     case 'X (Twitter)':
       return `https://x.com/${cleanHandle}`;
     case 'LinkedIn':
       return `https://linkedin.com/company/${cleanHandle}`;
+    case 'YouTube':
+      return `https://youtube.com/@${cleanHandle}`;
     default:
       return `https://${cleanHandle}`;
   }
@@ -1898,7 +2640,18 @@ export function buildRecipientSafeOrderView(order: Order): RecipientSafeOrderVie
     warrantyStatus: order.warranty?.status,
     hidePriceFromPackage: true,
     specialPackagingGuaranteed: false,
-    events: order.events,
+    events: (order.events || []).map((ev) => {
+      const redact = (val: string) =>
+        val
+          .replace(/₦[\d,]+(?:\.\d{1,2})?/g, '[amount hidden]')
+          .replace(/NGN\s*[\d,]+(?:\.\d{1,2})?/gi, '[amount hidden]')
+          .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[contact hidden]');
+      return {
+        ...ev,
+        title: redact(String(ev.title || '')),
+        ...(ev.description !== undefined ? { description: redact(String(ev.description || '')) } : {}),
+      };
+    }),
   };
 }
 
@@ -1918,13 +2671,14 @@ export function getCartItemMaxQuantity(
 export function buildCartConfigurationKey(
   listingId: string,
   selectedVariation?: ProductVariation,
-  selectedAccessories?: AccessoryItem[]
+  selectedAccessories?: AccessoryItem[],
+  selectedUnitId?: string
 ): string {
   const accKey = (selectedAccessories || [])
     .map((a) => a.id)
     .sort()
     .join(',');
-  return `${listingId}::${selectedVariation?.id || 'base'}::${accKey}`;
+  return `${listingId}::${selectedVariation?.id || 'base'}::${selectedUnitId || 'any'}::${accKey}`;
 }
 
 export function addOrMergeCartItem(
@@ -1933,17 +2687,24 @@ export function addOrMergeCartItem(
     listing: DeviceListing;
     selectedAccessories?: AccessoryItem[];
     selectedVariation?: ProductVariation;
+    selectedUnitId?: string;
   }
 ): CartItem[] {
-  const { listing, selectedAccessories, selectedVariation } = params;
-  const maxQty = getCartItemMaxQuantity(listing, selectedVariation);
-  const targetKey = buildCartConfigurationKey(listing.id, selectedVariation, selectedAccessories);
+  const { listing, selectedAccessories, selectedVariation, selectedUnitId } = params;
+  const maxQty = selectedUnitId ? 1 : getCartItemMaxQuantity(listing, selectedVariation);
+  const targetKey = buildCartConfigurationKey(
+    listing.id,
+    selectedVariation,
+    selectedAccessories,
+    selectedUnitId
+  );
   const existingIndex = cartItems.findIndex(
     (item) =>
       buildCartConfigurationKey(
         item.listing.id,
         item.selectedVariation,
-        item.selectedAccessories
+        item.selectedAccessories,
+        item.selectedUnitId
       ) === targetKey
   );
 
@@ -1955,6 +2716,7 @@ export function addOrMergeCartItem(
         ...item,
         listing,
         selectedVariation,
+        selectedUnitId,
         selectedAccessories,
         includedFreeGift: listing.freeGift,
         quantity: nextQty,
@@ -1968,6 +2730,7 @@ export function addOrMergeCartItem(
       id: `cart-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       listing,
       selectedVariation,
+      selectedUnitId,
       quantity: 1,
       selectedAccessories,
       includedFreeGift: listing.freeGift,

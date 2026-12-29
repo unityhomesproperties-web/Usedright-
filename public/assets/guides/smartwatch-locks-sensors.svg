@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Pre-owned smartwatch buying guide showing Activation Lock pairing screen, ecosystem pairing, sensors, and aged water-seal caution">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="150" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="139" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">SMARTWATCH AUDIT</text>
+  <text x="232" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Pre-Owned Watch: Pairing Locks, Sensors &amp; Seals</text>
+  <text x="232" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Check unpaired boot status, iOS vs Android compatibility &amp; realistic splash resistance</text>
+
+  <!-- Central Watch Diagram -->
+  <rect x="356" y="126" width="88" height="30" rx="8" fill="#D0BCFC"/>
+  <rect x="356" y="330" width="88" height="30" rx="8" fill="#D0BCFC"/>
+  <rect x="326" y="152" width="148" height="182" rx="34" fill="#24212B"/>
+  <rect x="340" y="166" width="120" height="154" rx="24" fill="#FFFFFF"/>
+  <!-- Crown -->
+  <rect x="474" y="198" width="10" height="32" rx="4" fill="#A981FF"/>
+  <rect x="474" y="246" width="6" height="34" rx="3" fill="#716B7B"/>
+  <!-- Watch Face Content -->
+  <circle cx="400" cy="222" r="24" fill="#ECFDF5" stroke="#238653" stroke-width="2.5"/>
+  <path d="M390 222l7 7 14-14" fill="none" stroke="#238653" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="400" y="270" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#24212B">Unpaired</text>
+  <text x="400" y="287" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11" fill="#716B7B">Ready to Pair</text>
+
+  <!-- Left Top Card -->
+  <rect x="44" y="130" width="250" height="114" rx="14" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <text x="62" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">1. Phone OS Match</text>
+  <text x="62" y="180" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Apple Watch → iPhone only</text>
+  <text x="62" y="200" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">• Galaxy Watch → Android</text>
+  <text x="62" y="224" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="#30102F">Verify OS version support</text>
+
+  <!-- Left Bottom Card -->
+  <rect x="44" y="260" width="250" height="114" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="62" y="288" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">2. Activation Lock Free</text>
+  <text x="62" y="310" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Ensure previous Apple / Google</text>
+  <text x="62" y="328" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">account is unlinked so setup</text>
+  <text x="62" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">reaches the pairing screen.</text>
+
+  <!-- Right Top Card -->
+  <rect x="506" y="130" width="250" height="114" rx="14" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="524" y="158" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#24212B">3. Crown &amp; Sensors</text>
+  <text x="524" y="180" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">Spin crown/bezel smoothly,</text>
+  <text x="524" y="198" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">check rear optical LEDs glow,</text>
+  <text x="524" y="216" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#4A4356">&amp; test mic/speaker clarity.</text>
+
+  <!-- Right Bottom Card -->
+  <rect x="506" y="260" width="250" height="114" rx="14" fill="#FFF8EB" stroke="#FCD34D" stroke-width="1.5"/>
+  <text x="524" y="288" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#92400E">4. Aged Water Seals</text>
+  <text x="524" y="310" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#78350F">Factory gaskets degrade over</text>
+  <text x="524" y="328" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#78350F">time or past repair — treat</text>
+  <text x="524" y="346" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#78350F">used watches as splash-safe.</text>
+
+  <!-- Bottom Cellular Tip -->
+  <rect x="44" y="394" width="712" height="68" rx="16" fill="#F5F0FF" stroke="#D0BCFC" stroke-width="1.5"/>
+  <text x="68" y="423" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#30102F">Case Size &amp; GPS + Cellular Tip</text>
+  <text x="68" y="445" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#4A4356">Match wrist size (e.g., 40–41mm vs 44–49mm); GPS + Cellular models still work cleanly via Bluetooth without a watch SIM plan.</text>
+</svg>

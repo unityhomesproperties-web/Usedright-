@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="Pre-owned wireless earbuds and ANC headphones checklist showing left-versus-right battery symmetry, companion app pairing, and hygiene tips">
+  <rect width="800" height="500" fill="#FAF8F4"/>
+  <rect x="44" y="34" width="712" height="68" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <rect x="64" y="51" width="146" height="32" rx="8" fill="#D0BCFC"/>
+  <text x="137" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" font-weight="700" fill="#30102F">AUDIO CHECKLIST</text>
+  <text x="228" y="65" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#24212B">Pre-Owned Earbuds &amp; ANC Headphones Audit</text>
+  <text x="228" y="85" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13" fill="#716B7B">Check L/R battery drain balance, companion app firmware &amp; acoustic seals</text>
+
+  <!-- Left Panel: L vs R Battery Balance -->
+  <rect x="44" y="124" width="344" height="252" rx="16" fill="#FFFFFF" stroke="#A981FF" stroke-width="2"/>
+  <text x="66" y="156" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">1. L vs. R Drain Symmetry</text>
+  <text x="66" y="177" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12" fill="#716B7B">Test playback for 30 minutes &amp; compare sides</text>
+
+  <!-- Healthy Pair -->
+  <rect x="66" y="196" width="300" height="64" rx="12" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="82" y="219" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#166534">Healthy Pair (Within ~5%)</text>
+  <text x="82" y="242" font-family="ui-monospace, monospace" font-size="14" font-weight="700" fill="#166534">L: 84%   ·   R: 82%   ·   Case: 91%</text>
+
+  <!-- Imbalanced Pair -->
+  <rect x="66" y="274" width="300" height="64" rx="12" fill="#FFF5F5" stroke="#FECACA"/>
+  <text x="82" y="297" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#C53030">Aged Single-Side Cell Warning</text>
+  <text x="82" y="320" font-family="ui-monospace, monospace" font-size="14" font-weight="700" fill="#C53030">L: 20%   ·   R: 80%   (Dispute!)</text>
+  <text x="66" y="358" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Sharp skew means one tiny earbud cell is worn.</text>
+
+  <!-- Right Panel: App + ANC + Hygiene -->
+  <rect x="412" y="124" width="344" height="252" rx="16" fill="#FFFFFF" stroke="#EAE6F0" stroke-width="1.5"/>
+  <text x="434" y="156" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" fill="#24212B">2. Authenticity, ANC &amp; Fit</text>
+
+  <rect x="434" y="176" width="300" height="54" rx="10" fill="#F5F0FF" stroke="#D0BCFC"/>
+  <text x="448" y="198" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#30102F">Official App &amp; Find My Check</text>
+  <text x="448" y="216" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Verify Sony/Bose app detection or unlinked Find My</text>
+
+  <rect x="434" y="242" width="300" height="54" rx="10" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="448" y="264" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#24212B">ANC &amp; Transparency Seal</text>
+  <text x="448" y="282" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Toggle Noise Cancellation + test call mic clarity</text>
+
+  <rect x="434" y="308" width="300" height="54" rx="10" fill="#FAF8F4" stroke="#EAE6F0"/>
+  <text x="448" y="330" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" font-weight="700" fill="#24212B">Fresh Silicone Tips / Pads</text>
+  <text x="448" y="348" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="11.5" fill="#4A4356">Replaceable tips restore hygiene &amp; passive seal</text>
+
+  <!-- Bottom Note -->
+  <rect x="44" y="394" width="712" height="68" rx="16" fill="#24212B"/>
+  <text x="72" y="423" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" fill="#FFFFFF">Case Hinge &amp; Charging Contacts</text>
+  <text x="72" y="445" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="12.5" fill="#D0BCFC">Light pocket micro-scuffs are normal on glossy cases — focus on hinge snap, USB-C / MagSafe charge &amp; battery parity.</text>
+</svg>

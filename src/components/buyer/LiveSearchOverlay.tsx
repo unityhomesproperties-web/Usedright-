@@ -33,6 +33,7 @@ interface LiveSearchOverlayProps {
   vendors?: VendorStorefront[];
   platformConfig: PlatformConfig;
   onViewDetails: (listing: DeviceListing) => void;
+  onQuickView?: (listing: DeviceListing, triggerEl?: HTMLElement | null) => void;
   onSelectVendor?: (vendorId: string) => void;
   onAddToCart?: (listing: DeviceListing) => void;
   savedItemIds: string[];
@@ -65,6 +66,7 @@ export const LiveSearchOverlay: React.FC<LiveSearchOverlayProps> = ({
   vendors = [],
   platformConfig,
   onViewDetails,
+  onQuickView,
   onSelectVendor,
   onAddToCart,
   savedItemIds,
@@ -470,6 +472,7 @@ export const LiveSearchOverlay: React.FC<LiveSearchOverlayProps> = ({
                         onClose();
                         onViewDetails(selected);
                       }}
+                      onQuickView={onQuickView}
                       onAddToCart={onAddToCart}
                       isSaved={savedItemIds.includes(item.id)}
                       onToggleSave={onToggleSave}

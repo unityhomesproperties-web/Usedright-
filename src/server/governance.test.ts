@@ -220,6 +220,6 @@ describe('UrPlug Governance & 9-Role RBAC Engine', () => {
   it('uses honest payment hold wording without claiming unsupported legal escrow trust custody', () => {
     const label = formatHonestPaymentHoldLabel('Inspection Period Active');
     assert.doesNotMatch(label, /legal escrow trust/i);
-    assert.match(label, /Paystack|Platform/i);
+    assert.match(label, /Bachs|Platform/i);
   });
 });

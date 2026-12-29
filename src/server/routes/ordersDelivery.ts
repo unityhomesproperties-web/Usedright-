@@ -18,6 +18,7 @@ import {
   adminOverrideDeliveryConfirmation,
   confirmPhysicalDeliveryOrReceipt,
   markDeliveryAttemptFailed,
+  reportDeliveryProblemOrReschedule,
   resendDeliveryVerificationCode,
   setOrderAlternativeRecipient,
   submitRecipientProblemReport,
@@ -28,11 +29,7 @@ import {
   hasStaffPermission,
   isSuperAdminOrOwner,
 } from '../governance.ts';
-import {
-  FLAGSHIP_IPHONE_15_PRO_MAX_LISTING,
-  FLAGSHIP_SETUP_ACCESSORIES,
-  IPHONE_15_PRO_MODELS,
-} from '../../data/flagshipIphone15Data.ts';
+import { FLAGSHIP_SETUP_ACCESSORIES } from '../../data/flagshipIphone15Data.ts';
 import { POPULAR_ACCESSORIES } from '../../data/mockData.ts';
 import {
   IPHONE_12_VARIATIONS,
@@ -41,12 +38,16 @@ import {
 } from '../../data/variationsData.ts';
 import {
   buildConfiguredVariation,
-  buildFlagshipGradeOptions,
   buildGenericGradeOptions,
 } from '../../utils/productConfig.ts';
 import { evaluateCampaignsForCheckout } from '../campaignEngine.ts';
 import { emitRealtimeEvent } from '../realtimeHub.ts';
 import { isDemoAccountEmail, isDemoModeAllowed } from '../environment.ts';
+import { validateReadyStockStatusTransition } from '../../utils/fulfilmentEngine.ts';
+import {
+  applyVendorManagedDeliveryToQuote,
+  loadVendorDeliveryProfilesMap,
+} from '../deliveryPricingService.ts';
 import {
   appendImmutableAuditLog,
   executeAtomicCheckoutTx,
@@ -56,6 +57,7 @@ import {
   resolveVendorOwnerUidFromState,
   sanitizeOrderForViewer,
   setSettingValue,
+  upsertConversationAndMessage,
   upsertOrderRecord,
   upsertPaymentHoldRecord,
 } from '../repository.ts';
@@ -66,6 +68,7 @@ import {
 import type {
   AccessoryItem,
   CartItem,
+  DeliveryProblemType,
   DeviceListing,
   Order,
   ProductVariation,
@@ -73,12 +76,12 @@ import type {
   StarterPackDto,
 } from '../../types/marketplace.ts';
 
-import { checkSlidingRateLimit } from '../rateLimit.ts';
+import { checkPgRateLimit, extractClientIp } from '../rateLimit.ts';
 
 export const ordersDeliveryRouter = Router();
 
-function checkRateLimit(key: string, maxRequests = 45, windowMs = 60_000): boolean {
-  return checkSlidingRateLimit(key, maxRequests, windowMs).allowed;
+async function checkRateLimit(key: string, maxRequests = 45, windowMs = 60_000): Promise<boolean> {
+  return (await checkPgRateLimit(key, maxRequests, windowMs)).allowed;
 }
 
 function timingSafeHexMatch(aHex?: string, bHex?: string): boolean {
@@ -99,6 +102,7 @@ export const QuoteItemSchema = z.object({
   listingId: z.string().min(1).optional(),
   starterPackId: z.string().min(1).optional(),
   variationId: z.string().min(1).optional(),
+  selectedUnitId: z.string().min(1).optional().nullable(),
   listing: z.any().optional(),
   selectedVariation: z.any().optional(),
   quantity: z.number().int().min(1).max(20).default(1),
@@ -109,6 +113,8 @@ export const QuoteItemSchema = z.object({
 const CheckoutQuoteSchema = z.object({
   cartItems: z.array(QuoteItemSchema).min(1),
   deliveryMethod: z.enum(['usedright_delivery', 'physical_pickup']).default('usedright_delivery'),
+  destinationState: z.string().max(80).optional().nullable(),
+  destinationCity: z.string().max(100).optional().nullable(),
   referralDiscount: z.number().optional().default(0),
   promoCode: z.string().max(32).optional().nullable(),
   applyPromoCredits: z.boolean().optional().default(false),
@@ -166,7 +172,7 @@ function resolveAuthoritativeVariationForListing(
       ? IPHONE_12_VARIATIONS
       : found.id === 'dev-phone-2'
       ? IPHONE_13_PRO_VARIATIONS
-      : found.title.toLowerCase().includes('macbook pro 14')
+      : found.id === 'dev-laptop-1'
       ? MACBOOK_PRO_M2_VARIATIONS
       : [];
 
@@ -175,40 +181,6 @@ function resolveAuthoritativeVariationForListing(
 
   if (!requestedVarId.startsWith('cfg-')) {
     return undefined;
-  }
-
-  const isFlagshipSeries =
-    found.id === FLAGSHIP_IPHONE_15_PRO_MAX_LISTING.id ||
-    found.model.toLowerCase().includes('iphone 15 pro');
-
-  if (isFlagshipSeries) {
-    for (const model of IPHONE_15_PRO_MODELS) {
-      for (const color of model.colors) {
-        const grades = buildFlagshipGradeOptions(model, color);
-        for (const g of grades) {
-          const expectedId = `cfg-${model.id}-${color.name
-            .toLowerCase()
-            .replace(/\s+/g, '-')}-${g.grade.toLowerCase().replace(/\s+/g, '')}`;
-          if (expectedId === requestedVarId) {
-            return buildConfiguredVariation({
-              id: expectedId,
-              color: color.name,
-              storage: model.storage,
-              ram: found.ram,
-              grade: g.grade,
-              price: g.price,
-              originalPrice: model.retailReferencePrice,
-              stockQuantity: g.stock,
-              batteryHealth: g.batteryHealth,
-              images: color.images,
-              disclosedFaults: g.disclosedIssues.map((i) => i.label),
-              conditionSummary: g.cosmeticNotes,
-              simStatus: found.simStatus || 'Unlocked (Physical + eSIM)',
-            });
-          }
-        }
-      }
-    }
   }
 
   if (genericList.length === 0) {
@@ -370,6 +342,7 @@ export function hydrateCartItemsFromCatalog(
           ? { ...hydratedListing, price: Number(item.listing.price) }
           : hydratedListing,
       selectedVariation: authoritativeVariation,
+      selectedUnitId: item.selectedUnitId ? String(item.selectedUnitId) : undefined,
       quantity: item.quantity,
       selectedAccessories: authoritativeAccessories,
       includedFreeGift: item.includedFreeGift ? found.freeGift : undefined,
@@ -523,8 +496,27 @@ ordersDeliveryRouter.post('/checkout/quote', optionalAuth(), async (req, res) =>
       deliveryConfig: state.deliveryConfig,
     });
 
+    const rawEffectiveQuote = campaignEvaluation.recalculatedQuote || quote;
+    const vendorIdsInCart = Array.from(
+      new Set((rawEffectiveQuote.vendorGroups || []).map((g: any) => String(g.vendorId)))
+    );
+    const profilesMap =
+      parsed.data.deliveryMethod === 'usedright_delivery' && parsed.data.destinationState
+        ? await loadVendorDeliveryProfilesMap(vendorIdsInCart as string[])
+        : {};
+    const appliedDelivery = applyVendorManagedDeliveryToQuote({
+      quote: rawEffectiveQuote,
+      destinationState: parsed.data.destinationState || null,
+      destinationCity: parsed.data.destinationCity || null,
+      deliveryMethod: parsed.data.deliveryMethod,
+      profilesMap,
+    });
+    const effectiveQuote = appliedDelivery.quote;
     res.json({
-      quote,
+      quote: effectiveQuote,
+      deliveryPricingMode: appliedDelivery.deliveryPricingMode,
+      destinationState: appliedDelivery.destinationState,
+      unavailableDestinations: appliedDelivery.unavailableDestinations,
       campaignEvaluation,
       currency: 'NGN',
       authoritative: true,
@@ -549,7 +541,7 @@ ordersDeliveryRouter.post('/orders/:id/dispatch', requireAuth(), async (req, res
       return;
     }
 
-    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile);
+    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
     const isOpsStaff = hasStaffPermission(req.auth!.staffProfile, 'orders_operations', 'manage');
     if (!isOpsStaff && vendorScope !== existing.vendorId) {
       res.status(403).json({ error: 'Forbidden: Only the assigned vendor or Operations staff may arrange dispatch.' });
@@ -652,6 +644,13 @@ ordersDeliveryRouter.get('/orders/:id/delivery-code', requireAuth(), async (req,
       return;
     }
 
+    if (order.isGift) {
+      res.status(403).json({
+        error: 'Forbidden: For gift orders, the Delivery Verification PIN is reserved for the gift recipient via the Recipient Portal.',
+      });
+      return;
+    }
+
     if (!order.deliveryVerificationCode) {
       res.status(404).json({ error: 'Delivery Verification PIN is not generated until dispatch.' });
       return;
@@ -673,6 +672,10 @@ ordersDeliveryRouter.get('/orders/:id/delivery-code', requireAuth(), async (req,
 
 ordersDeliveryRouter.post('/orders/:id/delivery-code/resend', requireAuth(), async (req, res) => {
   try {
+    if (!(await checkRateLimit(`pin-resend:${req.params.id}:${req.auth!.user.uid}`, 5, 10 * 60_000))) {
+      res.status(429).json({ error: 'Too many PIN resend requests. Please wait before trying again.' });
+      return;
+    }
     const state = await loadFullMarketplaceState();
     const orderId = req.params.id;
     const existing = state.orders.find((o) => o.id === orderId);
@@ -705,7 +708,12 @@ ordersDeliveryRouter.post('/orders/:id/delivery-code/resend', requireAuth(), asy
 
     res.json({
       ok: true,
-      code: nextPin,
+      ...(existing.isGift
+        ? {
+            resentToRecipientOnly: true,
+            message: 'A new Delivery Verification PIN was generated for the gift recipient portal.',
+          }
+        : { code: nextPin }),
       expiresAt: secured.deliveryCodeExpiresAt,
       order: sanitizeOrderForViewer(secured, req.auth),
     });
@@ -768,7 +776,7 @@ ordersDeliveryRouter.post('/orders/:id/delivery-failed', requireAuth(), async (r
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
-    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile);
+    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
     const isOpsStaff = hasStaffPermission(req.auth!.staffProfile, 'orders_operations', 'manage');
     if (!isOpsStaff && vendorScope !== existing.vendorId) {
       res.status(403).json({ error: 'Forbidden.' });
@@ -817,6 +825,10 @@ ordersDeliveryRouter.post('/orders/:id/delivery-failed', requireAuth(), async (r
 
 ordersDeliveryRouter.post('/orders/:id/verify-delivery-code', requireAuth(), async (req, res) => {
   try {
+    if (!(await checkRateLimit(`pin-verify:${req.params.id}:${req.auth!.user.uid}`, 10, 10 * 60_000))) {
+      res.status(429).json({ verified: false, error: 'Too many handover PIN verification attempts. Please wait before retrying.' });
+      return;
+    }
     const state = await loadFullMarketplaceState();
     const orderId = req.params.id;
     const existing = state.orders.find((o) => o.id === orderId);
@@ -825,7 +837,7 @@ ordersDeliveryRouter.post('/orders/:id/verify-delivery-code', requireAuth(), asy
       return;
     }
 
-    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile);
+    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
     const isOpsStaff = hasStaffPermission(req.auth!.staffProfile, 'orders_operations', 'manage');
     if (!isOpsStaff && vendorScope !== existing.vendorId) {
       res.status(403).json({ verified: false, error: 'Forbidden: Only the assigned vendor or Operations staff may verify handover PIN.' });
@@ -846,7 +858,19 @@ ordersDeliveryRouter.post('/orders/:id/verify-delivery-code', requireAuth(), asy
       actorName: req.auth!.user.name,
     });
 
-    const updated = verifyResult.state.orders.find((o) => o.id === orderId);
+    const updatedRaw = verifyResult.state.orders.find((o) => o.id === orderId);
+    const updated: Order | undefined =
+      updatedRaw && verifyResult.verified
+        ? {
+            ...updatedRaw,
+            receiptConfirmedAt: updatedRaw.receiptConfirmedAt || new Date().toISOString(),
+            receiptConfirmationMethod: 'otp_verified',
+            preorderStage:
+              updatedRaw.fulfillmentType === 'preorder'
+                ? 'delivered_inspection_started'
+                : updatedRaw.preorderStage,
+          }
+        : updatedRaw;
     if (updated) await upsertOrderRecord(updated);
     const hold = verifyResult.state.paymentHolds.find((h) => h.orderId === orderId);
     if (hold) await upsertPaymentHoldRecord(hold);
@@ -934,7 +958,16 @@ ordersDeliveryRouter.post('/orders/:id/confirm-receipt', requireAuth(), async (r
     }
 
     const next = confirmPhysicalDeliveryOrReceipt(state, req.params.id, 'buyer');
-    const updated = next.orders.find((o) => o.id === req.params.id)!;
+    const updatedBase = next.orders.find((o) => o.id === req.params.id)!;
+    const updated: Order = {
+      ...updatedBase,
+      receiptConfirmedAt: updatedBase.receiptConfirmedAt || new Date().toISOString(),
+      receiptConfirmationMethod: 'buyer_confirmed',
+      preorderStage:
+        updatedBase.fulfillmentType === 'preorder'
+          ? 'delivered_inspection_started'
+          : updatedBase.preorderStage,
+    };
     await upsertOrderRecord(updated);
     const hold = next.paymentHolds.find((h) => h.orderId === req.params.id);
     if (hold) await upsertPaymentHoldRecord(hold);
@@ -1038,6 +1071,10 @@ ordersDeliveryRouter.post(
 
 ordersDeliveryRouter.get('/orders/:id/recipient-view', async (req, res) => {
   try {
+    if (!(await checkRateLimit(`rcpt-view:${req.params.id}:${extractClientIp(req)}`, 20, 60_000))) {
+      res.status(429).json({ error: 'Too many requests. Please wait and try again.' });
+      return;
+    }
     const state = await loadFullMarketplaceState();
     const order = state.orders.find((o) => o.id === req.params.id);
     if (!order || !order.isGift || !order.giftDetails) {
@@ -1061,6 +1098,10 @@ ordersDeliveryRouter.get('/orders/:id/recipient-view', async (req, res) => {
 
 ordersDeliveryRouter.post('/orders/:id/recipient-complaint', async (req, res) => {
   try {
+    if (!(await checkRateLimit(`rcpt-complaint:${req.params.id}:${extractClientIp(req)}`, 5, 10 * 60_000))) {
+      res.status(429).json({ error: 'Too many complaint submissions. Please wait before retrying.' });
+      return;
+    }
     const state = await loadFullMarketplaceState();
     const order = state.orders.find((o) => o.id === req.params.id);
     if (!order || !order.isGift || !order.giftDetails) {
@@ -1102,3 +1143,374 @@ ordersDeliveryRouter.post('/orders/:id/recipient-complaint', async (req, res) =>
     res.status(500).json({ error: 'Unable to record gift recipient report.' });
   }
 });
+
+ordersDeliveryRouter.post('/orders/:id/status', requireAuth(), async (req, res) => {
+  try {
+    await ensureDatabaseSeeded();
+    const schema = z.object({
+      status: z.enum(['Vendor Accepted Order', 'Seller preparing device']),
+    });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Provide a valid vendor preparation status.' });
+      return;
+    }
+
+    const state = await loadFullMarketplaceState();
+    const existing = state.orders.find((o) => o.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
+    const isOpsStaff = hasStaffPermission(req.auth!.staffProfile, 'orders_operations', 'manage');
+    if (!isOpsStaff && vendorScope !== existing.vendorId) {
+      res.status(403).json({ error: 'Forbidden: Only the assigned vendor may update preparation status.' });
+      return;
+    }
+
+    const lifecycleCheck = validateReadyStockStatusTransition({
+      fulfillmentType: existing.fulfillmentType === 'preorder' ? 'preorder' : 'ready_stock',
+      targetStatus: parsed.data.status,
+      actor: isOpsStaff ? 'admin' : 'vendor',
+    });
+    if (!lifecycleCheck.allowed) {
+      res.status(409).json({ error: lifecycleCheck.reason });
+      return;
+    }
+
+    const lockedStatuses = new Set([
+      'Refunded',
+      'Completed',
+      'Cancelled',
+      'Delivered',
+      'Delivered - Inspection Window',
+      'Delivered - Verification Pending',
+      'Confirmed Received',
+    ]);
+    if (lockedStatuses.has(existing.fulfillmentStatus) || existing.paymentStatus === 'Refunded') {
+      res.status(409).json({
+        error: `Cannot update preparation status on ${existing.fulfillmentStatus} order.`,
+      });
+      return;
+    }
+
+    const eventTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const eventTitle =
+      parsed.data.status === 'Vendor Accepted Order'
+        ? 'Vendor accepted order'
+        : 'Vendor started device preparation';
+
+    const updatedOrder: Order = {
+      ...existing,
+      fulfillmentStatus: parsed.data.status,
+      events: [...existing.events, { title: eventTitle, time: eventTime, done: true }],
+    };
+    await upsertOrderRecord(updatedOrder);
+
+    const existingHold = state.paymentHolds.find((h) => h.orderId === existing.id);
+    if (
+      existingHold &&
+      parsed.data.status === 'Seller preparing device' &&
+      !existingHold.isDisputed &&
+      existingHold.status !== 'Settled' &&
+      existingHold.status !== 'Refunded' &&
+      existingHold.status !== 'Payout Processing'
+    ) {
+      await upsertPaymentHoldRecord({ ...existingHold, status: 'Preparing Order' });
+    }
+
+    const conv = state.conversations.find((c) => c.orderId === existing.id);
+    if (conv) {
+      const milestoneMsg = {
+        id: `msg-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        sender: 'system' as const,
+        orderNumber: existing.orderNumber,
+        text: `${eventTitle}. Funds remain safely protected on UrPlug.`,
+        timestamp: eventTime,
+        dateLabel: 'Today',
+        isOfficialUpdate: true,
+      };
+      await upsertConversationAndMessage(
+        { ...conv, lastMessage: eventTitle, lastMessageTime: 'Just now' },
+        milestoneMsg,
+        req.auth!.user.uid
+      );
+    }
+
+    await appendImmutableAuditLog({
+      actorId: req.auth!.user.uid,
+      actorRole: req.auth!.user.role,
+      department: 'orders_operations',
+      action: 'order_status_updated',
+      targetType: 'order',
+      targetId: existing.id,
+      beforeState: { fulfillmentStatus: existing.fulfillmentStatus },
+      afterState: { fulfillmentStatus: parsed.data.status },
+      reason: eventTitle,
+    });
+
+    emitRealtimeEvent({
+      eventType: 'order.updated',
+      recipientUids: [existing.orderOwnerId || existing.buyerId],
+      vendorIds: existing.vendorId ? [existing.vendorId] : undefined,
+      adminStaff: true,
+      payload: { orderId: existing.id, status: parsed.data.status },
+    });
+
+    res.json({ ok: true, order: sanitizeOrderForViewer(updatedOrder, req.auth) });
+  } catch (err) {
+    console.error('Order status update error:', err);
+    res.status(500).json({ error: 'Unable to update order status.' });
+  }
+});
+
+ordersDeliveryRouter.post('/orders/:id/accept-early', requireAuth(), async (req, res) => {
+  try {
+    await ensureDatabaseSeeded();
+    const state = await loadFullMarketplaceState();
+    const existing = state.orders.find((o) => o.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    if (!isOrderOwner(existing, req.auth!.user.uid, req.auth!.user.email)) {
+      res.status(403).json({ error: 'Forbidden: Only the authenticated buyer may approve early order completion.' });
+      return;
+    }
+
+    if (existing.disputePaused || existing.paymentStatus === 'Refunded' || existing.fulfillmentStatus === 'Refunded') {
+      res.status(409).json({
+        error: 'Cannot approve payout release while an active dispute, return, or refund applies to this order.',
+      });
+      return;
+    }
+
+    if (
+      existing.fulfillmentStatus !== 'Delivered_In_Inspection' &&
+      existing.fulfillmentStatus !== 'Delivered' &&
+      existing.fulfillmentStatus !== 'Completed'
+    ) {
+      res.status(409).json({
+        error: 'Order must be confirmed delivered before releasing the 24-hour inspection hold.',
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const eventTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const msgText = `Inspection completed (${existing.orderNumber}). Buyer approved device condition; cleared for next Bachs vendor payout batch.`;
+
+    const updatedOrder: Order = {
+      ...existing,
+      fulfillmentStatus: 'Completed',
+      buyerConfirmedReceipt: true,
+      deliveredAt: existing.deliveredAt || nowIso,
+      inspectionExpiresAt: nowIso,
+      inspectionRemainingSeconds: 0,
+      inspectionSecondsRemaining: 0,
+      events: [...existing.events, { title: msgText, time: eventTime, done: true }],
+    };
+    await upsertOrderRecord(updatedOrder);
+
+    const hold = state.paymentHolds.find((h) => h.orderId === existing.id);
+    if (
+      hold &&
+      hold.status !== 'Settled' &&
+      hold.status !== 'Refunded' &&
+      hold.status !== 'Payout Processing' &&
+      !hold.isDisputed
+    ) {
+      await upsertPaymentHoldRecord({
+        ...hold,
+        status: 'Payment Approved for Release',
+        releaseEligibleAt: nowIso,
+        inspectionExpiresAt: nowIso,
+        remainingSeconds: 0,
+        remainingInspectionSeconds: 0,
+      });
+    }
+
+    const conv = state.conversations.find((c) => c.orderId === existing.id);
+    if (conv) {
+      const milestoneMsg = {
+        id: `msg-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        sender: 'system' as const,
+        orderNumber: existing.orderNumber,
+        text: msgText,
+        timestamp: eventTime,
+        dateLabel: 'Today',
+        isOfficialUpdate: true,
+      };
+      await upsertConversationAndMessage(
+        { ...conv, lastMessage: msgText, lastMessageTime: 'Just now' },
+        milestoneMsg,
+        req.auth!.user.uid
+      );
+    }
+
+    const vendorOwnerUid = resolveVendorOwnerUidFromState(existing.vendorId, state.vendors as any);
+    await insertNotificationIdempotent({
+      recipientUid: vendorOwnerUid,
+      recipientRole: 'vendor',
+      title: `Buyer approved order (${existing.orderNumber})`,
+      message: `${existing.buyerName} confirmed satisfaction with ${existing.orderNumber}. Funds are cleared for your next daily Bachs payout batch.`,
+      type: 'order',
+      category: 'order',
+      orderId: existing.id,
+      vendorId: existing.vendorId,
+      actionLabel: 'View Payouts',
+      dedupKey: `accept-early-${existing.id}`,
+    });
+
+    await appendImmutableAuditLog({
+      actorId: req.auth!.user.uid,
+      actorRole: 'buyer',
+      actorType: 'buyer',
+      department: 'orders_operations',
+      action: 'buyer_accepted_order_early',
+      targetType: 'order',
+      targetId: existing.id,
+      beforeState: { fulfillmentStatus: existing.fulfillmentStatus },
+      afterState: { fulfillmentStatus: 'Completed', holdStatus: 'Payment Approved for Release' },
+      reason: 'Customer verified device condition early and cleared hold for daily payout batch.',
+    });
+
+    emitRealtimeEvent({
+      eventType: 'order.updated',
+      recipientUids: [existing.orderOwnerId || existing.buyerId],
+      vendorIds: existing.vendorId ? [existing.vendorId] : undefined,
+      adminStaff: true,
+      payload: { orderId: existing.id, status: 'Completed', holdStatus: 'Payment Approved for Release' },
+    });
+
+    res.json({ ok: true, order: sanitizeOrderForViewer(updatedOrder, req.auth) });
+  } catch (err) {
+    console.error('Accept order early error:', err);
+    res.status(500).json({ error: 'Unable to record early order acceptance.' });
+  }
+});
+
+ordersDeliveryRouter.post('/orders/:id/delivery-problem', requireAuth(), async (req, res) => {
+  try {
+    await ensureDatabaseSeeded();
+    const schema = z.object({
+      type: z.enum([
+        'non_delivery',
+        'damaged',
+        'wrong_item',
+        'overdue_dispatch',
+        'reschedule_requested',
+        'reschedule_delivery',
+        'courier_unreachable',
+        'wrong_address_or_phone',
+        'delayed_delivery',
+        'other',
+      ]),
+      details: z.string().trim().min(5).max(1500),
+      requestedNewDate: z.string().trim().max(80).optional(),
+    });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Provide problem type and details (5+ chars).' });
+      return;
+    }
+
+    const state = await loadFullMarketplaceState();
+    const existing = state.orders.find((o) => o.id === req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+
+    if (!isOrderOwner(existing, req.auth!.user.uid, req.auth!.user.email)) {
+      res.status(403).json({ error: 'Forbidden: Only the authenticated buyer may report a delivery problem.' });
+      return;
+    }
+
+    const normalizedType: DeliveryProblemType =
+      parsed.data.type === 'reschedule_delivery'
+        ? 'reschedule_requested'
+        : parsed.data.type === 'delayed_delivery'
+        ? 'overdue_dispatch'
+        : parsed.data.type === 'courier_unreachable' ||
+          parsed.data.type === 'wrong_address_or_phone' ||
+          parsed.data.type === 'other'
+        ? 'non_delivery'
+        : (parsed.data.type as DeliveryProblemType);
+
+    const next = reportDeliveryProblemOrReschedule(state, {
+      orderId: existing.id,
+      type: normalizedType,
+      details: parsed.data.details,
+      requestedNewDate: parsed.data.requestedNewDate,
+      buyerName: existing.buyerName || req.auth!.user.name,
+    });
+
+    const updatedOrder = next.orders.find((o) => o.id === existing.id)!;
+    // Pause payout release on all severe issues including problems normalized to non_delivery
+    const shouldPause = ['non_delivery', 'damaged', 'wrong_item'].includes(normalizedType);
+    const persistedOrder: Order = shouldPause
+      ? { ...updatedOrder, disputePaused: true }
+      : updatedOrder;
+    await upsertOrderRecord(persistedOrder);
+
+    if (shouldPause) {
+      const hold = state.paymentHolds.find((h) => h.orderId === existing.id);
+      if (hold && hold.status !== 'Settled' && hold.status !== 'Refunded' && hold.status !== 'Payout Processing') {
+        await upsertPaymentHoldRecord({
+          ...hold,
+          isDisputed: true,
+          disputeReason: `Delivery problem reported (${parsed.data.type})`,
+          status: 'Dispute Opened',
+        });
+      }
+    }
+
+    const vendorOwnerUid = resolveVendorOwnerUidFromState(existing.vendorId, state.vendors as any);
+    await insertNotificationIdempotent({
+      recipientUid: vendorOwnerUid,
+      recipientRole: 'vendor',
+      title: `Delivery update requested (${existing.orderNumber})`,
+      message: `${existing.buyerName} reported ${parsed.data.type.replace('_', ' ')}: ${parsed.data.details}`,
+      type: 'order',
+      category: 'order',
+      orderId: existing.id,
+      vendorId: existing.vendorId,
+      actionLabel: 'View Order',
+      dedupKey: `dlv-prob-${existing.id}-${Date.now()}`,
+    });
+
+    await appendImmutableAuditLog({
+      actorId: req.auth!.user.uid,
+      actorRole: 'buyer',
+      actorType: 'buyer',
+      department: 'orders_operations',
+      action: 'delivery_problem_reported',
+      targetType: 'order',
+      targetId: existing.id,
+      afterState: {
+        type: parsed.data.type,
+        requestedNewDate: parsed.data.requestedNewDate || null,
+        settlementPaused: shouldPause,
+      },
+      reason: parsed.data.details,
+    });
+
+    emitRealtimeEvent({
+      eventType: 'order.updated',
+      recipientUids: [existing.orderOwnerId || existing.buyerId],
+      vendorIds: existing.vendorId ? [existing.vendorId] : undefined,
+      adminStaff: true,
+      payload: { orderId: existing.id, deliveryProblemReported: true, disputePaused: persistedOrder.disputePaused },
+    });
+
+    res.json({ ok: true, order: sanitizeOrderForViewer(persistedOrder, req.auth) });
+  } catch (err) {
+    console.error('Delivery problem report error:', err);
+    res.status(500).json({ error: 'Unable to record delivery problem report.' });
+  }
+});
+

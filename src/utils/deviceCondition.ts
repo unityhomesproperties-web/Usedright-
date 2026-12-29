@@ -1,4 +1,5 @@
 import {
+  Category,
   CosmeticGrade,
   DeviceListing,
   FunctionalTestStatus,
@@ -727,16 +728,31 @@ function mapRawComponentStatus(
   if (lower.includes('not tested')) {
     return { value: 'Not tested', state: 'not_tested' };
   }
+  if (lower.includes('not checked')) {
+    return { value: 'Not Checked', state: 'not_tested' };
+  }
   if (lower.includes('not applicable')) {
     return { value: 'Not applicable', state: 'info' };
   }
-  if (lower.includes('not working') || lower.includes('faulty') || /\blocked\b/.test(lower) || lower.includes('enrolled')) {
+  if (
+    lower.includes('does not work') ||
+    lower.includes('not working') ||
+    lower.includes('faulty') ||
+    /\blocked\b/.test(lower) ||
+    lower.includes('enrolled')
+  ) {
     return { value: raw === 'Faulty' ? 'Not working' : raw, state: 'issue' };
   }
   if (lower.includes('replac')) {
     return { value: raw, state: 'issue' };
   }
-  if (lower.includes('working') || lower.includes('clean') || lower.includes('unlocked') || lower.includes('healthy')) {
+  if (
+    lower.includes('working') ||
+    lower === 'works' ||
+    lower.includes('clean') ||
+    lower.includes('unlocked') ||
+    lower.includes('healthy')
+  ) {
     return { value: workingText === 'Working' ? raw : workingText, state: 'working' };
   }
   return { value: raw, state: 'info' };
@@ -809,20 +825,34 @@ export function buildFunctionalityChecklistRows(
       r?.batteryHealth ??
       listing.batteryHealth;
     const batteryReplaced = hasReplacedBattery(listing, variation);
+    const cycleCount =
+      listing.batteryCycleCount ?? variation?.batteryCycles ?? null;
+    const cycleStatus = listing.batteryCycleCountStatus;
+    const cycleSuffix =
+      typeof cycleCount === 'number' && Number.isFinite(cycleCount) && cycleCount >= 0
+        ? ` · ${cycleCount} cycles`
+        : cycleStatus === 'not_available'
+        ? ' · Cycle count: Not available'
+        : cycleStatus === 'not_disclosed'
+        ? ' · Cycle count: Not disclosed'
+        : '';
     let batteryRow: { value: string; state: ChecklistRow['state'] };
     if (!effectiveHealth || effectiveHealth <= 0 || isUntestedListing) {
       batteryRow = {
-        value: effectiveHealth && effectiveHealth > 0 ? `${effectiveHealth}% (Not runtime-tested)` : 'Not tested',
+        value:
+          effectiveHealth && effectiveHealth > 0
+            ? `${effectiveHealth}% (Not runtime-tested)${cycleSuffix}`
+            : `Not tested${cycleSuffix}`,
         state: 'not_tested',
       };
     } else if (batteryReplaced) {
       batteryRow = {
-        value: `${effectiveHealth}% (Battery replaced)`,
+        value: `${effectiveHealth}% (Battery replaced)${cycleSuffix}`,
         state: 'issue',
       };
     } else {
       batteryRow = {
-        value: `${effectiveHealth}% (${r?.batteryReplaced === 'Unknown' ? 'Status not disclosed' : 'Original battery'})`,
+        value: `${effectiveHealth}% (${r?.batteryReplaced === 'Unknown' ? 'Status not disclosed' : 'Original battery'})${cycleSuffix}`,
         state: effectiveHealth >= 80 ? 'working' : 'issue',
       };
     }
@@ -840,10 +870,19 @@ export function buildFunctionalityChecklistRows(
           }
       : { value: 'Not tested', state: 'not_tested' as const };
 
+    const unitFlashRaw =
+      typeof (listing.unitChecklist as Record<string, unknown> | undefined)?.flash === 'string'
+        ? String((listing.unitChecklist as Record<string, unknown>).flash)
+        : undefined;
+    const flashRow = unitFlashRaw
+      ? [{ label: 'Camera Flash', ...mapRawComponentStatus(unitFlashRaw) }]
+      : [];
+
     return [
       { label: 'Touchscreen', ...touchscreenMapped },
       { label: 'Front Camera', ...frontCamMapped },
       { label: 'Rear Camera', ...rearCamMapped },
+      ...flashRow,
       { label: 'Face ID / Biometrics', ...faceIdMapped },
       { label: 'Speakers', ...speakersMapped },
       { label: 'Microphone', ...micMapped },
@@ -983,7 +1022,7 @@ export function buildGroupedHardwareChecks(
 
     return [
       makeGroup('display', 'Display', [pick('Touchscreen'), pick('Display Panel')]),
-      makeGroup('cameras', 'Cameras', [pick('Front Camera'), pick('Rear Camera')]),
+      makeGroup('cameras', 'Cameras', [pick('Front Camera'), pick('Rear Camera'), pick('Camera Flash')]),
       makeGroup('biometrics', 'Biometrics', [pick('Face ID / Biometrics')]),
       makeGroup('connectivity', 'Connectivity', [pick('Network / SIM'), wifiRow, btRow]),
       makeGroup('battery', 'Battery', [pick('Battery')]),
@@ -1201,4 +1240,292 @@ export function getFrontCardFaultDisclosure(listing: DeviceListing): {
   }
   return getCardMaterialDisclosures(listing);
 }
+
+export type SimpleDeviceCheckStatus = 'Works' | 'Does Not Work' | 'Replaced' | 'Not Checked';
+
+export interface CategoryDeviceCheckItem {
+  key: string;
+  label: string;
+  helperText?: string;
+  replacedPartLabel?: string;
+}
+
+export function isBatteryTrackedCategory(category: Category | string): boolean {
+  return ['phones', 'laptops', 'tablets', 'smartwatches'].includes(category);
+}
+
+export function getCategoryDeviceCheckItems(category: Category | string): CategoryDeviceCheckItem[] {
+  switch (category) {
+    case 'phones':
+      return [
+        {
+          key: 'screenTouch',
+          label: 'Screen & Touch',
+          helperText: 'Display clarity, touch response & brightness',
+          replacedPartLabel: 'Screen / Display',
+        },
+        {
+          key: 'biometrics',
+          label: 'Face ID / Fingerprint',
+          helperText: 'Unlock sensor & security lock',
+        },
+        {
+          key: 'camerasFlash',
+          label: 'Cameras & Flash',
+          helperText: 'Front, rear lenses & flash light',
+          replacedPartLabel: 'Camera Module',
+        },
+        {
+          key: 'audioMics',
+          label: 'Speakers & Mic',
+          helperText: 'Calls, earpiece & loudspeakers',
+          replacedPartLabel: 'Speaker / Mic',
+        },
+        {
+          key: 'connectivityPorts',
+          label: 'SIM, Wi-Fi & Charging',
+          helperText: 'Network signal, Wi-Fi & charging port',
+          replacedPartLabel: 'Charging Port',
+        },
+        {
+          key: 'batteryThermal',
+          label: 'Battery & Frame',
+          helperText: 'Holds charge normally with clean frame',
+          replacedPartLabel: 'Battery',
+        },
+      ];
+    case 'laptops':
+      return [
+        {
+          key: 'screenTouch',
+          label: 'Screen & Hinges',
+          helperText: 'Display panel, brightness & lid hinges',
+          replacedPartLabel: 'Screen / Display',
+        },
+        {
+          key: 'keyboardTrackpad',
+          label: 'Keyboard & Trackpad',
+          helperText: 'All keys, backlight & clickpad',
+        },
+        {
+          key: 'connectivityPorts',
+          label: 'Ports & Charging',
+          helperText: 'USB-C / MagSafe, HDMI & audio jack',
+          replacedPartLabel: 'Charging Port',
+        },
+        {
+          key: 'camerasFlash',
+          label: 'Webcam & Mic',
+          helperText: 'Built-in camera & call microphones',
+        },
+        {
+          key: 'audioMics',
+          label: 'Speakers & Fan',
+          helperText: 'Clear sound & quiet cooling',
+          replacedPartLabel: 'Speaker / Mic',
+        },
+        {
+          key: 'batteryThermal',
+          label: 'Battery & Wi-Fi',
+          helperText: 'Holds charge & wireless connection',
+          replacedPartLabel: 'Battery',
+        },
+      ];
+    case 'tablets':
+      return [
+        {
+          key: 'screenTouch',
+          label: 'Screen & Touch',
+          replacedPartLabel: 'Screen / Display',
+        },
+        { key: 'biometrics', label: 'Face ID / Touch ID' },
+        {
+          key: 'camerasFlash',
+          label: 'Cameras',
+          replacedPartLabel: 'Camera Module',
+        },
+        {
+          key: 'audioMics',
+          label: 'Speakers & Mic',
+          replacedPartLabel: 'Speaker / Mic',
+        },
+        {
+          key: 'connectivityPorts',
+          label: 'Wi-Fi / SIM & Charging',
+          replacedPartLabel: 'Charging Port',
+        },
+        {
+          key: 'batteryThermal',
+          label: 'Battery',
+          replacedPartLabel: 'Battery',
+        },
+      ];
+    case 'smartwatches':
+      return [
+        {
+          key: 'screenTouch',
+          label: 'Screen & Buttons',
+          replacedPartLabel: 'Screen / Display',
+        },
+        { key: 'biometrics', label: 'Heart Rate & Sensors' },
+        {
+          key: 'audioMics',
+          label: 'Speaker & Mic',
+          replacedPartLabel: 'Speaker / Mic',
+        },
+        {
+          key: 'connectivityPorts',
+          label: 'Bluetooth & Charging',
+          replacedPartLabel: 'Charging Port',
+        },
+        {
+          key: 'batteryThermal',
+          label: 'Battery',
+          replacedPartLabel: 'Battery',
+        },
+      ];
+    case 'audio':
+      return [
+        {
+          key: 'audioMics',
+          label: 'Sound & Drivers',
+          replacedPartLabel: 'Speaker / Mic',
+        },
+        { key: 'ancTransparency', label: 'Noise Control & Mic' },
+        {
+          key: 'connectivityPorts',
+          label: 'Bluetooth & Charging Port',
+          replacedPartLabel: 'Charging Port',
+        },
+        {
+          key: 'batteryThermal',
+          label: 'Battery / Case Charge',
+          replacedPartLabel: 'Battery',
+        },
+      ];
+    case 'gaming':
+      return [
+        { key: 'powerThermal', label: 'Power, Cooling & Drive' },
+        {
+          key: 'connectivityPorts',
+          label: 'HDMI, USB & Wi-Fi',
+          replacedPartLabel: 'Charging Port',
+        },
+        { key: 'controllers', label: 'Controller & Joysticks' },
+        { key: 'audioMics', label: 'Disc / Storage & Audio' },
+      ];
+    case 'cameras':
+      return [
+        { key: 'sensorShutter', label: 'Sensor, Shutter & Viewfinder' },
+        {
+          key: 'autofocusLens',
+          label: 'Autofocus & Lens Mount',
+          replacedPartLabel: 'Camera Module',
+        },
+        {
+          key: 'screenTouch',
+          label: 'Screen & Dials',
+          replacedPartLabel: 'Screen / Display',
+        },
+        {
+          key: 'connectivityPorts',
+          label: 'SD Slot, Ports & Flash',
+          replacedPartLabel: 'Charging Port',
+        },
+        {
+          key: 'batteryThermal',
+          label: 'Battery & Door',
+          replacedPartLabel: 'Battery',
+        },
+      ];
+    default:
+      return [
+        { key: 'coreFunction', label: 'Main Function' },
+        { key: 'connectivityPorts', label: 'Connectors & Power' },
+        { key: 'physicalCondition', label: 'Case & Buttons' },
+      ];
+  }
+}
+
+export function normalizeSimpleDeviceCheckValue(raw?: string): SimpleDeviceCheckStatus {
+  const clean = (raw || '').trim().toLowerCase();
+  if (!clean || clean === 'works' || clean === 'working') return 'Works';
+  if (clean === 'replaced') return 'Replaced';
+  if (clean === 'not checked' || clean === 'not tested') return 'Not Checked';
+  if (clean === 'does not work' || clean === 'disclosed limitation' || clean === 'not working' || clean === 'faulty') {
+    return 'Does Not Work';
+  }
+  return 'Works';
+}
+
+export function buildDefaultDeviceChecks(category: Category | string): Record<string, SimpleDeviceCheckStatus> {
+  const result: Record<string, SimpleDeviceCheckStatus> = {};
+  for (const item of getCategoryDeviceCheckItems(category)) {
+    result[item.key] = 'Works';
+  }
+  return result;
+}
+
+export function applyDeviceCheckSelection(params: {
+  category: Category | string;
+  currentChecklist: Record<string, string>;
+  checkKey: string;
+  nextStatus: SimpleDeviceCheckStatus;
+  currentReplacedParts: string[];
+  currentCosmeticGrade: CosmeticGrade;
+}): {
+  unitChecklistJson: Record<string, string>;
+  replacedPartsList: string[];
+  cosmeticGrade: CosmeticGrade;
+  functionalStatus: string;
+  hasAnyIssue: boolean;
+  hasUnchecked: boolean;
+  triggeredReplacedPart?: string;
+} {
+  const items = getCategoryDeviceCheckItems(params.category);
+  const nextChecklist: Record<string, string> = {
+    ...params.currentChecklist,
+    [params.checkKey]: params.nextStatus,
+  };
+
+  const matchedItem = items.find((i) => i.key === params.checkKey);
+  let nextReplaced = [...params.currentReplacedParts];
+  let triggeredReplacedPart: string | undefined;
+  if (
+    params.nextStatus === 'Replaced' &&
+    matchedItem?.replacedPartLabel &&
+    !nextReplaced.includes(matchedItem.replacedPartLabel)
+  ) {
+    nextReplaced.push(matchedItem.replacedPartLabel);
+    triggeredReplacedPart = matchedItem.replacedPartLabel;
+  }
+
+  const statuses = items.map((item) => normalizeSimpleDeviceCheckValue(nextChecklist[item.key]));
+  const hasFault = statuses.some((s) => s === 'Does Not Work');
+  const hasReplaced = statuses.some((s) => s === 'Replaced') || nextReplaced.length > 0;
+  const hasUnchecked = statuses.some((s) => s === 'Not Checked');
+  const hasAnyIssue = hasFault || hasReplaced;
+
+  const functionalStatus = hasAnyIssue
+    ? 'Functional With Disclosed Limitations'
+    : hasUnchecked
+    ? 'Partially Checked (Some Not Checked)'
+    : 'All Hardware Verified Working';
+
+  const cosmeticGrade: CosmeticGrade =
+    (hasAnyIssue && params.currentCosmeticGrade === 'Grade A')
+      ? 'Grade B'
+      : params.currentCosmeticGrade;
+
+  return {
+    unitChecklistJson: nextChecklist,
+    replacedPartsList: nextReplaced,
+    cosmeticGrade,
+    functionalStatus,
+    hasAnyIssue,
+    hasUnchecked,
+    triggeredReplacedPart,
+  };
+}
+
 

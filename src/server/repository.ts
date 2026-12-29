@@ -6,7 +6,9 @@ import {
   campaignRedemptions,
   conversations,
   deliverySubsidies,
+  deviceUnits,
   disputes,
+  fulfilmentGroups,
   immutableAuditLogs,
   inventoryReservations,
   ledgerAccounts,
@@ -17,12 +19,15 @@ import {
   messages,
   moderationFlags,
   orderCampaignSnapshots,
+  orderShipmentEvents,
   orders,
   parentOrders,
   paymentHolds,
   paymentSessions,
   paymentWebhookEvents,
   platformSettings,
+  preorderMilestones,
+  productReviews,
   promotionalCredits,
   promotionsCampaigns,
   referralClaims,
@@ -35,6 +40,17 @@ import {
   warrantyClaims,
 } from '../db/schema.ts';
 import { ensureDatabaseSeeded, hashDeliveryPinHmac } from '../db/seed.ts';
+import {
+  encryptImeiOrSerial,
+  extractImeiLast4,
+  hashImeiOrSerial,
+} from './imeiCrypto.ts';
+import { decryptDeliveryPin, encryptDeliveryPin } from './pinCrypto.ts';
+import {
+  postBalancedJournalTx,
+  SYSTEM_LEDGER_ACCOUNTS,
+  vendorClearingAccountId,
+} from './accounting.ts';
 import type { UserRecordDto } from '../db/users.ts';
 import {
   evaluateCampaignsPure,
@@ -73,6 +89,7 @@ import type {
   BlockRecord,
   CartItem,
   ChatMessage,
+  CustomerReview,
   DeliveryConfig,
   DeliveryMethod,
   DeviceListing,
@@ -82,6 +99,7 @@ import type {
   MarketplaceState,
   MessageConversation,
   ModerationFlag,
+  NinThresholdConfig,
   Order,
   ParentOrderRecord,
   PayerInfoRecord,
@@ -102,9 +120,19 @@ import type {
   WarrantyPolicyConfig,
 } from '../types/marketplace.ts';
 import { createMultiVendorOrdersFromCheckout } from '../utils/transactionEngine.ts';
-import { calculateMultiVendorCheckoutQuote } from '../utils/marketplace.ts';
+import {
+  allocateThreePartyBachsFee,
+  calculateMultiVendorCheckoutQuote,
+  DEFAULT_NIN_THRESHOLD_NAIRA,
+  MAX_CHECKOUT_DELIVERY_FEE,
+  MAX_CUSTOMER_FEE_NAIRA,
+  MAX_CUSTOMER_FEE_RATE,
+  MAX_VENDOR_FEE_NAIRA,
+  MAX_VENDOR_FEE_RATE,
+} from '../utils/marketplace.ts';
 import { computeStarterPackAvailableStock } from '../utils/taxonomyAndCompatibility.ts';
 import { createInitialMarketplaceState } from '../data/marketplaceCatalog.ts';
+import { getBrandConfig } from './brandConfig.ts';
 
 export class HttpDomainError extends Error {
   status: number;
@@ -260,6 +288,8 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     modRows,
     settingRows,
     auditRows,
+    productReviewRows,
+    brandConfig,
   ] = await withDbRetry(() =>
     Promise.all([
       db.select().from(vendors),
@@ -283,6 +313,8 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
       db.select().from(moderationFlags).orderBy(desc(moderationFlags.createdAt)),
       db.select().from(platformSettings),
       db.select().from(immutableAuditLogs).orderBy(desc(immutableAuditLogs.createdAt)).limit(150),
+      db.select().from(productReviews).orderBy(desc(productReviews.createdAt)),
+      getBrandConfig(),
     ])
   );
 
@@ -330,6 +362,13 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     warrantyCoverage: v.warrantyCoverage ?? null,
     warrantyExclusions: v.warrantyExclusions ?? null,
     warrantyClaimProcess: v.warrantyClaimProcess ?? null,
+    operatingModel: v.operatingModel || 'available_for_delivery',
+    country: v.country || 'Nigeria',
+    jurisdictionType: v.jurisdictionType || 'local_nigeria',
+    preorderEnabled: Boolean(v.preorderEnabled),
+    preorderApprovedAt: v.preorderApprovedAt ? v.preorderApprovedAt.toISOString() : null,
+    preorderMaxExposureNaira: Number(v.preorderMaxExposureNaira ?? 0),
+    sourcingRegions: Array.isArray(v.sourcingRegions) ? v.sourcingRegions : [],
   }));
 
   const reservedByVariation = new Map<string, number>();
@@ -346,8 +385,45 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     }
   }
 
+  const vendorById = new Map(hydratedVendors.map((v) => [v.id, v]));
+
+  const reviewsByListingId = new Map<string, CustomerReview[]>();
+  const hydratedReviews: CustomerReview[] = productReviewRows.map((r) => {
+    const cr = (r.criteriaRatings || {}) as Record<string, number>;
+    const dto: CustomerReview = {
+      id: r.id,
+      orderId: r.orderId,
+      listingId: r.listingId,
+      vendorId: r.vendorId,
+      buyerName: r.buyerName,
+      rating: r.rating,
+      criteriaRatings: {
+        conditionAccuracy: Number(cr.conditionAccuracy ?? r.rating),
+        deliverySpeed: Number(cr.deliverySpeed ?? r.rating),
+        communication: Number(cr.communication ?? r.rating),
+        packaging: Number(cr.packaging ?? r.rating),
+      },
+      comment: r.comment,
+      verifiedPurchase: Boolean(r.verifiedPurchase),
+      date: r.createdAt.toISOString(),
+    };
+    const arr = reviewsByListingId.get(r.listingId) || [];
+    arr.push(dto);
+    reviewsByListingId.set(r.listingId, arr);
+    return dto;
+  });
+
   const hydratedListings: DeviceListing[] = listingRows.map((l) => {
     const p = l.payload as unknown as DeviceListing;
+    const ownerVendor = vendorById.get(l.vendorId);
+    const listingReviews = reviewsByListingId.get(l.id) || [];
+    const realReviewCount = listingReviews.length;
+    const realRatingAvg =
+      realReviewCount > 0
+        ? Math.round(
+            (listingReviews.reduce((sum, rev) => sum + Number(rev.rating || 0), 0) / realReviewCount) * 10
+          ) / 10
+        : 0;
     const hydratedVariations: ProductVariation[] | undefined = Array.isArray(p.variations)
       ? p.variations.map((v) => ({
           ...v,
@@ -355,10 +431,29 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
         }))
       : p.variations;
     const reservedQty = reservedTotalByListing.get(l.id) || 0;
+    const resolvedSellerRating =
+      typeof p.sellerRating === 'number' && Number.isFinite(p.sellerRating)
+        ? p.sellerRating
+        : typeof ownerVendor?.rating === 'number' && Number.isFinite(ownerVendor.rating)
+          ? ownerVendor.rating
+          : 0;
+    const resolvedSellerSalesCount =
+      typeof p.sellerSalesCount === 'number' && Number.isFinite(p.sellerSalesCount)
+        ? p.sellerSalesCount
+        : typeof ownerVendor?.completedOrders === 'number' &&
+            Number.isFinite(ownerVendor.completedOrders)
+          ? ownerVendor.completedOrders
+          : 0;
     return {
       ...p,
       id: l.id,
       sellerId: l.vendorId,
+      sellerName: p.sellerName || ownerVendor?.name || 'Verified Vendor',
+      sellerState: p.sellerState || ownerVendor?.state || 'Lagos State',
+      sellerRating: resolvedSellerRating,
+      sellerSalesCount: resolvedSellerSalesCount,
+      modelRating: realReviewCount > 0 ? realRatingAvg : undefined,
+      modelReviewCount: realReviewCount,
       title: l.title,
       category: l.category,
       subcategory: l.subcategory ?? p.subcategory,
@@ -381,13 +476,33 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
           ? l.customisationSpec
           : p.customisationSpec) as DeviceListing['customisationSpec'],
       disclosedFaults: l.disclosedFaults,
-      status: l.stockQuantity <= 0 && p.status === 'Active' ? 'Sold' : p.status,
+      availabilityType: (l.availabilityType || p.availabilityType || 'ready_stock') as DeviceListing['availabilityType'],
+      conditionType: (l.conditionType || p.conditionType || 'pre_owned') as DeviceListing['conditionType'],
+      listingStatus: (l.listingStatus || p.listingStatus || 'active') as DeviceListing['listingStatus'],
+      archivedAt: l.archivedAt ? l.archivedAt.toISOString() : (p.archivedAt ?? null),
+      categoryAttributes:
+        (l.categoryAttributesJson && Object.keys(l.categoryAttributesJson).length > 0
+          ? l.categoryAttributesJson
+          : p.categoryAttributes) || {},
+      preorderMeta: (l.preorderMetaJson ?? p.preorderMeta ?? null) as Record<string, unknown> | null,
+      status:
+        l.listingStatus === 'archived'
+          ? 'Archived'
+          : l.listingStatus === 'paused'
+            ? 'Paused'
+            : l.listingStatus === 'draft'
+              ? 'Draft'
+              : l.stockQuantity <= 0 && p.status === 'Active'
+                ? 'Sold'
+                : p.status,
       isSold: l.stockQuantity <= 0 ? true : p.isSold,
     };
   });
 
   const hydratedOrders: Order[] = orderRows.map((o) => {
     const p = o.payload as unknown as Order;
+    const decryptedPin =
+      o.deliveryPinEncrypted ? decryptDeliveryPin(o.id, o.deliveryPinEncrypted) : p.deliveryVerificationCode;
     return {
       ...p,
       id: o.id,
@@ -400,12 +515,29 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
       totalAmount: o.totalAmount,
       itemPrice: o.itemPrice,
       deliveryFee: o.deliveryFee,
+      deliveryVerificationCode: decryptedPin || undefined,
       deliveryVerificationCodeHash: o.deliveryPinHash || p.deliveryVerificationCodeHash,
       deliveryCodeUsedAt: o.deliveryCodeUsedAt?.toISOString() || p.deliveryCodeUsedAt,
       inspectionWindowHours: o.inspectionWindowHours,
       deliveredAt: o.inspectionStartedAt?.toISOString() || p.deliveredAt,
       inspectionExpiresAt: o.inspectionExpiresAt?.toISOString() || p.inspectionExpiresAt,
       disputePaused: o.disputePaused,
+      fulfillmentType: o.fulfillmentType || p.fulfillmentType || 'ready_stock',
+      preorderStage: o.preorderStage ?? p.preorderStage ?? null,
+      preorderSourcingStatus: o.preorderSourcingStatus ?? p.preorderSourcingStatus ?? null,
+      estimatedDeliveryStart: o.estimatedDeliveryStart?.toISOString() ?? p.estimatedDeliveryStart ?? null,
+      estimatedDeliveryEnd: o.estimatedDeliveryEnd?.toISOString() ?? p.estimatedDeliveryEnd ?? null,
+      originalEstimatedDeliveryStart:
+        o.originalEstimatedDeliveryStart?.toISOString() ?? p.originalEstimatedDeliveryStart ?? o.estimatedDeliveryStart?.toISOString() ?? null,
+      originalEstimatedDeliveryEnd:
+        o.originalEstimatedDeliveryEnd?.toISOString() ?? p.originalEstimatedDeliveryEnd ?? o.estimatedDeliveryEnd?.toISOString() ?? null,
+      fulfillmentGroupId: o.fulfillmentGroupId ?? p.fulfillmentGroupId ?? null,
+      sourcingMode: o.sourcingMode ?? p.sourcingMode ?? null,
+      isActionRequired: Boolean(o.isActionRequired ?? p.isActionRequired ?? false),
+      receiptConfirmedAt: o.receiptConfirmedAt?.toISOString() ?? p.receiptConfirmedAt ?? null,
+      receiptConfirmationMethod: o.receiptConfirmationMethod ?? p.receiptConfirmationMethod ?? null,
+      delayCount: Number(o.delayCount ?? p.delayCount ?? 0),
+      preorderPolicyVersionAccepted: o.preorderPolicyVersionAccepted ?? p.preorderPolicyVersionAccepted ?? null,
     };
   });
 
@@ -433,9 +565,48 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     categories: [],
   };
   const initialDefaults = createInitialMarketplaceState();
-  const feeConfig =
-    (settingsMap.get('fee_config') as unknown as PlatformFeeConfig) ||
-    initialDefaults.feeConfig;
+  const storedFeeConfig = settingsMap.get('fee_config') as unknown as
+    | Partial<PlatformFeeConfig>
+    | undefined;
+  const defaultFee = initialDefaults.feeConfig!;
+  const feeConfig: PlatformFeeConfig = {
+    ...defaultFee,
+    ...(storedFeeConfig || {}),
+    maxCustomerFeeRate: MAX_CUSTOMER_FEE_RATE,
+    maxVendorFeeRate: MAX_VENDOR_FEE_RATE,
+    customerFeeRate: Math.min(
+      MAX_CUSTOMER_FEE_RATE,
+      Math.max(0, Number(storedFeeConfig?.customerFeeRate ?? defaultFee.customerFeeRate))
+    ),
+    vendorFeeRate: Math.min(
+      MAX_VENDOR_FEE_RATE,
+      Math.max(0, Number(storedFeeConfig?.vendorFeeRate ?? defaultFee.vendorFeeRate))
+    ),
+    customerFeeCapNaira: Math.min(
+      MAX_CUSTOMER_FEE_NAIRA,
+      Math.max(0, Math.round(Number(storedFeeConfig?.customerFeeCapNaira ?? defaultFee.customerFeeCapNaira ?? MAX_CUSTOMER_FEE_NAIRA)))
+    ),
+    vendorFeeCapNaira: Math.min(
+      MAX_VENDOR_FEE_NAIRA,
+      Math.max(0, Math.round(Number(storedFeeConfig?.vendorFeeCapNaira ?? defaultFee.vendorFeeCapNaira ?? MAX_VENDOR_FEE_NAIRA)))
+    ),
+    deliveryCapNaira: Math.min(
+      MAX_CHECKOUT_DELIVERY_FEE,
+      Math.max(0, Number(storedFeeConfig?.deliveryCapNaira ?? defaultFee.deliveryCapNaira ?? MAX_CHECKOUT_DELIVERY_FEE))
+    ),
+  };
+  const storedNinThreshold = settingsMap.get('nin_threshold_config') as unknown as
+    | Partial<NinThresholdConfig>
+    | undefined;
+  const ninThresholdConfig: NinThresholdConfig = {
+    thresholdNaira: Math.max(
+      10_000,
+      Math.round(Number(storedNinThreshold?.thresholdNaira ?? DEFAULT_NIN_THRESHOLD_NAIRA))
+    ),
+    enabled: storedNinThreshold?.enabled !== undefined ? Boolean(storedNinThreshold.enabled) : true,
+    updatedAt: storedNinThreshold?.updatedAt || new Date().toISOString(),
+    updatedBy: storedNinThreshold?.updatedBy || 'system',
+  };
   const deliveryConfig =
     (settingsMap.get('delivery_config') as unknown as DeliveryConfig) ||
     initialDefaults.deliveryConfig;
@@ -472,8 +643,10 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
   }));
 
   return {
+    brandConfig,
     platformConfig,
     feeConfig,
+    ninThresholdConfig,
     feeAuditLog,
     deliveryConfig,
     warrantyConfig,
@@ -495,6 +668,7 @@ export async function loadFullMarketplaceState(): Promise<MarketplaceState> {
     evidenceBatches,
     pendingSellerState,
     notifications,
+    reviews: hydratedReviews,
     reports,
     blocks,
     auditLog: legacyAuditLog,
@@ -550,9 +724,13 @@ export function resolveVendorOwnerUidFromState(
   return vendorId;
 }
 
+export async function loadVendorScopeRecords(): Promise<Array<{ id: string; ownerUid: string | null }>> {
+  return db.select({ id: vendors.id, ownerUid: vendors.ownerUid }).from(vendors);
+}
+
 export function resolveUserVendorScope(
   user?: UserRecordDto | null,
-  state?: MarketplaceState
+  state?: { vendors?: Array<{ id: string; ownerUid?: string | null }> } | null
 ): string | null {
   if (!user) return null;
   const isAllowedDemo =
@@ -569,7 +747,7 @@ export function resolveUserVendorScope(
   ) {
     return 'vendor-pending';
   }
-  const matched = (state?.vendors as Array<VendorStorefront & { ownerUid?: string }> | undefined)?.find(
+  const matched = state?.vendors?.find(
     (v) => v.id === user.uid || (Boolean(v.ownerUid) && v.ownerUid === user.uid)
   );
   return matched?.id || null;
@@ -583,7 +761,8 @@ export async function buildClientStateSnapshot(
   const isAdminOrStaff = Boolean(staff && staff.isActive);
   const userVendorId = resolveUserVendorScope(viewer?.user, full);
 
-  // Vendors always have sensitive fields (socialLinks, raw bank, kycDocuments, internal ownerUid) masked in global snapshot
+  // Vendors always have sensitive fields (socialLinks, raw bank, kycDocuments, internal ownerUid) masked in global snapshot,
+  // except the authenticated vendor's own record receives its own ownerUid so the frontend resolves the right workspace.
   const publicVendors = full.vendors.map((v) => {
     const masked = sanitizeVendorSensitiveFields(v, false);
     const {
@@ -594,14 +773,26 @@ export async function buildClientStateSnapshot(
       kycDocuments?: unknown;
       ownerUid?: unknown;
     };
+    if (viewer?.user && userVendorId && v.id === userVendorId) {
+      return { ...rest, ownerUid: viewer.user.uid };
+    }
     return rest;
   });
 
-  // Public/customer listings mask full IMEI/serial and omit platform inspection claims
-  const scopedListings = full.listings.map((l) => {
-    const canSeeFullSerial = isAdminOrStaff || (Boolean(userVendorId) && l.sellerId === userVendorId);
-    return sanitizeListingForPublic(l, canSeeFullSerial);
-  });
+  // Public/customer listings mask full IMEI/serial, omit platform inspection claims,
+  // and exclude archived listings (owners and admin staff still see archived records).
+  const scopedListings = full.listings
+    .filter((l) => {
+      const isOwnerOrStaff = isAdminOrStaff || (Boolean(userVendorId) && l.sellerId === userVendorId);
+      if (isOwnerOrStaff) return true;
+      const ls = String((l as any).listingStatus || '').toLowerCase();
+      const st = String((l as any).status || '').toLowerCase();
+      return ls !== 'archived' && st !== 'archived';
+    })
+    .map((l) => {
+      const canSeeFullSerial = isAdminOrStaff || (Boolean(userVendorId) && l.sellerId === userVendorId);
+      return sanitizeListingForPublic(l, canSeeFullSerial);
+    });
 
   if (!viewer) {
     // Public unauthenticated visitor: Catalog, Vendors, Policies, Platform Config ONLY
@@ -888,6 +1079,21 @@ export async function upsertListingRecord(listing: DeviceListing) {
       customisationSpec: (listing.customisationSpec || {}) as Record<string, unknown>,
       disclosedFaults: listing.disclosedFaults || [],
       conditionReport: (listing.conditionReport || {}) as unknown as Record<string, unknown>,
+      availabilityType: listing.availabilityType || 'ready_stock',
+      conditionType: listing.conditionType || 'pre_owned',
+      listingStatus:
+        listing.listingStatus ||
+        (listing.status === 'Archived'
+          ? 'archived'
+          : listing.status === 'Paused'
+            ? 'paused'
+            : listing.status === 'Draft'
+              ? 'draft'
+              : stock <= 0
+                ? 'sold'
+                : 'active'),
+      categoryAttributesJson: (listing.categoryAttributes || {}) as Record<string, unknown>,
+      preorderMetaJson: (listing.preorderMeta ?? null) as Record<string, unknown> | null,
       payload: listing as unknown as Record<string, unknown>,
       updatedAt: new Date(),
     })
@@ -910,6 +1116,15 @@ export async function upsertListingRecord(listing: DeviceListing) {
         customisationSpec: (listing.customisationSpec || {}) as Record<string, unknown>,
         disclosedFaults: listing.disclosedFaults || [],
         conditionReport: (listing.conditionReport || {}) as unknown as Record<string, unknown>,
+        availabilityType: listing.availabilityType || 'ready_stock',
+        conditionType: listing.conditionType || 'pre_owned',
+        ...(listing.listingStatus ? { listingStatus: listing.listingStatus } : {}),
+        ...(listing.categoryAttributes !== undefined
+          ? { categoryAttributesJson: (listing.categoryAttributes || {}) as Record<string, unknown> }
+          : {}),
+        ...(listing.preorderMeta !== undefined
+          ? { preorderMetaJson: (listing.preorderMeta ?? null) as Record<string, unknown> | null }
+          : {}),
         payload: listing as unknown as Record<string, unknown>,
         updatedAt: new Date(),
       },
@@ -940,6 +1155,21 @@ export async function insertNewListingRecord(listing: DeviceListing): Promise<bo
       customisationSpec: (listing.customisationSpec || {}) as Record<string, unknown>,
       disclosedFaults: listing.disclosedFaults || [],
       conditionReport: (listing.conditionReport || {}) as unknown as Record<string, unknown>,
+      availabilityType: listing.availabilityType || 'ready_stock',
+      conditionType: listing.conditionType || 'pre_owned',
+      listingStatus:
+        listing.listingStatus ||
+        (listing.status === 'Archived'
+          ? 'archived'
+          : listing.status === 'Paused'
+            ? 'paused'
+            : listing.status === 'Draft'
+              ? 'draft'
+              : stock <= 0
+                ? 'sold'
+                : 'active'),
+      categoryAttributesJson: (listing.categoryAttributes || {}) as Record<string, unknown>,
+      preorderMetaJson: (listing.preorderMeta ?? null) as Record<string, unknown> | null,
       payload: listing as unknown as Record<string, unknown>,
       updatedAt: new Date(),
     })
@@ -949,16 +1179,198 @@ export async function insertNewListingRecord(listing: DeviceListing): Promise<bo
   return inserted.length > 0;
 }
 
+export function isActualVendorPhotoUrlServer(url?: string): boolean {
+  const clean = String(url || '').trim();
+  if (!clean || clean.startsWith('blob:')) return false;
+  if (clean.startsWith('/assets/images/') || clean.startsWith('/assets/aistudio/')) return false;
+  return true;
+}
+
+export async function syncDeviceUnitsForListing(
+  listing: DeviceListing,
+  explicitUnits?: Array<{
+    id?: string;
+    configurationKey?: string;
+    imeiOrSerial?: string;
+    storage?: string;
+    ram?: string;
+    color?: string;
+    cosmeticGrade?: string;
+    unitPriceNaira?: number;
+    batteryHealth?: number;
+    batteryCycles?: number;
+    functionalStatus?: string;
+    simLockStatus?: string;
+    biometricStatus?: string;
+    screenOriginality?: string;
+    disclosedFaults?: string[];
+    unitPhotos?: string[];
+    conditionSummary?: string;
+    stockQuantity?: number;
+  }>
+): Promise<void> {
+  const existingRows = await db
+    .select()
+    .from(deviceUnits)
+    .where(eq(deviceUnits.listingId, listing.id));
+  const existingById = new Map(existingRows.map((r) => [r.id, r]));
+
+  const records =
+    explicitUnits && explicitUnits.length > 0
+      ? explicitUnits.map((u, idx) => ({
+          id: u.id || `du-${listing.id}-${idx + 1}`,
+          configurationKey: u.configurationKey || null,
+          rawImei: String(u.imeiOrSerial || `${listing.imeiOrSerial || listing.id}-${idx + 1}`).trim(),
+          storage: u.storage || listing.storage || null,
+          ram: u.ram || listing.ram || null,
+          color: u.color || listing.color || null,
+          cosmeticGrade: u.cosmeticGrade || listing.cosmeticGrade,
+          unitPriceNaira: Math.round(u.unitPriceNaira ?? listing.price),
+          batteryHealth: u.batteryHealth ?? listing.batteryHealth ?? null,
+          batteryCycles: u.batteryCycles ?? null,
+          functionalStatus: u.functionalStatus || listing.functionalTestStatus || 'Fully Functional',
+          simLockStatus: u.simLockStatus || listing.simStatus || 'Unlocked',
+          biometricStatus: u.biometricStatus || listing.faceIdStatus || 'Working',
+          screenOriginality: u.screenOriginality || 'Original, verified',
+          disclosedFaults: u.disclosedFaults || [],
+          unitPhotos: u.unitPhotos || listing.images || [],
+          conditionSummary: u.conditionSummary || listing.cosmeticDescription || '',
+          stockQty: Math.max(0, u.stockQuantity ?? 1),
+        }))
+      : Array.isArray(listing.variations) && listing.variations.length > 0
+      ? listing.variations.flatMap((v, vIdx) => {
+          const count = Math.max(0, Math.min(20, Math.floor(v.stockQuantity ?? 0)));
+          const slots = Math.max(1, count);
+          return Array.from({ length: slots }, (_, slotIdx) => {
+            const unitId = `du-${listing.id}-${v.id}-${slotIdx + 1}`;
+            const rawImei = `${listing.imeiOrSerial || listing.id}-${vIdx + 1}-${slotIdx + 1}`;
+            return {
+              id: unitId,
+              configurationKey: v.id,
+              rawImei,
+              storage: v.storage || listing.storage || null,
+              ram: v.ram || listing.ram || null,
+              color: v.color || listing.color || null,
+              cosmeticGrade: v.grade || v.cosmeticGrade || listing.cosmeticGrade,
+              unitPriceNaira: Math.round(v.price ?? listing.price),
+              batteryHealth: v.batteryHealth ?? listing.batteryHealth ?? null,
+              batteryCycles: v.batteryCycles ?? null,
+              functionalStatus:
+                v.functionalTestStatus || listing.functionalTestStatus || 'Fully Functional',
+              simLockStatus: v.simStatus || listing.simStatus || 'Unlocked',
+              biometricStatus: v.faceIdStatus || listing.faceIdStatus || 'Working',
+              screenOriginality: v.screenReplaced ? 'Replaced (tested)' : 'Original, verified',
+              disclosedFaults: v.disclosedFaults || [],
+              unitPhotos: v.images?.length ? v.images : listing.images || [],
+              conditionSummary: v.conditionSummary || listing.cosmeticDescription || '',
+              stockQty: v.disabled || v.isAvailable === false || count === 0 ? 0 : 1,
+            };
+          });
+        })
+      : [
+          {
+            id: `du-${listing.id}-1`,
+            configurationKey: null,
+            rawImei: String(listing.imeiOrSerial || listing.id),
+            storage: listing.storage || null,
+            ram: listing.ram || null,
+            color: listing.color || null,
+            cosmeticGrade: listing.cosmeticGrade,
+            unitPriceNaira: Math.round(listing.price),
+            batteryHealth: listing.batteryHealth ?? null,
+            batteryCycles: null,
+            functionalStatus: listing.functionalTestStatus || 'Fully Functional',
+            simLockStatus: listing.simStatus || 'Unlocked',
+            biometricStatus: listing.faceIdStatus || 'Working',
+            screenOriginality: 'Original, verified',
+            disclosedFaults: listing.disclosedFaults || [],
+            unitPhotos: listing.images || [],
+            conditionSummary: listing.cosmeticDescription || '',
+            stockQty: Math.max(0, listing.stockQuantity ?? listing.totalStock ?? 1),
+          },
+        ];
+
+  for (const rec of records) {
+    const prev = existingById.get(rec.id);
+    if (prev && (prev.unitStatus === 'sold' || prev.unitStatus === 'reserved')) {
+      continue;
+    }
+    const imeiHash = hashImeiOrSerial(`${listing.sellerId}:${rec.id}:${rec.rawImei}`);
+    const encryptedImei = encryptImeiOrSerial(rec.rawImei);
+    const imeiLast4 = extractImeiLast4(rec.rawImei);
+    const hasActualPhotos = rec.unitPhotos.some((p) => isActualVendorPhotoUrlServer(p));
+    const unitStatus = rec.stockQty > 0 ? 'available' : 'archived';
+
+    await db
+      .insert(deviceUnits)
+      .values({
+        id: rec.id,
+        listingId: listing.id,
+        vendorId: listing.sellerId,
+        configurationKey: rec.configurationKey,
+        unitCode: rec.id,
+        imeiOrSerialHash: imeiHash,
+        encryptedImei,
+        imeiLast4,
+        storage: rec.storage,
+        ram: rec.ram,
+        color: rec.color,
+        cosmeticGrade: rec.cosmeticGrade,
+        unitPriceNaira: rec.unitPriceNaira,
+        batteryHealth: rec.batteryHealth,
+        batteryCycles: rec.batteryCycles,
+        functionalStatus: rec.functionalStatus,
+        simLockStatus: rec.simLockStatus,
+        biometricStatus: rec.biometricStatus,
+        screenOriginality: rec.screenOriginality,
+        disclosedFaults: rec.disclosedFaults,
+        unitPhotos: rec.unitPhotos,
+        hasActualPhotos,
+        conditionReport: (listing.conditionReport || {}) as unknown as Record<string, unknown>,
+        unitStatus,
+        conditionSummary: rec.conditionSummary,
+      })
+      .onConflictDoUpdate({
+        target: deviceUnits.id,
+        set: {
+          configurationKey: rec.configurationKey,
+          storage: rec.storage,
+          ram: rec.ram,
+          color: rec.color,
+          cosmeticGrade: rec.cosmeticGrade,
+          unitPriceNaira: rec.unitPriceNaira,
+          batteryHealth: rec.batteryHealth,
+          batteryCycles: rec.batteryCycles,
+          functionalStatus: rec.functionalStatus,
+          simLockStatus: rec.simLockStatus,
+          biometricStatus: rec.biometricStatus,
+          screenOriginality: rec.screenOriginality,
+          disclosedFaults: rec.disclosedFaults,
+          unitPhotos: rec.unitPhotos,
+          hasActualPhotos,
+          unitStatus,
+          conditionSummary: rec.conditionSummary,
+          updatedAt: new Date(),
+        },
+      });
+  }
+}
+
 export async function upsertOrderRecord(order: Order) {
+  const plainPin = order.deliveryVerificationCode ? String(order.deliveryVerificationCode).trim() : '';
+  const encryptedPin = plainPin ? encryptDeliveryPin(order.id, plainPin) : null;
+  const { deliveryVerificationCode: _omittedPlainPin, ...safePayload } = order;
+  const storedPayload = safePayload as unknown as Record<string, unknown>;
+
   await db
     .insert(orders)
     .values({
       id: order.id,
       orderNumber: order.orderNumber,
       parentOrderId: order.parentOrderId || null,
-      vendorId: order.vendorId || order.listing.sellerId,
+      vendorId: order.vendorId || order.listing?.sellerId || '',
       buyerUid: order.buyerId,
-      listingId: order.listing.id,
+      listingId: order.listing?.id || (order as any).listingId || '',
       fulfillmentStatus: order.fulfillmentStatus,
       paymentStatus: order.paymentStatus,
       totalAmount: Math.round(order.totalAmount),
@@ -974,12 +1386,35 @@ export async function upsertOrderRecord(order: Order) {
       deliveryQuote: Math.round(order.deliveryQuote ?? order.actualDeliveryCost ?? order.deliveryFee ?? 0),
       deliveryPaymentStatus: order.deliveryPaymentStatus || ((order.deliverySubsidy ?? 0) > 0 ? 'subsidized' : 'paid'),
       deliveryPinHash: order.deliveryVerificationCodeHash || null,
+      deliveryPinEncrypted: encryptedPin,
       deliveryCodeUsedAt: order.deliveryCodeUsedAt ? new Date(order.deliveryCodeUsedAt) : null,
       inspectionWindowHours: order.inspectionWindowHours ?? 24,
       inspectionStartedAt: order.deliveredAt ? new Date(order.deliveredAt) : null,
       inspectionExpiresAt: order.inspectionExpiresAt ? new Date(order.inspectionExpiresAt) : null,
       disputePaused: Boolean(order.disputePaused),
-      payload: order as unknown as Record<string, unknown>,
+      fulfillmentType: order.fulfillmentType || 'ready_stock',
+      preorderStage: order.preorderStage ?? null,
+      preorderSourcingStatus: order.preorderSourcingStatus ?? null,
+      estimatedDeliveryStart: order.estimatedDeliveryStart ? new Date(order.estimatedDeliveryStart) : null,
+      estimatedDeliveryEnd: order.estimatedDeliveryEnd ? new Date(order.estimatedDeliveryEnd) : null,
+      originalEstimatedDeliveryStart: order.originalEstimatedDeliveryStart
+        ? new Date(order.originalEstimatedDeliveryStart)
+        : order.estimatedDeliveryStart
+        ? new Date(order.estimatedDeliveryStart)
+        : null,
+      originalEstimatedDeliveryEnd: order.originalEstimatedDeliveryEnd
+        ? new Date(order.originalEstimatedDeliveryEnd)
+        : order.estimatedDeliveryEnd
+        ? new Date(order.estimatedDeliveryEnd)
+        : null,
+      fulfillmentGroupId: order.fulfillmentGroupId ?? null,
+      sourcingMode: order.sourcingMode ?? null,
+      isActionRequired: Boolean(order.isActionRequired ?? false),
+      receiptConfirmedAt: order.receiptConfirmedAt ? new Date(order.receiptConfirmedAt) : null,
+      receiptConfirmationMethod: order.receiptConfirmationMethod ?? null,
+      delayCount: Number(order.delayCount ?? 0),
+      preorderPolicyVersionAccepted: order.preorderPolicyVersionAccepted ?? null,
+      payload: storedPayload,
       updatedAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -995,11 +1430,33 @@ export async function upsertOrderRecord(order: Order) {
         deliveryQuote: Math.round(order.deliveryQuote ?? order.actualDeliveryCost ?? order.deliveryFee ?? 0),
         deliveryPaymentStatus: order.deliveryPaymentStatus || ((order.deliverySubsidy ?? 0) > 0 ? 'subsidized' : 'paid'),
         deliveryPinHash: order.deliveryVerificationCodeHash || null,
+        ...(encryptedPin ? { deliveryPinEncrypted: encryptedPin } : {}),
         deliveryCodeUsedAt: order.deliveryCodeUsedAt ? new Date(order.deliveryCodeUsedAt) : null,
         inspectionStartedAt: order.deliveredAt ? new Date(order.deliveredAt) : null,
         inspectionExpiresAt: order.inspectionExpiresAt ? new Date(order.inspectionExpiresAt) : null,
         disputePaused: Boolean(order.disputePaused),
-        payload: order as unknown as Record<string, unknown>,
+        ...(order.fulfillmentType ? { fulfillmentType: order.fulfillmentType } : {}),
+        ...(order.preorderStage !== undefined ? { preorderStage: order.preorderStage } : {}),
+        ...(order.preorderSourcingStatus !== undefined ? { preorderSourcingStatus: order.preorderSourcingStatus } : {}),
+        ...(order.estimatedDeliveryStart !== undefined
+          ? { estimatedDeliveryStart: order.estimatedDeliveryStart ? new Date(order.estimatedDeliveryStart) : null }
+          : {}),
+        ...(order.estimatedDeliveryEnd !== undefined
+          ? { estimatedDeliveryEnd: order.estimatedDeliveryEnd ? new Date(order.estimatedDeliveryEnd) : null }
+          : {}),
+        ...(order.sourcingMode !== undefined ? { sourcingMode: order.sourcingMode } : {}),
+        ...(order.isActionRequired !== undefined ? { isActionRequired: Boolean(order.isActionRequired) } : {}),
+        ...(order.receiptConfirmedAt !== undefined
+          ? { receiptConfirmedAt: order.receiptConfirmedAt ? new Date(order.receiptConfirmedAt) : null }
+          : {}),
+        ...(order.receiptConfirmationMethod !== undefined
+          ? { receiptConfirmationMethod: order.receiptConfirmationMethod }
+          : {}),
+        ...(order.delayCount !== undefined ? { delayCount: Number(order.delayCount) } : {}),
+        ...(order.preorderPolicyVersionAccepted !== undefined
+          ? { preorderPolicyVersionAccepted: order.preorderPolicyVersionAccepted }
+          : {}),
+        payload: storedPayload,
         updatedAt: new Date(),
       },
     });
@@ -1016,6 +1473,14 @@ export async function upsertPaymentHoldRecord(hold: PaymentHold) {
       grossAmount: Math.round(hold.grossAmount),
       netVendorPayout: Math.round(hold.netVendorPayout),
       vendorFee: Math.round(hold.platformFeeVendor ?? hold.vendor_platform_service_fee ?? 0),
+      paymentProvider: hold.paymentProvider || 'bachs',
+      bachsPayoutId: hold.bachsPayoutId || null,
+      payoutBatchId: hold.payoutBatchId || null,
+      bachsProcessingFeeNaira: Math.round(hold.bachsProcessingFeeNaira ?? 0),
+      urplugProcessingShareNaira: Math.round(hold.urplugProcessingShareNaira ?? 0),
+      vendorProcessingShareNaira: Math.round(hold.vendorProcessingShareNaira ?? 0),
+      payoutFeeNaira: Math.round(hold.payoutFeeNaira ?? 0),
+      payoutFeeBearer: hold.payoutFeeBearer || 'vendor',
       status: hold.status,
       disputePaused: Boolean(hold.isDisputed),
       inspectionExpiresAt: hold.inspectionExpiresAt ? new Date(hold.inspectionExpiresAt) : null,
@@ -1028,6 +1493,10 @@ export async function upsertPaymentHoldRecord(hold: PaymentHold) {
         status: hold.status,
         disputePaused: Boolean(hold.isDisputed),
         netVendorPayout: Math.round(hold.netVendorPayout),
+        bachsPayoutId: hold.bachsPayoutId || null,
+        payoutBatchId: hold.payoutBatchId || null,
+        payoutFeeNaira: Math.round(hold.payoutFeeNaira ?? 0),
+        payoutFeeBearer: hold.payoutFeeBearer || 'vendor',
         inspectionExpiresAt: hold.inspectionExpiresAt ? new Date(hold.inspectionExpiresAt) : null,
         payload: hold as unknown as Record<string, unknown>,
         updatedAt: new Date(),
@@ -1162,6 +1631,11 @@ export async function executeAtomicCheckoutTx(params: {
   buyerPhone: string;
   payerInfo?: PayerInfoRecord;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
+  expectedPayerType?: 'self' | 'someone_else';
+  declaredPayerName?: string;
+  bachsCustomerName?: string;
+  bachsSenderName?: string | null;
+  customerVerifiedLegalNameSnapshot?: string | null;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
   cartItems: CartItem[];
@@ -1172,6 +1646,7 @@ export async function executeAtomicCheckoutTx(params: {
   expectedPayableNaira?: number;
   idempotencyKey: string;
   paymentProviderRef: string;
+  bachsProcessingFeeNaira?: number;
   isDemoTransaction: boolean;
   deliveryAddress: {
     fullName: string;
@@ -1300,6 +1775,7 @@ export async function executeAtomicCheckoutTx(params: {
     }
 
     const listingIdsInCart = new Set(params.cartItems.map((ci) => ci.listing.id));
+    const allocatedUnitByOrderKey = new Map<string, string[]>();
     for (const item of params.cartItems) {
       const qty = Math.max(1, Number(item.quantity || 1));
 
@@ -1551,6 +2027,83 @@ export async function executeAtomicCheckoutTx(params: {
         });
       }
 
+      // Lock serialized device_units rows if present for this listing/variation or explicit selectedUnitId
+      const explicitUnitId = (item as { selectedUnitId?: string | null }).selectedUnitId || null;
+      if (explicitUnitId) {
+        const chosenRes = await tx.execute(
+          sql`SELECT id, unit_status, reserved_by_session_ref FROM device_units WHERE id = ${explicitUnitId} AND listing_id = ${listingId} FOR UPDATE`
+        );
+        const chosenUnit = (chosenRes.rows || [])[0] as
+          | { id: string; unit_status: string; reserved_by_session_ref: string | null }
+          | undefined;
+        if (
+          !chosenUnit ||
+          !(
+            chosenUnit.unit_status === 'available' ||
+            (chosenUnit.unit_status === 'reserved' &&
+              chosenUnit.reserved_by_session_ref === params.paymentProviderRef)
+          )
+        ) {
+          throw new HttpDomainError(
+            409,
+            'The selected physical unit is no longer available or is reserved by another checkout.'
+          );
+        }
+        allocatedUnitByOrderKey.set(
+          `${listingId}:${item.selectedVariation?.id || ''}`,
+          [chosenUnit.id]
+        );
+        await tx
+          .update(deviceUnits)
+          .set({
+            unitStatus: 'sold',
+            reservedBySessionRef: null,
+            reservedUntil: null,
+            updatedAt: nowTx,
+          })
+          .where(eq(deviceUnits.id, chosenUnit.id));
+      } else {
+        const matchingUnitsRes = item.selectedVariation?.id
+          ? await tx.execute(
+              sql`SELECT id, unit_status, reserved_by_session_ref FROM device_units WHERE listing_id = ${listingId} AND configuration_key = ${item.selectedVariation.id} FOR UPDATE`
+            )
+          : await tx.execute(
+              sql`SELECT id, unit_status, reserved_by_session_ref FROM device_units WHERE listing_id = ${listingId} FOR UPDATE`
+            );
+        const matchingUnits = (matchingUnitsRes.rows || []) as Array<{
+          id: string;
+          unit_status: string;
+          reserved_by_session_ref: string | null;
+        }>;
+        if (matchingUnits.length > 0) {
+          const selectableUnits = matchingUnits.filter(
+            (u) =>
+              u.unit_status === 'available' ||
+              (u.unit_status === 'reserved' &&
+                u.reserved_by_session_ref === params.paymentProviderRef)
+          );
+          if (selectableUnits.length > 0) {
+            const toAllocate = selectableUnits.slice(0, qty);
+            const allocIds = toAllocate.map((u) => u.id);
+            allocatedUnitByOrderKey.set(
+              `${listingId}:${item.selectedVariation?.id || ''}`,
+              allocIds
+            );
+            for (const uid of allocIds) {
+              await tx
+                .update(deviceUnits)
+                .set({
+                  unitStatus: 'sold',
+                  reservedBySessionRef: null,
+                  reservedUntil: null,
+                  updatedAt: nowTx,
+                })
+                .where(eq(deviceUnits.id, uid));
+            }
+          }
+        }
+      }
+
       // Lock inventory for any catalog-backed accessories attached to this line item
       for (const acc of item.selectedAccessories || []) {
         if (!acc?.id || !acc.vendorId || listingIdsInCart.has(acc.id)) continue;
@@ -1583,7 +2136,40 @@ export async function executeAtomicCheckoutTx(params: {
       }
     }
 
-    // 3. Build multi-vendor order records using pure domain transactionEngine
+    // 3. Evaluate active promotional campaigns & non-withdrawable credits sequentially on tx (single pg PoolClient)
+    const activeCampaignRows = await tx
+      .select()
+      .from(promotionsCampaigns)
+      .where(eq(promotionsCampaigns.status, 'active'));
+    const buyerRedemptions = await tx
+      .select({
+        campaignId: campaignRedemptions.campaignId,
+        total: sql<number>`count(*)::int`,
+      })
+      .from(campaignRedemptions)
+      .where(and(eq(campaignRedemptions.buyerUid, ownerUid), eq(campaignRedemptions.status, 'applied')))
+      .groupBy(campaignRedemptions.campaignId);
+    const buyerCreditRows = await tx
+      .select()
+      .from(promotionalCredits)
+      .where(
+        and(
+          eq(promotionalCredits.userUid, ownerUid),
+          eq(promotionalCredits.status, 'active'),
+          gte(promotionalCredits.remainingNaira, 1)
+        )
+      );
+    const birthdayRewards = await tx.select().from(birthdayRewardCampaigns);
+
+    const minOrderByRewardCampId = new Map<string, number>(
+      birthdayRewards.map((b) => [b.id, Number(b.minOrderNaira || 0)])
+    );
+
+    const buyerRedemptionCountsByCampaign: Record<string, number> = {};
+    for (const r of buyerRedemptions) {
+      buyerRedemptionCountsByCampaign[r.campaignId] = Number(r.total || 0);
+    }
+
     const cfgExtrasByListing = new Map<string, typeof params.cartItems[number]['selectedVariation'] extends infer V ? NonNullable<V>[] : never>();
     for (const ci of params.cartItems) {
       if (ci.selectedVariation?.id?.startsWith('cfg-')) {
@@ -1607,43 +2193,6 @@ export async function executeAtomicCheckoutTx(params: {
                 : { ...l, variations: [...(l.variations || []), ...additions] };
             }),
           };
-    const result = createMultiVendorOrdersFromCheckout(effectiveState, {
-      ...params,
-      starterPacks: hydratedStarterPacks,
-    });
-
-    // 3b. Evaluate active promotional campaigns & non-withdrawable credits inside transaction
-    const [activeCampaignRows, buyerRedemptions, buyerCreditRows, birthdayRewards] = await Promise.all([
-      tx.select().from(promotionsCampaigns).where(eq(promotionsCampaigns.status, 'active')),
-      tx
-        .select({
-          campaignId: campaignRedemptions.campaignId,
-          total: sql<number>`count(*)::int`,
-        })
-        .from(campaignRedemptions)
-        .where(and(eq(campaignRedemptions.buyerUid, ownerUid), eq(campaignRedemptions.status, 'applied')))
-        .groupBy(campaignRedemptions.campaignId),
-      tx
-        .select()
-        .from(promotionalCredits)
-        .where(
-          and(
-            eq(promotionalCredits.userUid, ownerUid),
-            eq(promotionalCredits.status, 'active'),
-            gte(promotionalCredits.remainingNaira, 1)
-          )
-        ),
-      tx.select().from(birthdayRewardCampaigns),
-    ]);
-
-    const minOrderByRewardCampId = new Map<string, number>(
-      birthdayRewards.map((b) => [b.id, Number(b.minOrderNaira || 0)])
-    );
-
-    const buyerRedemptionCountsByCampaign: Record<string, number> = {};
-    for (const r of buyerRedemptions) {
-      buyerRedemptionCountsByCampaign[r.campaignId] = Number(r.total || 0);
-    }
 
     const baseQuoteForCampaigns = calculateMultiVendorCheckoutQuote({
       cartItems: params.cartItems,
@@ -1653,7 +2202,9 @@ export async function executeAtomicCheckoutTx(params: {
       starterPacks: hydratedStarterPacks,
       feeConfig: effectiveState.feeConfig,
       deliveryConfig: effectiveState.deliveryConfig,
-      referralDiscount: 0,
+      referralDiscount: params.referralDiscount || 0,
+      estimatedBachsProcessingFeeNaira: params.bachsProcessingFeeNaira || 0,
+      isDemo: params.isDemoTransaction !== false,
     });
 
     const campaignEval = evaluateCampaignsPure({
@@ -1681,6 +2232,15 @@ export async function executeAtomicCheckoutTx(params: {
         'Active campaign or promotional credit changed before payment confirmation; paid amount does not cover checkout total.'
       );
     }
+
+    // 3b. Build multi-vendor order records using post-discount recalculated integer-kobo fee quote
+    const result = createMultiVendorOrdersFromCheckout(effectiveState, {
+      ...params,
+      customerVerifiedLegalNameSnapshot:
+        params.customerVerifiedLegalNameSnapshot ?? undefined,
+      starterPacks: hydratedStarterPacks,
+      precomputedQuote: campaignEval.recalculatedQuote || baseQuoteForCampaigns,
+    });
 
     // 3c. Atomically lock combo component / free gift inventory items not already in cartItems
     for (const compReq of campaignEval.comboInventoryRequirements) {
@@ -1738,8 +2298,16 @@ export async function executeAtomicCheckoutTx(params: {
         const hold = result.state.paymentHolds.find((h) => h.orderId === child.id);
         if (hold) {
           hold.netVendorPayout = Math.max(0, hold.netVendorPayout - vendorFundedReduction);
+          hold.netVendorPayoutKobo = Math.max(
+            0,
+            (hold.netVendorPayoutKobo ?? hold.netVendorPayout * 100) - vendorFundedReduction * 100
+          );
           (hold as any).vendorCampaignDiscountNaira = vendorFundedReduction;
         }
+        child.netVendorPayout = Math.max(
+          0,
+          (child.netVendorPayout ?? child.eligibleSubtotalNaira ?? child.itemPrice) - vendorFundedReduction
+        );
       }
     }
 
@@ -1766,15 +2334,52 @@ export async function executeAtomicCheckoutTx(params: {
       ])
       .onConflictDoNothing();
 
-    // 4. Insert ParentOrder
+    // 4. Insert ParentOrder with immutable fee, split, threshold & payer declaration snapshots
     await tx.insert(parentOrders).values({
       id: result.parentOrder.id,
       parentOrderNumber: result.parentOrder.parentOrderNumber,
       buyerUid: params.orderOwnerId || params.buyerId,
       idempotencyKey: params.idempotencyKey,
       subtotalAmount: Math.round(result.parentOrder.subtotalAmount),
-      customerFeeRate: String(result.parentOrder.customerFeeRate ?? 0.005),
+      eligibleSubtotalNaira: Math.round(
+        result.parentOrder.eligibleSubtotalNaira ?? result.parentOrder.subtotalAmount
+      ),
+      vendorDiscountNaira: Math.round(result.parentOrder.vendorDiscountNaira ?? 0),
+      platformDiscountNaira: Math.round(result.parentOrder.platformDiscountNaira ?? 0),
+      customerFeeRate: String(result.parentOrder.customerFeeRate ?? MAX_CUSTOMER_FEE_RATE),
       customerServiceFee: Math.round(result.parentOrder.customer_platform_service_fee ?? 0),
+      customerProcessingSharePct: Math.round(
+        Number(result.parentOrder.customerProcessingSharePct ?? 0)
+      ),
+      customerProcessingShareNaira: Math.round(
+        result.parentOrder.customerProcessingShareNaira ?? 0
+      ),
+      vendorProcessingSharePct: Math.round(
+        Number(result.parentOrder.vendorProcessingSharePct ?? 0)
+      ),
+      vendorProcessingShareNaira: Math.round(result.parentOrder.vendorProcessingShareNaira ?? 0),
+      urplugProcessingSharePct: Math.round(
+        Number(result.parentOrder.urplugProcessingSharePct ?? 0)
+      ),
+      urplugProcessingShareNaira: Math.round(result.parentOrder.urplugProcessingShareNaira ?? 0),
+      feeConfigVersion: result.parentOrder.feeConfigVersion || null,
+      feeConfigSnapshotJson: result.parentOrder.feeConfigSnapshotJson || null,
+      ninThresholdNairaSnapshot:
+        result.parentOrder.ninThresholdNairaSnapshot ??
+        currentState.ninThresholdConfig?.thresholdNaira ??
+        DEFAULT_NIN_THRESHOLD_NAIRA,
+      expectedPayerType: result.parentOrder.expectedPayerType || params.expectedPayerType || 'self',
+      declaredPayerName:
+        result.parentOrder.declaredPayerName || params.declaredPayerName || params.buyerName,
+      bachsCustomerName:
+        result.parentOrder.bachsCustomerName || params.bachsCustomerName || params.buyerName,
+      bachsSenderName: result.parentOrder.bachsSenderName ?? params.bachsSenderName ?? null,
+      customerDisplayNameSnapshot:
+        result.parentOrder.customerDisplayNameSnapshot || params.buyerName,
+      customerVerifiedLegalNameSnapshot:
+        result.parentOrder.customerVerifiedLegalNameSnapshot ??
+        params.customerVerifiedLegalNameSnapshot ??
+        null,
       actualDeliveryCost: Math.round(
         result.parentOrder.actualDeliveryCostTotal ?? result.parentOrder.deliveryFeeTotal ?? 0
       ),
@@ -1814,54 +2419,169 @@ export async function executeAtomicCheckoutTx(params: {
         isDemo: params.isDemoTransaction,
       });
 
-      await tx.insert(ledgerEntries).values({
-        id: `le-dsub-${result.parentOrder.id}`,
-        transactionRef: params.paymentProviderRef,
-        accountId: 'platform-delivery-subsidy-acct',
-        parentOrderId: result.parentOrder.id,
-        entryType: 'debit',
-        category: 'delivery_subsidy',
-        amountNaira: Math.round(result.parentOrder.deliverySubsidyTotal ?? 0),
-        currency: 'NGN',
-        description: `Platform delivery subsidy covering cap excess over ₦5,000 for ${result.parentOrder.parentOrderNumber}`,
-        metadata: {
-          actualDeliveryCostTotal: result.parentOrder.actualDeliveryCostTotal,
-          customerDeliveryCharge: result.parentOrder.deliveryFeeTotal,
-        },
-        environment: appEnv,
-        isDemo: params.isDemoTransaction,
-      });
+      const deliverySubsidyAmt = Math.round(result.parentOrder.deliverySubsidyTotal ?? 0);
+      if (deliverySubsidyAmt > 0) {
+        await postBalancedJournalTx(tx, {
+          journalId: `jrn-dsub-${result.parentOrder.id}`,
+          transactionRef: params.paymentProviderRef,
+          journalType: 'order_capture',
+          parentOrderId: result.parentOrder.id,
+          description: `Platform delivery subsidy covering cap excess over ₦${MAX_CHECKOUT_DELIVERY_FEE.toLocaleString('en-NG')} for ${result.parentOrder.parentOrderNumber}`,
+          isDemo: params.isDemoTransaction,
+          metadata: {
+            actualDeliveryCostTotal: result.parentOrder.actualDeliveryCostTotal,
+            customerDeliveryCharge: result.parentOrder.deliveryFeeTotal,
+          },
+          lines: [
+            {
+              id: `le-dsub-${result.parentOrder.id}`,
+              accountId: SYSTEM_LEDGER_ACCOUNTS.platformDeliverySubsidy.id,
+              entryType: 'debit',
+              category: 'delivery_subsidy',
+              amountNaira: deliverySubsidyAmt,
+              description: `Platform delivery subsidy covering cap excess over ₦${MAX_CHECKOUT_DELIVERY_FEE.toLocaleString('en-NG')} for ${result.parentOrder.parentOrderNumber}`,
+            },
+            {
+              id: `le-dsub-cr-${result.parentOrder.id}`,
+              accountId: SYSTEM_LEDGER_ACCOUNTS.gatewayClearing.id,
+              entryType: 'credit',
+              category: 'gateway_clearing',
+              amountNaira: deliverySubsidyAmt,
+              description: `Delivery subsidy clearing offset for ${result.parentOrder.parentOrderNumber}`,
+            },
+          ],
+        });
+      }
     }
 
-    if ((result.parentOrder.customer_platform_service_fee ?? 0) > 0) {
-      await tx.insert(ledgerEntries).values({
-        id: `le-cfee-${result.parentOrder.id}`,
+    const custFeeAmt = Math.round(result.parentOrder.customer_platform_service_fee ?? 0);
+    if (custFeeAmt > 0) {
+      await postBalancedJournalTx(tx, {
+        journalId: `jrn-cfee-${result.parentOrder.id}`,
         transactionRef: params.paymentProviderRef,
-        accountId: 'platform-fee-acct',
+        journalType: 'order_capture',
         parentOrderId: result.parentOrder.id,
-        entryType: 'credit',
-        category: 'customer_service_fee',
-        amountNaira: Math.round(result.parentOrder.customer_platform_service_fee ?? 0),
-        currency: 'NGN',
-        description: `Service fee (max 0.5%) collected on ${result.parentOrder.parentOrderNumber}`,
+        description: `Customer service fee collected on ${result.parentOrder.parentOrderNumber}`,
+        isDemo: params.isDemoTransaction,
         metadata: {
           customerFeeRate: result.parentOrder.customerFeeRate,
         },
-        environment: appEnv,
-        isDemo: params.isDemoTransaction,
+        lines: [
+          {
+            id: `le-cfee-dr-${result.parentOrder.id}`,
+            accountId: SYSTEM_LEDGER_ACCOUNTS.gatewayClearing.id,
+            entryType: 'debit',
+            category: 'gateway_clearing',
+            amountNaira: custFeeAmt,
+            description: `Customer service fee clearing debit on ${result.parentOrder.parentOrderNumber}`,
+          },
+          {
+            id: `le-cfee-${result.parentOrder.id}`,
+            accountId: SYSTEM_LEDGER_ACCOUNTS.platformFeeRevenue.id,
+            entryType: 'credit',
+            category: 'customer_service_fee',
+            amountNaira: custFeeAmt,
+            description: `Service fee collected on ${result.parentOrder.parentOrderNumber}`,
+          },
+        ],
       });
     }
 
-    // 5. Insert Child Orders (with HMAC Delivery PIN), Payment Holds, Ledger Entries, and Order Conversations
+    const totalChildItems = Math.max(
+      1,
+      result.childOrders.reduce((s, o) => s + Number(o.itemPrice || 0), 0)
+    );
+    const parentGatewayFeeTotal = Math.max(0, Math.round(params.bachsProcessingFeeNaira ?? 0));
+    const activeParentSplit = {
+      customerProcessingSharePct: Number(result.parentOrder.customerProcessingSharePct ?? 0),
+      vendorProcessingSharePct: Number(result.parentOrder.vendorProcessingSharePct ?? 50),
+      urplugProcessingSharePct: Number(result.parentOrder.urplugProcessingSharePct ?? 50),
+    };
+
+    // 5. Insert Child Orders (with HMAC + AES-GCM encrypted Delivery PIN), Payment Holds, Balanced Journals, and Order Conversations
     for (const child of result.childOrders) {
       const pinHash = child.deliveryVerificationCode
         ? hashDeliveryPinHmac(child.id, child.deliveryVerificationCode)
+        : null;
+      const pinEncrypted = child.deliveryVerificationCode
+        ? encryptDeliveryPin(child.id, child.deliveryVerificationCode)
         : null;
       const securedOrder: Order = {
         ...child,
         deliveryVerificationCodeHash: pinHash || undefined,
       };
+      const { deliveryVerificationCode: _stripPlainPin, ...safeOrderPayload } = securedOrder;
       const vendorId = securedOrder.vendorId || securedOrder.listing.sellerId;
+
+      const allocKey = `${securedOrder.listing.id}:${securedOrder.selectedVariation?.id || ''}`;
+      const allocatedIds =
+        allocatedUnitByOrderKey.get(allocKey) ||
+        allocatedUnitByOrderKey.get(`${securedOrder.listing.id}:`) ||
+        [];
+      const allocatedUnitId = allocatedIds[0] || null;
+
+      const childShareWeight =
+        result.childOrders.length <= 1 ? 1 : Number(securedOrder.itemPrice || 0) / totalChildItems;
+      const holdProcessingFee = Math.round(parentGatewayFeeTotal * childShareWeight);
+      const threePartySplit = allocateThreePartyBachsFee(holdProcessingFee, activeParentSplit);
+
+      const immutableOrderSnapshot: Record<string, unknown> = {
+        capturedAt: new Date().toISOString(),
+        listingId: securedOrder.listing.id,
+        title: securedOrder.listing.title,
+        brand: securedOrder.listing.brand,
+        model: securedOrder.listing.model,
+        cosmeticGrade: securedOrder.selectedVariation?.grade || securedOrder.listing.cosmeticGrade,
+        color: securedOrder.selectedVariation?.color || securedOrder.listing.color,
+        storage: securedOrder.selectedVariation?.storage || securedOrder.listing.storage,
+        batteryHealth:
+          securedOrder.selectedVariation?.batteryHealth ?? securedOrder.listing.batteryHealth,
+        disclosedFaults:
+          securedOrder.selectedVariation?.disclosedFaults ?? securedOrder.listing.disclosedFaults ?? [],
+        itemPrice: Math.round(securedOrder.itemPrice),
+        eligibleSubtotalNaira: Math.round(securedOrder.eligibleSubtotalNaira ?? securedOrder.itemPrice),
+        deliveryFee: Math.round(securedOrder.deliveryFee ?? 0),
+        customerFee: Math.round(
+          securedOrder.customer_platform_service_fee ?? securedOrder.buyerServiceCharge ?? 0
+        ),
+        vendorFee: Math.round(securedOrder.vendor_platform_service_fee ?? 0),
+        totalAmount: Math.round(securedOrder.totalAmount),
+        warrantyDays: securedOrder.listing.warrantyDays,
+        allocatedUnitIds: allocatedIds,
+        feeConfigVersion: securedOrder.feeConfigVersion || result.parentOrder.feeConfigVersion,
+      };
+
+      const fGroupId = `fg-${securedOrder.id}`;
+      const fType = securedOrder.fulfillmentType === 'preorder' ? 'preorder' : 'ready_stock';
+      const estStart = securedOrder.estimatedDeliveryStart
+        ? new Date(securedOrder.estimatedDeliveryStart)
+        : null;
+      const estEnd = securedOrder.estimatedDeliveryEnd
+        ? new Date(securedOrder.estimatedDeliveryEnd)
+        : null;
+
+      await tx.insert(fulfilmentGroups).values({
+        id: fGroupId,
+        parentOrderId: securedOrder.parentOrderId || result.parentOrder.id,
+        vendorId,
+        buyerUid: securedOrder.buyerId,
+        shipmentNumber: securedOrder.shipmentNumber || 1,
+        fulfillmentType: fType,
+        sourcingMode: fType === 'preorder' ? securedOrder.sourcingMode || 'international' : null,
+        status: 'active',
+        estimatedDeliveryStart: estStart,
+        estimatedDeliveryEnd: estEnd,
+        originalEstimatedDeliveryStart: estStart,
+        originalEstimatedDeliveryEnd: estEnd,
+        deliveryWindowLabel: securedOrder.estimatedDelivery,
+        subtotalNaira: Math.round(securedOrder.itemPrice),
+        deliveryFeeShareNaira: Math.round(securedOrder.deliveryFee ?? 0),
+        customerFeeShareNaira: Math.round(
+          securedOrder.customer_platform_service_fee ?? securedOrder.buyerServiceCharge ?? 0
+        ),
+        isDemo: params.isDemoTransaction,
+        environment: appEnv,
+      });
 
       await tx.insert(orders).values({
         id: securedOrder.id,
@@ -1874,10 +2594,43 @@ export async function executeAtomicCheckoutTx(params: {
         paymentStatus: securedOrder.paymentStatus,
         totalAmount: Math.round(securedOrder.totalAmount),
         itemPrice: Math.round(securedOrder.itemPrice),
+        eligibleSubtotalNaira: Math.round(
+          securedOrder.eligibleSubtotalNaira ?? securedOrder.itemPrice
+        ),
+        vendorDiscountNaira: Math.round(securedOrder.vendorDiscountNaira ?? 0),
+        platformDiscountNaira: Math.round(securedOrder.platformDiscountNaira ?? 0),
         customerFee: Math.round(
           securedOrder.customer_platform_service_fee ?? securedOrder.buyerServiceCharge ?? 0
         ),
         vendorFee: Math.round(securedOrder.vendor_platform_service_fee ?? 0),
+        customerProcessingShareNaira: threePartySplit.customerShareNaira,
+        vendorProcessingShareNaira: threePartySplit.vendorShareNaira,
+        urplugProcessingShareNaira: threePartySplit.urplugShareNaira,
+        feeConfigVersion:
+          securedOrder.feeConfigVersion || result.parentOrder.feeConfigVersion || null,
+        feeConfigSnapshotJson:
+          securedOrder.feeConfigSnapshotJson ||
+          result.parentOrder.feeConfigSnapshotJson ||
+          null,
+        ninThresholdNairaSnapshot:
+          securedOrder.ninThresholdNairaSnapshot ??
+          result.parentOrder.ninThresholdNairaSnapshot ??
+          DEFAULT_NIN_THRESHOLD_NAIRA,
+        expectedPayerType:
+          securedOrder.expectedPayerType ||
+          result.parentOrder.expectedPayerType ||
+          params.expectedPayerType ||
+          'self',
+        declaredPayerName:
+          securedOrder.declaredPayerName ||
+          result.parentOrder.declaredPayerName ||
+          params.declaredPayerName ||
+          null,
+        bachsSenderName:
+          securedOrder.bachsSenderName ??
+          result.parentOrder.bachsSenderName ??
+          params.bachsSenderName ??
+          null,
         deliveryFee: Math.round(securedOrder.deliveryFee ?? 0),
         actualDeliveryCost: Math.round(securedOrder.actualDeliveryCost ?? securedOrder.deliveryFee ?? 0),
         customerDeliveryCharge: Math.round(
@@ -1892,79 +2645,242 @@ export async function executeAtomicCheckoutTx(params: {
         deliveryPaymentStatus:
           securedOrder.deliveryPaymentStatus || ((securedOrder.deliverySubsidy ?? 0) > 0 ? 'subsidized' : 'paid'),
         deliveryPinHash: pinHash,
+        deliveryPinEncrypted: pinEncrypted,
         inspectionWindowHours: securedOrder.inspectionWindowHours ?? 24,
         disputePaused: false,
-        isDemo: params.isDemoTransaction,
-        environment: appEnv,
-        payload: securedOrder as unknown as Record<string, unknown>,
-      });
-
-      const vendorAcctId = `vendor-clearing-${vendorId}`;
-      await tx
-        .insert(ledgerAccounts)
-        .values({
-          id: vendorAcctId,
-          accountCode: `UR-VND-${vendorId.toUpperCase()}`,
-          accountType: 'vendor_clearing',
-          ownerType: 'vendor',
-          ownerId: vendorId,
-          currency: 'NGN',
-        })
-        .onConflictDoNothing();
-
-      await tx.insert(ledgerEntries).values({
-        id: `le-ord-${securedOrder.id}`,
-        transactionRef: params.paymentProviderRef,
-        accountId: vendorAcctId,
-        orderId: securedOrder.id,
-        parentOrderId: result.parentOrder.id,
-        entryType: 'credit',
-        category: 'order_capture',
-        amountNaira: Math.round(securedOrder.totalAmount),
-        currency: 'NGN',
-        description: `Order payment captured for ${securedOrder.orderNumber}`,
-        metadata: {
-          vendorId,
-          customerFee: securedOrder.customer_platform_service_fee ?? 0,
-          vendorFee: securedOrder.vendor_platform_service_fee ?? 0,
+        allocatedUnitId,
+        orderSnapshotJson: {
+          ...immutableOrderSnapshot,
+          fulfillmentType: fType,
+          fulfillmentGroupId: fGroupId,
+          sourcingMode: fType === 'preorder' ? securedOrder.sourcingMode || 'international' : null,
+          estimatedDeliveryStart: estStart?.toISOString() || null,
+          estimatedDeliveryEnd: estEnd?.toISOString() || null,
         },
-        environment: appEnv,
+        fulfillmentType: fType,
+        preorderStage: fType === 'preorder' ? securedOrder.preorderStage || 'preorder_placed' : null,
+        preorderSourcingStatus:
+          fType === 'preorder' ? securedOrder.preorderSourcingStatus || 'not_yet_ordered' : null,
+        estimatedDeliveryStart: estStart,
+        estimatedDeliveryEnd: estEnd,
+        originalEstimatedDeliveryStart: estStart,
+        originalEstimatedDeliveryEnd: estEnd,
+        fulfillmentGroupId: fGroupId,
+        sourcingMode: fType === 'preorder' ? securedOrder.sourcingMode || 'international' : null,
+        isActionRequired: true,
+        delayCount: 0,
+        preorderPolicyVersionAccepted:
+          fType === 'preorder' ? securedOrder.preorderPolicyVersionAccepted || '2026.1' : null,
+        paymentProvider: params.isDemoTransaction ? 'demo' : 'bachs',
+        paymentState: 'captured',
         isDemo: params.isDemoTransaction,
+        environment: appEnv,
+        payload: {
+          ...safeOrderPayload,
+          fulfillmentGroupId: fGroupId,
+          fulfillmentType: fType,
+        } as unknown as Record<string, unknown>,
       });
 
-      if ((securedOrder.vendor_platform_service_fee ?? 0) > 0) {
-        await tx.insert(ledgerEntries).values({
-          id: `le-vfee-${securedOrder.id}`,
+      await tx.insert(orderShipmentEvents).values({
+        id: `ose-init-${securedOrder.id}`,
+        orderId: securedOrder.id,
+        fulfillmentGroupId: fGroupId,
+        eventSource: 'system',
+        eventType: fType === 'preorder' ? 'preorder_placed' : 'order_placed',
+        title:
+          fType === 'preorder'
+            ? 'Pre-order placed & payment confirmed'
+            : 'Order placed & payment confirmed',
+        description:
+          fType === 'preorder'
+            ? `Sourced after checkout (${securedOrder.estimatedDelivery}).`
+            : `Ready-for-delivery shipment confirmed (${securedOrder.estimatedDelivery}).`,
+        actorUid: securedOrder.buyerId,
+        actorRole: 'buyer',
+        idempotencyKey: `init-${securedOrder.id}`,
+        isException: false,
+        isPlatformVerified: true,
+        metadata: {
+          shipmentNumber: securedOrder.shipmentNumber || 1,
+          fulfillmentType: fType,
+          sourcingMode: securedOrder.sourcingMode || null,
+        },
+      });
+
+      if (fType === 'preorder') {
+        await tx.insert(preorderMilestones).values({
+          id: `pm-init-${securedOrder.id}`,
+          orderId: securedOrder.id,
+          vendorId,
+          stage: 'preorder_placed',
+          status: 'completed',
+          actorUid: securedOrder.buyerId,
+          actorRole: 'buyer',
+          customerMessage:
+            'Pre-order placed and payment verified. Vendor will confirm sourcing order shortly.',
+          internalNotes: `Initial policy version accepted: ${securedOrder.preorderPolicyVersionAccepted || '2026.1'}`,
+          revisedEtaStart: estStart,
+          revisedEtaEnd: estEnd,
+          metadata: {
+            idempotencyKey: `pm-init-${securedOrder.id}`,
+            sourcingMode: securedOrder.sourcingMode || 'international',
+          },
+        });
+      }
+
+      for (const uid of allocatedIds) {
+        await tx
+          .update(deviceUnits)
+          .set({ allocatedOrderId: securedOrder.id, updatedAt: new Date() })
+          .where(eq(deviceUnits.id, uid));
+      }
+
+      const vendorAcctId = vendorClearingAccountId(vendorId);
+      const captureAmt = Math.round(securedOrder.totalAmount);
+      if (captureAmt > 0) {
+        await postBalancedJournalTx(tx, {
+          journalId: `jrn-ord-${securedOrder.id}`,
           transactionRef: params.paymentProviderRef,
-          accountId: 'platform-fee-acct',
+          journalType: 'order_capture',
           orderId: securedOrder.id,
           parentOrderId: result.parentOrder.id,
-          entryType: 'credit',
-          category: 'vendor_platform_fee',
-          amountNaira: Math.round(securedOrder.vendor_platform_service_fee ?? 0),
-          currency: 'NGN',
-          description: `Vendor platform fee (max 1.0%) accrued for ${securedOrder.orderNumber}`,
-          metadata: { vendorId, vendorFeeRate: securedOrder.vendorFeeRate },
-          environment: appEnv,
+          description: `Order payment captured for ${securedOrder.orderNumber}`,
           isDemo: params.isDemoTransaction,
+          metadata: {
+            vendorId,
+            customerFee: securedOrder.customer_platform_service_fee ?? 0,
+            vendorFee: securedOrder.vendor_platform_service_fee ?? 0,
+          },
+          lines: [
+            {
+              id: `le-ord-dr-${securedOrder.id}`,
+              accountId: SYSTEM_LEDGER_ACCOUNTS.gatewayClearing.id,
+              entryType: 'debit',
+              category: 'gateway_clearing',
+              amountNaira: captureAmt,
+              description: `Gateway clearing debit for ${securedOrder.orderNumber}`,
+            },
+            {
+              id: `le-ord-${securedOrder.id}`,
+              accountId: vendorAcctId,
+              entryType: 'credit',
+              category: 'order_capture',
+              amountNaira: captureAmt,
+              description: `Order payment captured for ${securedOrder.orderNumber}`,
+            },
+          ],
+        });
+      }
+
+      const vendorFeeAmt = Math.round(securedOrder.vendor_platform_service_fee ?? 0);
+      if (vendorFeeAmt > 0) {
+        await postBalancedJournalTx(tx, {
+          journalId: `jrn-vfee-${securedOrder.id}`,
+          transactionRef: params.paymentProviderRef,
+          journalType: 'order_capture',
+          orderId: securedOrder.id,
+          parentOrderId: result.parentOrder.id,
+          description: `Vendor platform fee accrued for ${securedOrder.orderNumber}`,
+          isDemo: params.isDemoTransaction,
+          metadata: { vendorId, vendorFeeRate: securedOrder.vendorFeeRate },
+          lines: [
+            {
+              id: `le-vfee-dr-${securedOrder.id}`,
+              accountId: vendorAcctId,
+              entryType: 'debit',
+              category: 'vendor_platform_fee',
+              amountNaira: vendorFeeAmt,
+              description: `Vendor clearing fee debit for ${securedOrder.orderNumber}`,
+            },
+            {
+              id: `le-vfee-${securedOrder.id}`,
+              accountId: SYSTEM_LEDGER_ACCOUNTS.platformFeeRevenue.id,
+              entryType: 'credit',
+              category: 'vendor_platform_fee',
+              amountNaira: vendorFeeAmt,
+              description: `Vendor platform fee (0.5%, min ₦500, max ₦1,800) accrued for ${securedOrder.orderNumber}`,
+            },
+          ],
         });
       }
 
       const hold = result.state.paymentHolds.find((h) => h.orderId === securedOrder.id);
       if (hold) {
+        const customerProcessingShareNaira = threePartySplit.customerShareNaira;
+        const vendorProcessingShareNaira = threePartySplit.vendorShareNaira;
+        const urplugProcessingShareNaira = threePartySplit.urplugShareNaira;
+        const enrichedHold: PaymentHold = {
+          ...hold,
+          paymentProvider: params.isDemoTransaction ? 'demo' : 'bachs',
+          bachsProcessingFeeNaira: holdProcessingFee,
+          customerProcessingShareNaira,
+          urplugProcessingShareNaira,
+          vendorProcessingShareNaira,
+          feeConfigVersion: hold.feeConfigVersion || result.parentOrder.feeConfigVersion,
+          feeConfigSnapshotJson:
+            hold.feeConfigSnapshotJson || result.parentOrder.feeConfigSnapshotJson,
+          ninThresholdNairaSnapshot:
+            hold.ninThresholdNairaSnapshot ??
+            result.parentOrder.ninThresholdNairaSnapshot ??
+            DEFAULT_NIN_THRESHOLD_NAIRA,
+        };
+        if (holdProcessingFee > 0 && vendorProcessingShareNaira > 0) {
+          await postBalancedJournalTx(tx, {
+            journalId: `jrn-gfee-${securedOrder.id}`,
+            transactionRef: params.paymentProviderRef,
+            journalType: 'payout_fee',
+            orderId: securedOrder.id,
+            parentOrderId: result.parentOrder.id,
+            description: `3-party Bachs gateway processing fee vendor share (${activeParentSplit.vendorProcessingSharePct}%) for ${securedOrder.orderNumber}`,
+            isDemo: params.isDemoTransaction,
+            metadata: {
+              totalProcessingFeeNaira: holdProcessingFee,
+              customerProcessingShareNaira,
+              urplugProcessingShareNaira,
+              vendorProcessingShareNaira,
+            },
+            lines: [
+              {
+                id: `le-gfee-${securedOrder.id}`,
+                accountId: vendorAcctId,
+                entryType: 'debit',
+                category: 'gateway_processing_fee',
+                amountNaira: vendorProcessingShareNaira,
+                description: `3-party Bachs gateway processing fee vendor share (${activeParentSplit.vendorProcessingSharePct}%) for ${securedOrder.orderNumber}`,
+              },
+              {
+                id: `le-gfee-cr-${securedOrder.id}`,
+                accountId: SYSTEM_LEDGER_ACCOUNTS.gatewayExpense.id,
+                entryType: 'credit',
+                category: 'gateway_expense',
+                amountNaira: vendorProcessingShareNaira,
+                description: `Gateway fee expense offset for ${securedOrder.orderNumber}`,
+              },
+            ],
+          });
+        }
         await tx.insert(paymentHolds).values({
-          id: hold.id,
-          orderId: hold.orderId,
-          orderNumber: hold.orderNumber,
-          vendorId: hold.vendorId,
-          grossAmount: Math.round(hold.grossAmount),
-          netVendorPayout: Math.round(hold.netVendorPayout),
-          vendorFee: Math.round(hold.platformFeeVendor ?? hold.vendor_platform_service_fee ?? 0),
-          status: hold.status,
+          id: enrichedHold.id,
+          orderId: enrichedHold.orderId,
+          orderNumber: enrichedHold.orderNumber,
+          vendorId: enrichedHold.vendorId,
+          grossAmount: Math.round(enrichedHold.grossAmount),
+          netVendorPayout: Math.round(enrichedHold.netVendorPayout),
+          vendorFee: Math.round(
+            enrichedHold.platformFeeVendor ?? enrichedHold.vendor_platform_service_fee ?? 0
+          ),
+          paymentProvider: enrichedHold.paymentProvider || 'bachs',
+          bachsProcessingFeeNaira: holdProcessingFee,
+          customerProcessingShareNaira,
+          urplugProcessingShareNaira,
+          vendorProcessingShareNaira,
+          feeConfigVersion: enrichedHold.feeConfigVersion || null,
+          status: enrichedHold.status,
           disputePaused: false,
           isDemo: params.isDemoTransaction,
           environment: appEnv,
-          payload: hold as unknown as Record<string, unknown>,
+          payload: enrichedHold as unknown as Record<string, unknown>,
         });
       }
 
@@ -2262,6 +3178,7 @@ export async function executeAtomicCheckoutTx(params: {
 export async function createInventoryReservation(params: {
   listingId: string;
   variationId?: string | null;
+  unitId?: string | null;
   sessionReference: string;
   buyerUid: string;
   quantity: number;
@@ -2331,6 +3248,37 @@ export async function createInventoryReservation(params: {
       }
     }
 
+    if (params.unitId) {
+      const chosenRes = await tx.execute(
+        sql`SELECT id, unit_status, reserved_by_session_ref FROM device_units WHERE id = ${params.unitId} AND listing_id = ${params.listingId} FOR UPDATE`
+      );
+      const chosenUnit = (chosenRes.rows || [])[0] as
+        | { id: string; unit_status: string; reserved_by_session_ref: string | null }
+        | undefined;
+      if (
+        !chosenUnit ||
+        !(
+          chosenUnit.unit_status === 'available' ||
+          (chosenUnit.unit_status === 'reserved' &&
+            chosenUnit.reserved_by_session_ref === params.sessionReference)
+        )
+      ) {
+        throw new HttpDomainError(
+          409,
+          'Selected physical device unit is no longer available or is temporarily reserved by another buyer.'
+        );
+      }
+      await tx
+        .update(deviceUnits)
+        .set({
+          unitStatus: 'reserved',
+          reservedBySessionRef: params.sessionReference,
+          reservedUntil: expiresAt,
+          updatedAt: now,
+        })
+        .where(eq(deviceUnits.id, chosenUnit.id));
+    }
+
     await tx.insert(inventoryReservations).values({
       id,
       listingId: params.listingId,
@@ -2341,6 +3289,43 @@ export async function createInventoryReservation(params: {
       status: 'active',
       expiresAt,
     });
+
+    if (!params.unitId) {
+      const unitCandidates = params.variationId
+        ? await tx
+            .select()
+            .from(deviceUnits)
+            .where(
+              and(
+                eq(deviceUnits.listingId, params.listingId),
+                eq(deviceUnits.configurationKey, params.variationId),
+                eq(deviceUnits.unitStatus, 'available')
+              )
+            )
+            .limit(qty)
+        : await tx
+            .select()
+            .from(deviceUnits)
+            .where(
+              and(
+                eq(deviceUnits.listingId, params.listingId),
+                eq(deviceUnits.unitStatus, 'available')
+              )
+            )
+            .limit(qty);
+
+      for (const u of unitCandidates) {
+        await tx
+          .update(deviceUnits)
+          .set({
+            unitStatus: 'reserved',
+            reservedBySessionRef: params.sessionReference,
+            reservedUntil: expiresAt,
+            updatedAt: now,
+          })
+          .where(eq(deviceUnits.id, u.id));
+      }
+    }
   });
 
   return { id, expiresAt: expiresAt.toISOString() };
@@ -2354,6 +3339,21 @@ export async function releaseInventoryReservationsForSession(sessionReference: s
       and(
         eq(inventoryReservations.sessionReference, sessionReference),
         eq(inventoryReservations.status, 'active')
+      )
+    );
+  await db
+    .update(deviceUnits)
+    .set({
+      unitStatus: 'available',
+      reservedBySessionRef: null,
+      reservedUntil: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(deviceUnits.reservedBySessionRef, sessionReference),
+        eq(deviceUnits.unitStatus, 'reserved'),
+        sql`${deviceUnits.allocatedOrderId} IS NULL`
       )
     );
 }
@@ -2492,6 +3492,22 @@ export async function savePaymentSession(params: {
   buyerUid: string;
   amount: number;
   status: string;
+  paymentProvider?: string;
+  paymentState?: string;
+  bachsCheckoutId?: string | null;
+  bachsPaymentId?: string | null;
+  bachsProcessingFeeNaira?: number;
+  customerProcessingShareNaira?: number;
+  urplugProcessingShareNaira?: number;
+  vendorProcessingShareNaira?: number;
+  estimatedBachsFeeNaira?: number;
+  actualBachsFeeNaira?: number | null;
+  feeReconciliationDeltaNaira?: number | null;
+  isFeeReconciled?: boolean;
+  expectedPayerType?: string | null;
+  declaredPayerName?: string | null;
+  bachsCustomerName?: string | null;
+  bachsSenderName?: string | null;
   isDemoTransaction: boolean;
   expiresAt: Date;
   payload: Record<string, unknown>;
@@ -2506,6 +3522,28 @@ export async function savePaymentSession(params: {
       amount: Math.round(params.amount),
       currency: 'NGN',
       status: params.status,
+      paymentProvider: params.paymentProvider || (params.isDemoTransaction ? 'demo' : 'bachs'),
+      paymentState: params.paymentState || params.status,
+      bachsCheckoutId: params.bachsCheckoutId ?? null,
+      bachsPaymentId: params.bachsPaymentId ?? null,
+      bachsProcessingFeeNaira: Math.round(params.bachsProcessingFeeNaira ?? 0),
+      customerProcessingShareNaira: Math.round(params.customerProcessingShareNaira ?? 0),
+      urplugProcessingShareNaira: Math.round(params.urplugProcessingShareNaira ?? 0),
+      vendorProcessingShareNaira: Math.round(params.vendorProcessingShareNaira ?? 0),
+      estimatedBachsFeeNaira: Math.round(params.estimatedBachsFeeNaira ?? 0),
+      actualBachsFeeNaira:
+        params.actualBachsFeeNaira !== undefined && params.actualBachsFeeNaira !== null
+          ? Math.round(params.actualBachsFeeNaira)
+          : null,
+      feeReconciliationDeltaNaira:
+        params.feeReconciliationDeltaNaira !== undefined && params.feeReconciliationDeltaNaira !== null
+          ? Math.round(params.feeReconciliationDeltaNaira)
+          : 0,
+      isFeeReconciled: Boolean(params.isFeeReconciled),
+      expectedPayerType: params.expectedPayerType || 'self',
+      declaredPayerName: params.declaredPayerName ?? null,
+      bachsCustomerName: params.bachsCustomerName ?? null,
+      bachsSenderName: params.bachsSenderName ?? null,
       isDemoTransaction: params.isDemoTransaction,
       expiresAt: params.expiresAt,
       payload: params.payload,
@@ -2515,6 +3553,59 @@ export async function savePaymentSession(params: {
       target: paymentSessions.reference,
       set: {
         status: params.status,
+        paymentState: params.paymentState || params.status,
+        ...(params.bachsCheckoutId !== undefined
+          ? { bachsCheckoutId: params.bachsCheckoutId }
+          : {}),
+        ...(params.bachsPaymentId !== undefined
+          ? { bachsPaymentId: params.bachsPaymentId }
+          : {}),
+        ...(params.bachsProcessingFeeNaira !== undefined
+          ? { bachsProcessingFeeNaira: Math.round(params.bachsProcessingFeeNaira) }
+          : {}),
+        ...(params.customerProcessingShareNaira !== undefined
+          ? { customerProcessingShareNaira: Math.round(params.customerProcessingShareNaira) }
+          : {}),
+        ...(params.urplugProcessingShareNaira !== undefined
+          ? { urplugProcessingShareNaira: Math.round(params.urplugProcessingShareNaira) }
+          : {}),
+        ...(params.vendorProcessingShareNaira !== undefined
+          ? { vendorProcessingShareNaira: Math.round(params.vendorProcessingShareNaira) }
+          : {}),
+        ...(params.estimatedBachsFeeNaira !== undefined
+          ? { estimatedBachsFeeNaira: Math.round(params.estimatedBachsFeeNaira) }
+          : {}),
+        ...(params.actualBachsFeeNaira !== undefined
+          ? {
+              actualBachsFeeNaira:
+                params.actualBachsFeeNaira !== null
+                  ? Math.round(params.actualBachsFeeNaira)
+                  : null,
+            }
+          : {}),
+        ...(params.feeReconciliationDeltaNaira !== undefined
+          ? {
+              feeReconciliationDeltaNaira:
+                params.feeReconciliationDeltaNaira !== null
+                  ? Math.round(params.feeReconciliationDeltaNaira)
+                  : 0,
+            }
+          : {}),
+        ...(params.isFeeReconciled !== undefined
+          ? { isFeeReconciled: Boolean(params.isFeeReconciled) }
+          : {}),
+        ...(params.expectedPayerType !== undefined
+          ? { expectedPayerType: params.expectedPayerType || 'self' }
+          : {}),
+        ...(params.declaredPayerName !== undefined
+          ? { declaredPayerName: params.declaredPayerName }
+          : {}),
+        ...(params.bachsCustomerName !== undefined
+          ? { bachsCustomerName: params.bachsCustomerName }
+          : {}),
+        ...(params.bachsSenderName !== undefined
+          ? { bachsSenderName: params.bachsSenderName }
+          : {}),
         payload: params.payload,
         verifiedAt: params.verifiedAt ?? null,
       },
@@ -2660,12 +3751,28 @@ export async function runMarketplaceLifecycleSweeper(): Promise<{
   await ensureDatabaseSeeded();
   const now = new Date();
 
-  // 1. Release expired active inventory reservations
+  // 1. Release expired active inventory reservations & unit holds
   const expiredResRows = await db
     .update(inventoryReservations)
     .set({ status: 'expired' })
     .where(and(eq(inventoryReservations.status, 'active'), lt(inventoryReservations.expiresAt, now)))
     .returning();
+
+  await db
+    .update(deviceUnits)
+    .set({
+      unitStatus: 'available',
+      reservedBySessionRef: null,
+      reservedUntil: null,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(deviceUnits.unitStatus, 'reserved'),
+        lt(deviceUnits.reservedUntil, now),
+        sql`${deviceUnits.allocatedOrderId} IS NULL`
+      )
+    );
 
   // 2. Flag overdue inspections ready for settlement clearance & count operational alerts
   const allOrders = await db.select().from(orders);
@@ -2796,6 +3903,9 @@ export async function upsertVendorSocialVerifications(
     url?: string;
     handle?: string;
     verified?: boolean;
+    verifiedByUid?: string | null;
+    verifiedAt?: string | Date | null;
+    verificationStatus?: string | null;
     notes?: string;
   }>
 ): Promise<void> {
@@ -2804,17 +3914,33 @@ export async function upsertVendorSocialVerifications(
     const raw = String(link.url || link.handle || '').trim();
     if (!raw) continue;
     const normalizedUrl = raw.toLowerCase().replace(/\/+$/, '');
-    const platform = String(link.platform || 'Website');
+    const platform = String(link.platform || 'Instagram');
+    const isVerified =
+      link.verificationStatus === 'verified' ||
+      Boolean(link.verified);
+    const verifiedAtDate = link.verifiedAt
+      ? new Date(link.verifiedAt)
+      : isVerified
+      ? new Date()
+      : null;
+    const noteText =
+      link.notes !== undefined
+        ? link.notes
+        : link.verificationStatus === 'unable_to_verify'
+        ? '[status:unable_to_verify]'
+        : null;
     await db
       .insert(vendorSocialVerifications)
       .values({
         id: `vsv-${vendorId}-${Date.now()}-${i}`,
         vendorId,
         platform,
-        handleOrUrl: raw,
+        handleOrUrl: String(link.handle || raw).trim(),
         normalizedUrl,
-        verified: Boolean(link.verified),
-        notes: link.notes || null,
+        verified: isVerified,
+        verifiedByUid: link.verifiedByUid || null,
+        verifiedAt: verifiedAtDate,
+        notes: noteText || null,
       })
       .onConflictDoUpdate({
         target: [
@@ -2823,9 +3949,11 @@ export async function upsertVendorSocialVerifications(
           vendorSocialVerifications.normalizedUrl,
         ],
         set: {
-          handleOrUrl: raw,
-          verified: Boolean(link.verified),
-          notes: link.notes || null,
+          handleOrUrl: String(link.handle || raw).trim(),
+          verified: isVerified,
+          verifiedByUid: link.verifiedByUid || null,
+          verifiedAt: verifiedAtDate,
+          notes: noteText || null,
           updatedAt: new Date(),
         },
       });
@@ -2878,7 +4006,7 @@ export async function recordPaymentWebhookEvent(entry: {
     .insert(paymentWebhookEvents)
     .values({
       id: `pwh-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
-      provider: entry.provider || 'paystack',
+      provider: entry.provider || 'bachs',
       eventType: entry.eventType,
       providerEventId: entry.providerEventId,
       reference: entry.reference || null,

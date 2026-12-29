@@ -1,0 +1,2141 @@
+URPLUG FINAL CUSTOMER PROFILE, CONDITIONAL NIN VERIFICATION, VENDOR DASHBOARD REDESIGN, FULL-SCREEN ORDER AND MESSAGING SYSTEM, BACHS PAYMENT FEES, DELIVERY PRICING AND BACKEND IMPLEMENTATION
+
+PROJECT OBJECTIVE
+
+We are preparing the existing UrPlug marketplace for a controlled launch.
+
+Act as a senior product designer, senior UI/UX designer, senior full-stack developer, backend architect, database engineer, payment integration specialist, security engineer, marketplace operations specialist and QA engineer.
+
+You must review the supplied customer profile and vendor dashboard recordings, inspect the existing UrPlug application and implement the necessary corrections.
+
+This is a controlled final improvement pass, not a rebuild.
+
+We want a marketplace that is simple for customers, easy for vendors to operate, financially transparent and technically dependable.
+
+The main objectives are:
+
+1. Redesign the customer profile and identity-verification experience.
+2. Make NIN verification compulsory only for a single transaction of ₦1,000,000 or above.
+3. Remove the unnecessary selfie gallery upload and the current incomplete live-camera verification flow.
+4. Make customer and payment-payer information separate.
+5. Redesign the vendor dashboard so that Orders, Messages, Products and all other major sections open as complete, dedicated full-page screens.
+6. Replace the More Vendor Tools bottom sheet with a dedicated full-page tools section.
+7. Implement the revised buyer service fee, vendor service fee, delivery cap and three-party Bachs processing-fee allocation.
+8. Preserve the existing Bachs payment architecture and buyer-protection process.
+9. Build and test all missing backend and database functionality.
+10. Finish the design and implementation without unnecessary redesign cycles.
+
+⸻
+
+PART 1: OFFICIAL URPLUG BRAND INFORMATION
+
+These details are authoritative. Use them consistently.
+
+Marketplace brand: UrPlug
+
+Registered company name: UrPlug Tech Ltd.
+
+Official domain: Urplug.app
+
+Support email: Support@urplug.app
+
+Contact phone: 0704 556 3622
+
+Official social handle: @urplugapp
+
+Tagline: Know Exactly What You’re Buying.
+
+Never use:
+
+* YourPlug.
+* YourPlugApp.
+* YourPlug Tech Ltd.
+* @yourplugapp.
+
+Use only the correct UrPlug brand and company information.
+
+Preserve the official UrPlug logo and purple brand identity.
+
+Brand colours:
+
+* Primary purple: #A981FF
+* Secondary purple: #B796FE
+* Light purple: #D0BCFC
+* Off-white: #FAF8F4
+* White: #FFFFFF
+
+Do not introduce an unrelated colour palette.
+
+Do not modify the official logo.
+
+⸻
+
+PART 2: NON-NEGOTIABLE PROJECT RULES
+
+1. Work on the existing UrPlug codebase.
+2. Do not rebuild the application or replace its existing architecture.
+3. Inspect the source code, database, routes, backend services, environment configuration, authentication and payment integrations before modifying anything.
+4. Preserve existing working functionality.
+5. Preserve the current Express, Drizzle and PostgreSQL architecture if it remains the active project architecture.
+6. Do not introduce NestJS, Redis or another backend architecture without a demonstrated technical need.
+7. Do not replace working components simply to make them look different.
+8. Do not invent product information, customer reviews, vendor statistics, identity-verification results, payment capabilities or business claims.
+9. Do not leave critical functionality as frontend-only simulation.
+10. Use proper database migrations.
+11. Maintain existing Bachs payment functionality. Do not reintroduce Paystack.
+12. Do not delete historical transactions, orders, customer records or audit history.
+13. Do not expose passwords, API keys, customer NINs, bank information or other secrets in the frontend.
+14. Every important money-moving action must be protected by server-side authorization, idempotency and audit logging.
+15. Do not claim a feature works unless it has been tested.
+16. Do not activate production NIN verification or live payment functionality without the required provider setup and approval.
+17. Do not redesign unrelated customer-facing marketplace pages.
+18. Do not create unnecessary modals, drawers, side panels or bottom sheets for important vendor workflows.
+19. Make the changes once, test them thoroughly and provide a final report.
+
+Before implementation, create an internal audit checklist. Then proceed with the work.
+
+⸻
+
+PART 3: REVISED BUSINESS RULES AND FINANCIAL CONFIGURATION
+
+These are the new commercial settings.
+
+They supersede all previous fee and delivery figures.
+
+3.1 Buyer service fee
+
+Initial rate: 0.3%
+
+The customer service fee must never exceed 0.3% of the eligible product subtotal.
+
+3.2 Vendor service fee
+
+Initial rate: 0.5%
+
+The vendor service fee must never exceed 0.5% of the eligible product subtotal.
+
+3.3 Delivery fee
+
+Maximum customer-facing delivery fee:
+
+₦3,500 per checkout/order.
+
+The total delivery fee charged to a customer must never exceed ₦3,500 for one checkout.
+
+For a checkout containing items from more than one vendor, do not multiply the customer delivery charge by the number of vendor sub-orders.
+
+The application must maintain a parent checkout/order relationship and enforce the cap across the entire customer checkout.
+
+Do not charge ₦3,500 separately for each sub-order under one parent checkout.
+
+If the actual delivery cost exceeds the cap, the difference must be handled internally according to an approved business arrangement. Do not pass additional unapproved delivery costs to the customer.
+
+Preserve the existing vendor-managed delivery workflow. Do not introduce a courier API or rider-management system as part of this implementation.
+
+3.4 Bachs transaction-processing fee
+
+The actual Bachs payment-processing fee must be shared between:
+
+1. Customer.
+2. Vendor.
+3. UrPlug platform.
+
+The exact percentage allocation between these three parties has not yet been specified.
+
+Do not invent the percentages.
+
+Build an administrative configuration with:
+
+* Customer processing-fee share.
+* Vendor processing-fee share.
+* UrPlug platform processing-fee share.
+
+The three percentages must add up to exactly 100%.
+
+Use decimal-safe database and calculation methods, not floating-point arithmetic.
+
+The Super Admin must be able to configure and approve these percentages.
+
+Do not allow ordinary vendors or customers to change them.
+
+Do not activate live processing-fee allocation until the three percentages have been configured and approved.
+
+The platform share is borne by UrPlug Tech Ltd. It is not a personal charge to an individual administrator.
+
+Important distinction
+
+The buyer service fee, vendor service fee and Bachs processing fee are different financial items.
+
+Do not combine them into one unexplained commission.
+
+The customer’s checkout must separately display:
+
+* Product subtotal.
+* Discounts.
+* Buyer service fee.
+* Customer’s share of Bachs processing fee.
+* Delivery fee.
+* Total payable.
+
+The vendor’s order and payout statement must separately display:
+
+* Product subtotal.
+* Vendor service fee.
+* Vendor’s share of Bachs processing fee.
+* Delivery-related adjustments where applicable.
+* Refunds and adjustments.
+* Net vendor proceeds.
+
+UrPlug’s accounting must separately track:
+
+* Buyer service-fee income.
+* Vendor service-fee income.
+* Customer processing-fee contribution.
+* Vendor processing-fee contribution.
+* UrPlug’s processing-fee contribution.
+* Actual Bachs processing costs.
+* Refund losses.
+* Payout costs.
+* Other adjustments.
+
+The Bachs processing-fee share is not UrPlug commission revenue.
+
+Do not show service-fee percentages or processing charges in the website footer.
+
+Do show all charges relevant to an individual customer or vendor in the appropriate checkout or financial statement.
+
+Processing-fee accuracy
+
+Read the actual current Bachs documentation and the account-specific commercial pricing.
+
+Do not assume one processing rate applies to every payment method.
+
+Use the actual provider charge or an authoritative provider-specific calculation.
+
+If the processing fee is an estimate before settlement, clearly identify the estimate and reconcile it against the actual fee.
+
+Do not surprise customers with an additional unapproved charge after payment.
+
+If the actual fee differs from the estimate, record the difference and allocate it according to the approved agreement. Do not silently debit the customer.
+
+For refunds, respect the approved refund policy and actual provider charges. Do not automatically deduct a non-refundable processing cost from a customer’s eligible full refund without an approved and disclosed policy.
+
+Example calculation
+
+For a ₦100,000 eligible product subtotal:
+
+* Customer service fee at 0.3%: ₦300.
+* Vendor service fee at 0.5%: ₦500.
+* Customer delivery fee: no more than ₦3,500.
+* Bachs processing fee: actual provider charge, allocated according to the approved three-party percentages.
+
+This example is illustrative. The actual processing-fee allocation depends on the approved settings.
+
+Fee configuration requirements
+
+Build a central pricing configuration.
+
+Store:
+
+* Buyer service-fee rate.
+* Maximum buyer service-fee rate.
+* Vendor service-fee rate.
+* Maximum vendor service-fee rate.
+* Delivery-fee cap.
+* Customer processing-fee share.
+* Vendor processing-fee share.
+* UrPlug processing-fee share.
+* Effective date.
+* Configuration version.
+* Administrator who approved the configuration.
+
+Each order must preserve a snapshot of the applicable fee settings at the time of checkout.
+
+Changing future fee settings must never recalculate historical orders.
+
+⸻
+
+PART 4: CUSTOMER PROFILE REDESIGN
+
+The customer profile shown in the supplied recording is cluttered and visually inconsistent.
+
+It currently places too much information on one long page.
+
+Reorganise the customer profile into a clean navigation hub.
+
+Do not delete working functionality simply because it is being moved.
+
+4.1 Main profile homepage
+
+Display:
+
+* Customer display name.
+* Email address.
+* Account status.
+* Initials-based avatar.
+* Relevant account navigation.
+* Security and identity status where useful.
+
+Do not require a customer to upload a profile photograph.
+
+Use customer initials as the default avatar.
+
+Account sections
+
+Account
+
+* Personal Information.
+* Security and Identity.
+* Delivery Addresses.
+
+Orders and Support
+
+* My Orders.
+* Returns and Refunds.
+* Warranties.
+* Customisation Requests.
+* Gift Orders where applicable.
+
+Preferences and Privacy
+
+* Notifications and Preferences.
+* Privacy and Data Rights.
+* Activity History.
+
+Rewards
+
+* Promotional Credits.
+* Referral Rewards.
+
+Only display reward and referral features when the functionality is active and meaningful information exists.
+
+Do not show empty sections simply to fill the interface.
+
+Do not embed every form in one long scrolling profile page.
+
+Each section should open its own dedicated page.
+
+4.2 Personal Information
+
+Display only relevant information:
+
+* Customer display name.
+* Email.
+* Phone.
+* Shopping location/state where required.
+
+Rename any unclear location field to:
+
+“Shopping Location”
+
+Explanation:
+
+“We use your location to help show relevant vendors and products.”
+
+Do not duplicate delivery addresses.
+
+Use the existing OTP process for appropriate email and phone changes.
+
+A changed email or phone must not automatically become trusted until the correct verification process has succeeded.
+
+4.3 Profile navigation
+
+The profile should have:
+
+* Clear section titles.
+* Simple navigation rows.
+* Consistent icons.
+* Proper back navigation.
+* One main action per page.
+* No unnecessary nested cards.
+* No repeated Save buttons.
+* No unrelated marketing information mixed into personal settings.
+
+⸻
+
+PART 5: TYPOGRAPHY AND CUSTOMER UI DESIGN SYSTEM
+
+The supplied customer recording shows inconsistent font hierarchy, cramped content and too many competing buttons.
+
+Use one consistent, readable font family throughout the customer account experience.
+
+Prefer the project’s existing approved font if it is used consistently. Otherwise standardise on a clean sans-serif font such as Inter.
+
+Suggested mobile typography:
+
+* Main title: 22–24px semibold.
+* Section title: 18–20px semibold.
+* Body text: 15–16px.
+* Input text: 16px.
+* Labels: 13–14px.
+* Helper text: 13–14px.
+* Metadata: 12px.
+
+Use:
+
+* Consistent spacing.
+* Clear alignment.
+* Proper line height.
+* Good contrast.
+* Comfortable touch targets.
+* Clear form labels.
+* Consistent input heights.
+* Consistent button styles.
+
+Avoid:
+
+* Excessive nested cards.
+* Excessive borders.
+* Tiny helper text.
+* Multiple large buttons beside each other.
+* Inconsistent font weights.
+* Excessive gradients.
+* Oversized decorative areas.
+* Long blocks of unnecessary instructions.
+
+Use one clear primary action on each page.
+
+Keep mobile usability as the main design priority.
+
+⸻
+
+PART 6: CONDITIONAL NIN VERIFICATION
+
+This section supersedes the previous proposal for universal or first-purchase mandatory NIN verification.
+
+NIN verification must not be compulsory for every customer.
+
+NIN verification must not be compulsory at signup.
+
+NIN verification must not be compulsory for every normal purchase.
+
+The new UrPlug policy is:
+
+A customer must complete NIN verification when making a single transaction of ₦1,000,000 or above.
+
+6.1 NIN threshold rules
+
+Set the default threshold:
+
+₦1,000,000
+
+The threshold must be configurable by authorised Super Admin settings.
+
+Apply it to the total amount payable for one checkout/order after applicable discounts and charges have been calculated.
+
+Evaluate the whole checkout, not each individual line item.
+
+For example:
+
+* A ₦300,000 order: NIN is not compulsory under this rule.
+* A ₦750,000 order: NIN is not compulsory under this rule.
+* A ₦999,999 order: NIN is not compulsory under this rule.
+* A ₦1,000,000 order: NIN verification is required.
+* A ₦1,500,000 order: NIN verification is required.
+
+Do not introduce an additional rolling, lifetime or monthly cumulative ₦1,000,000 threshold without an explicit business and legal decision.
+
+Do not make customers verify simply because they have created an account.
+
+Do not block customers from browsing, searching, adding to cart or buying below the configured threshold because they have not verified their NIN.
+
+If a customer has already completed valid NIN verification, do not ask them to repeat it for every high-value purchase unless the provider or an approved risk policy requires re-verification.
+
+6.2 Verification timing
+
+When the checkout total reaches ₦1,000,000 or above:
+
+1. Calculate the checkout total.
+2. Check the customer’s current identity-verification status.
+3. If the customer is already verified, continue.
+4. If the customer is not verified, explain why verification is required.
+5. Allow the customer to complete the NIN verification.
+6. Continue to Bachs checkout only after successful verification.
+
+Do not require verification before the customer sees the order total.
+
+Do not initiate a payment that is prohibited by the configured high-value verification policy.
+
+Do not ask a third-party payer to provide their NIN simply because they are making the payment. The customer purchasing through the UrPlug account is the identity-verification subject under this policy.
+
+Any separate payer verification requirement would need a separate approved policy.
+
+6.3 Profile verification status
+
+Do not show a threatening or compulsory NIN banner on every new customer’s profile.
+
+In Security and Identity, display a discreet status such as:
+
+“Identity not verified”
+
+Helper text:
+
+“NIN verification is required for individual purchases of ₦1,000,000 or above.”
+
+Allow a customer to optionally complete verification in advance, but do not pressure customers below the threshold.
+
+Do not send repeated compulsory verification notifications to customers who have not reached the threshold.
+
+When a high-value order triggers the policy, display the relevant verification prompt in checkout.
+
+⸻
+
+PART 7: REMOVE THE CURRENT SELFIE AND LIVE-CAMERA VERIFICATION EXPERIENCE
+
+The customer identity-verification recording currently includes:
+
+* Gallery selfie upload.
+* Live-camera selfie.
+* Blink instructions.
+* Head-turn instructions.
+* Manual checkboxes.
+* Manual-review link.
+* An unconfigured liveness provider.
+* A separate profile-photo upload option.
+
+Remove these from the normal customer identity-verification process.
+
+We do not want customers uploading selfies from their galleries for identity verification.
+
+Use an initials-based customer avatar.
+
+Remove the existing incomplete live-camera verification workflow from ordinary customer profiles.
+
+Do not leave broken verification controls visible.
+
+Critical verification status rule
+
+The current recording showed a state where live-camera liveness was displayed as Passed despite the provider being unconfigured and facial matching not being performed.
+
+This must never happen again.
+
+Only an actual, successfully completed provider operation may generate a Passed or Verified status.
+
+Use accurate states:
+
+* Not Started.
+* Not Configured.
+* Pending.
+* Verified.
+* Failed.
+* Mismatch.
+* Temporarily Unavailable.
+* Manual Review Required.
+
+Do not treat liveness as equivalent to identity verification.
+
+Do not make future biometric verification impossible at the architecture level. However, a future liveness or facial-matching process must be provider-backed, explicitly consented to and justified by a real security need.
+
+It is not part of the standard NIN verification flow in this implementation.
+
+⸻
+
+PART 8: NIN VERIFICATION INTERFACE AND INTEGRATION
+
+The customer verification experience should be simple.
+
+Page title:
+
+“Verify your identity”
+
+Description:
+
+“For purchases of ₦1,000,000 or above, UrPlug requires a one-time identity check to help protect customers and transactions.”
+
+Input label:
+
+“National Identification Number (NIN)”
+
+Input requirements:
+
+* Exactly 11 digits.
+* Treat as a string, not a numeric database field.
+* Preserve leading zeroes.
+* Mask after entry.
+* Validate before submission.
+
+Button:
+
+“Verify my identity”
+
+Before submission:
+
+* Display the current approved privacy notice.
+* Explain the verification purpose.
+* Explain which authorised provider or partner processes the request.
+* Explain which permitted identity fields may be returned.
+* Explain retention and privacy rights.
+* Require affirmative consent where applicable.
+* Do not preselect consent.
+
+8.1 Identity provider
+
+Inspect current official NIMC documentation and approved NINAuth/verification-partner arrangements.
+
+Do not assume UrPlug can access private NIMC systems directly.
+
+Use an appropriately authorised provider that is permitted to conduct the requested verification.
+
+The preferred flow is direct NIN entry where the selected provider legally and technically supports it.
+
+If the approved provider requires an NINAuth consent, QR or Share Code process, implement the supported customer journey instead.
+
+Do not invent provider endpoints, credentials or response fields.
+
+If no provider is configured, implement the provider abstraction and show the actual production status as Not Configured.
+
+Do not simulate verified identities in production.
+
+8.2 Automatic name retrieval
+
+After a real successful provider response:
+
+* Retrieve the permitted legal-name fields.
+* Display the returned legal name.
+* Ask the customer to confirm that it belongs to them.
+* Provide a way to report a mismatch.
+* Save the verified name separately from the display name.
+
+Use separate customer data:
+
+* display_name
+* verified_legal_name
+* identity_verification_status
+
+Do not overwrite the customer’s display name automatically.
+
+Do not expose the verified legal name publicly.
+
+Do not request additional identity attributes that are not necessary for the approved verification purpose.
+
+8.3 Verification results
+
+Support:
+
+* Not Started.
+* Verification Pending.
+* Verified.
+* Verification Failed.
+* Identity Mismatch.
+* Provider Unavailable.
+* Manual Review Required.
+
+Do not permanently block a customer because a provider has a temporary outage.
+
+Provide safe retries and a support route for unresolved cases.
+
+⸻
+
+PART 9: NIN BACKEND, DATABASE AND PRIVACY SECURITY
+
+Treat NIN as highly sensitive identity information, not ordinary profile text.
+
+Inspect the existing schema and create the required migrations.
+
+A verification record should support:
+
+* Internal record ID.
+* Customer ID.
+* Provider.
+* Provider reference.
+* Verification purpose.
+* Verification status.
+* Masked NIN.
+* Verified legal name.
+* Verification timestamp.
+* Consent timestamp.
+* Consent version.
+* Provider result code.
+* Failure category.
+* Audit timestamps.
+
+Do not expose full NIN through public endpoints.
+
+Do not show raw NIN to ordinary support staff.
+
+If full NIN retention is necessary and approved:
+
+* Encrypt it at application or field level.
+* Use separate secure key management.
+* Enforce least-privilege access.
+* Never log the raw value.
+* Define retention periods.
+* Record authorised access.
+* Remove it when retention is no longer justified.
+
+Use a keyed HMAC value for duplicate detection where appropriate, rather than an ordinary unsalted hash of the NIN.
+
+Prefer retaining a provider verification reference rather than the original NIN when it is sufficient.
+
+9.1 Verification backend flow
+
+Implement a provider-independent backend service.
+
+Example service responsibility:
+
+identityVerificationService.verifyNin(...)
+
+The backend must:
+
+1. Authenticate the customer.
+2. Validate the NIN.
+3. Confirm valid consent.
+4. Enforce the ₦1,000,000 threshold where verification is triggered by checkout.
+5. Apply account and IP rate limits.
+6. Create a verification attempt.
+7. Submit the request to the authorised provider.
+8. Validate the provider response.
+9. Store permitted results securely.
+10. Update the verification record.
+11. Return only necessary information to the customer.
+12. Create an audit event.
+
+Implement:
+
+* Idempotency.
+* Timeout handling.
+* Safe retries.
+* Duplicate request protection.
+* Provider error mapping.
+* Rate limiting.
+* Access controls.
+* Audit logging.
+
+Do not return raw provider response data to the frontend.
+
+9.2 Privacy and retention
+
+Record:
+
+* Consent version.
+* Consent timestamp.
+* Verification purpose.
+* Provider.
+* Verification reference.
+* Applicable withdrawal or correction requests.
+
+Do not use NIN data for marketing.
+
+Do not use identity information for unrelated profiling.
+
+Carry out an appropriate Data Protection Impact Assessment and arrange qualified privacy/legal review before production identity-data collection.
+
+⸻
+
+PART 10: CUSTOMER PAYMENT-PAYER INFORMATION
+
+The customer profile name and the name of the person making payment must be separate.
+
+A customer may use their UrPlug account but receive payment from:
+
+* Parent.
+* Spouse.
+* Sibling.
+* Friend.
+* Employer.
+* Another authorised payer.
+
+Do not automatically treat different customer and payer names as fraud.
+
+Do not save the declared payer name as the customer’s permanent profile name.
+
+10.1 Checkout interface
+
+Add a simple section:
+
+“Who will make this payment?”
+
+Options:
+
+1. “I will make the payment.”
+2. “Someone else will make the payment.”
+
+Default:
+
+“I will make the payment.”
+
+If the customer selects someone else, show one field:
+
+“Payer’s full name”
+
+Helper text:
+
+“Enter the name on the person’s payment account. This helps us identify and reconcile the payment.”
+
+Do not request the third party’s NIN, BVN, password, card number or unnecessary private data.
+
+Save the declared payer name against the individual order.
+
+10.2 Backend order fields
+
+Keep separate:
+
+* Customer account ID.
+* Customer display-name snapshot.
+* Customer verified legal-name snapshot where appropriate.
+* Expected payer type.
+* Declared payer name.
+* Bachs checkout customer name where supported.
+* Actual payment sender name returned by Bachs where available.
+* Payment method.
+* Payment reconciliation status.
+
+Never overwrite a verified legal name with a payer name.
+
+Never treat a declared payer name as a verified payment identity.
+
+10.3 Bachs payer information
+
+Inspect the actual Bachs integration and official webhook documentation.
+
+Where the successful collection webhook returns payment_method_details.bank_transfer.sender_name, save it separately as provider-reported sender information.
+
+The sender-name field may be absent.
+
+Card payments must not be assumed to return the same bank-transfer sender-name information.
+
+Therefore:
+
+* If Bachs returns the sender name, record it.
+* If it does not, leave it unavailable.
+* Do not invent a name.
+* Do not reject a payment solely because the payer and customer names differ.
+* Use appropriate fraud checks and manual review only where there are additional risk signals.
+
+The actual payment must still be verified through the signed Bachs webhook and normal order-reconciliation process.
+
+⸻
+
+PART 11: COMPLETE VENDOR DASHBOARD REDESIGN
+
+The supplied vendor recording shows:
+
+* Overview.
+* Products.
+* Orders.
+* Messages.
+* More.
+* Vendor Quick Shortcuts.
+* Product and inventory management.
+* Vendor Orders Action Centre.
+* Transaction Messages.
+* More Vendor Tools bottom sheet.
+* Payments & Ledger.
+* Three-Month Warranties.
+* Activity & History.
+* Promotions.
+* Storefront.
+* Reviews.
+* Marketing with UrPlug.
+* Foreign-Use Proof.
+
+The current design embeds many of these important sections in one long dashboard page.
+
+We want a proper vendor workspace.
+
+Every major vendor section must open as its own full-page screen.
+
+Do not use half-screen bottom sheets, small drawers, partial panels or inline expansions for core vendor tasks.
+
+11.1 Main vendor navigation
+
+Preserve the five main sections:
+
+1. Overview.
+2. Products.
+3. Orders.
+4. Messages.
+5. More.
+
+These are the vendor’s main navigation destinations.
+
+Each destination must have a dedicated page and route.
+
+Suggested route structure, adapted to the existing application router:
+
+* /vendor/overview
+* /vendor/products
+* /vendor/orders
+* /vendor/orders/:orderId
+* /vendor/messages
+* /vendor/messages/:threadId
+* /vendor/tools
+* /vendor/payments
+* /vendor/warranties
+* /vendor/activity
+* /vendor/promotions
+* /vendor/storefront
+* /vendor/reviews
+* /vendor/marketing
+* /vendor/foreign-use-proof
+
+Do not create duplicate routes if equivalent routes already exist.
+
+Use the existing routing architecture.
+
+11.2 Full-page behaviour
+
+When a vendor clicks Orders, open the complete Orders page.
+
+When a vendor clicks an individual order, open that order’s dedicated full-page detail view.
+
+When a vendor clicks Messages, open the complete inbox page.
+
+When a vendor clicks an individual conversation, open its dedicated full-page conversation view.
+
+When a vendor clicks Payments & Ledger, open a full-page financial workspace.
+
+When a vendor clicks Warranties, Reviews, Promotions, Storefront or other tools, open a full-page destination.
+
+Do not use a half-screen bottom sheet for these workflows.
+
+Do not render these screens as additional sections beneath the vendor overview dashboard.
+
+Do not make the vendor scroll through the dashboard and footer to find their work.
+
+The authenticated vendor application should behave like a dedicated dashboard application, not a public website containing many pages joined together.
+
+Mobile behaviour
+
+On mobile:
+
+* The destination page must occupy the available application viewport.
+* Use a proper page header and back navigation.
+* Use a full-height content area.
+* Keep important action buttons accessible.
+* Avoid overlapping the phone’s safe areas.
+* Hide the main bottom navigation when a nested order, chat or tool detail page is open if keeping it would reduce the useful workspace.
+* Restore the main navigation when returning to a top-level vendor destination.
+* Do not use half-screen drawers for the core destinations.
+
+Desktop behaviour
+
+On desktop:
+
+* Use a persistent sidebar or clear primary navigation.
+* Use the available content width efficiently.
+* Keep order and message workspaces readable.
+* Avoid unnecessary modals.
+* Make tables and filters responsive.
+
+Dialogs allowed
+
+Small confirmation dialogs may be used for:
+
+* Cancel order.
+* Reject an order.
+* Archive product.
+* Delete a draft.
+* Confirm destructive actions.
+
+A small confirmation dialog is not the same as a half-screen workspace.
+
+All substantial tasks must use a full page.
+
+11.3 Vendor app shell
+
+Create or improve the vendor application shell.
+
+It should contain:
+
+* UrPlug logo and brand header.
+* Search where appropriate.
+* Notification access.
+* Clear vendor identity.
+* Main navigation.
+* Dedicated content region.
+* Responsive layout.
+
+Do not display the public marketing website footer between vendor workspace sections.
+
+If a support/legal footer is needed, keep it minimal and place it appropriately.
+
+Do not let the footer appear immediately after a short messages list while the user is navigating the application.
+
+⸻
+
+PART 12: VENDOR OVERVIEW PAGE
+
+Keep the Overview page focused on store performance and actions.
+
+The supplied recording currently shows metrics including:
+
+* Active Products.
+* Open Orders.
+* Orders in Inspection.
+* Expected Payout.
+* Amount Held.
+* Settled Payouts.
+* Vendor profile details.
+* Vendor quick shortcuts.
+
+Keep useful information but ensure every metric comes from real database records and ledger entries.
+
+The recording shows an Open Orders count of 8 while a separate Vendor Orders Action Centre displays 10. Investigate the discrepancy.
+
+Either reconcile the counts or clearly define what each number represents.
+
+Do not display contradictory numbers without an explanation.
+
+Financial metric labels
+
+The current term “Expected Payout (Clean Holds)” is unclear.
+
+Use clear labels such as:
+
+* Pending Vendor Payout.
+* Funds Held During Inspection.
+* Released to Vendor.
+* Successfully Paid Out.
+
+Only show values supported by the ledger.
+
+Do not include reserved or disputed funds in the amount available for withdrawal.
+
+Do not use demo figures such as ₦6,743,730, ₦316,800, 28 products, 121 stock units, 342 completed orders or a 4.9 rating as production data unless they are real database-backed values.
+
+Use clear definitions and calculations.
+
+Vendor Quick Shortcuts
+
+Keep useful shortcuts such as:
+
+* Add Product.
+* Manage Products.
+* View Orders.
+* Messages.
+* Storefront.
+
+Each shortcut must open the correct full page.
+
+Do not create duplicate shortcuts for the same feature.
+
+⸻
+
+PART 13: COMPLETE ORDERS WORKSPACE
+
+The supplied recording shows a Vendor Orders Action Centre with order cards.
+
+The current card contains:
+
+* Order reference.
+* Order status.
+* Product name.
+* Price.
+* Customer information.
+* Delivery method.
+* Accept Order.
+* Order Details.
+* Open Chat.
+
+Keep useful information but move the order management experience into a dedicated full-page workspace.
+
+13.1 Orders list page
+
+The page title should be:
+
+“Orders”
+
+Add a short explanation:
+
+“Manage new orders, prepare devices, arrange delivery and monitor buyer confirmation.”
+
+Use a clean status summary and filter system.
+
+Suggested filters:
+
+* All Orders.
+* New.
+* Accepted.
+* Preparing.
+* Dispatched.
+* Awaiting Customer Confirmation.
+* Inspection.
+* Completed.
+* Cancelled.
+* Disputed.
+* Returns.
+
+Only include statuses supported by the actual backend state machine.
+
+Add:
+
+* Search by order ID.
+* Search by customer name where permitted.
+* Search by product model.
+* Date filtering.
+* Status filtering.
+* Clear result counts.
+* Pagination or efficient incremental loading.
+
+Avoid showing every order as a massive vertical card with too much text.
+
+Use clean responsive order rows/cards.
+
+On mobile, display the most important information:
+
+* Order number.
+* Status.
+* Product.
+* Amount.
+* Date.
+* One clear “View Order” action.
+
+Opening the order must navigate to a dedicated full-screen order-detail page.
+
+13.2 Individual order detail page
+
+Every order must open in a dedicated full-page workspace.
+
+Display:
+
+Order header
+
+* Order reference.
+* Order status.
+* Date placed.
+* Current next action.
+* Order history link.
+
+Product information
+
+* Product model.
+* Selected configuration.
+* Exact physical inventory unit.
+* Actual product photographs.
+* Condition and battery-health disclosures.
+* Price.
+* Quantity.
+
+Preserve the exact order snapshot.
+
+Customer information
+
+* Customer name.
+* Necessary customer contact details.
+* Delivery address required to fulfil the order.
+* Payment-payer declaration where relevant.
+
+Respect privacy and only display information the vendor needs to fulfil the order.
+
+Delivery
+
+* Delivery method.
+* Vendor-managed delivery status where applicable.
+* Dispatch information.
+* Tracking information where available.
+* Customer receipt-confirmation status.
+
+Financial information
+
+* Product subtotal.
+* Vendor service fee at 0.5%.
+* Vendor’s allocated Bachs processing fee.
+* Refunds or adjustments.
+* Vendor net proceeds.
+* Current payment hold status.
+* Expected release eligibility.
+* Actual payout status.
+
+Keep customer and vendor fee responsibilities separate.
+
+Do not expose private platform-level ledger details unnecessarily.
+
+13.3 Order actions
+
+Allow the appropriate vendor actions:
+
+* Accept Order.
+* Reject Order where policy permits.
+* Mark Preparing.
+* Confirm Dispatch.
+* Add delivery/tracking details.
+* Request Customer Confirmation.
+* Open Related Chat.
+* View Order History.
+
+Every action must be validated on the backend.
+
+Use a clear confirmation dialog for destructive actions.
+
+Do not let vendors edit order prices after payment.
+
+Do not let vendors replace the ordered device with another physical unit without an approved customer process.
+
+13.4 Delivery verification and 24-hour inspection
+
+Preserve UrPlug’s buyer-protection process.
+
+Vendors must not manually mark an order as physically delivered or start the inspection timer themselves.
+
+The inspection period begins only when the customer confirms actual physical receipt through the approved buyer confirmation or delivery verification process.
+
+The 24-hour inspection timer starts from this confirmed receipt event.
+
+During this period:
+
+* Keep the vendor’s money held.
+* Allow the customer to inspect the actual device.
+* Allow early acceptance.
+* Allow the customer to raise a dispute.
+* Freeze vendor release while a dispute is open.
+
+Do not let a vendor bypass or manipulate this process.
+
+The customer delivery verification code must be handled securely.
+
+Do not unnecessarily expose the buyer’s private verification code in the vendor dashboard.
+
+Use appropriate expiry, attempt limits and audit logging.
+
+⸻
+
+PART 14: COMPLETE MESSAGES WORKSPACE
+
+The recording shows Transaction Messages with:
+
+* Search.
+* All.
+* Unread.
+* Enquiries.
+* Active Orders.
+* Inspection.
+* Disputes.
+* Completed.
+
+Keep these useful filters.
+
+However, the message list must become a proper dedicated inbox.
+
+14.1 Messages inbox page
+
+Page title:
+
+“Messages”
+
+Display:
+
+* Search by customer.
+* Search by product.
+* Search by order number.
+* Unread count.
+* Latest message preview.
+* Related order reference.
+* Conversation status.
+* Message time.
+* Customer name.
+* Relevant product thumbnail where available.
+
+Use the filters:
+
+* All.
+* Unread.
+* Enquiries.
+* Active Orders.
+* Inspection.
+* Disputes.
+* Completed.
+
+Make filter counts dynamic.
+
+Do not hardcode the current 25 threads or 23 unread badge seen in the recording.
+
+Use database-backed unread counts.
+
+14.2 Full-page conversation view
+
+When a vendor opens a message thread, navigate to a dedicated full-page conversation.
+
+The page should contain:
+
+Header
+
+* Customer name.
+* Related order.
+* Product reference.
+* Conversation status.
+* Back navigation.
+
+Conversation
+
+* Proper message alignment.
+* Timestamps.
+* Read/delivered state where supported.
+* Image attachments.
+* Relevant order context.
+
+Composer
+
+* Message input.
+* Send button.
+* Image attachment where permitted.
+* Clear upload status.
+* Error and retry states.
+
+Use safe image upload handling.
+
+Keep customer and vendor phone numbers private where the platform policy requires communication through UrPlug.
+
+Do not provide an action that encourages off-platform payment or transaction completion.
+
+Keep order disputes and important evidence linked to the relevant order.
+
+If a conversation relates to a dispute, display its correct dispute status and preserve the conversation history.
+
+Do not use a half-screen chat window for the main messaging experience.
+
+14.3 Real-time messaging
+
+Preserve the existing messaging architecture if working.
+
+If real-time updates are supported, retain them.
+
+Implement proper:
+
+* Authentication.
+* Conversation ownership.
+* Message persistence.
+* Attachment authorization.
+* Unread tracking.
+* Read receipts where supported.
+* Pagination.
+* Duplicate-send protection.
+* Error handling.
+
+Do not claim a message was sent before the backend confirms persistence.
+
+⸻
+
+PART 15: REPLACE THE MORE BOTTOM SHEET WITH A FULL-PAGE TOOLS SECTION
+
+The supplied recording shows a bottom sheet titled “More Vendor Tools”.
+
+It currently contains options including:
+
+* Payments & Ledger.
+* 3-Month Warranties.
+* Activity & History.
+* Promotions.
+* Storefront.
+* Reviews.
+* Marketing with UrPlug.
+* Foreign-Use Proof.
+
+Do not open this as a half-screen drawer.
+
+When the vendor taps More, open a dedicated full-page page titled:
+
+“More Tools”
+
+Use clear categories and appropriately sized navigation rows or cards.
+
+Each tool must open its own full-page destination.
+
+Financial tools
+
+Payments & Ledger:
+
+* Full-page financial overview.
+* Transactions.
+* Held funds.
+* Released funds.
+* Vendor service fees.
+* Vendor processing-fee allocation.
+* Transfer records.
+* Payout history.
+* Reconciliation status.
+
+Warranty tools
+
+Three-Month Warranties:
+
+* Warranty records.
+* Covered orders.
+* Warranty status.
+* Claims.
+* Eligible actions.
+* Customer communication.
+
+Do not automatically create a warranty promise that the vendor has not agreed to provide.
+
+Activity and History
+
+Display:
+
+* Product changes.
+* Price changes.
+* Order actions.
+* Payout events.
+* Relevant administrative actions.
+* Other permitted vendor activity.
+
+Do not expose sensitive administrator-only information.
+
+Promotions
+
+Allow vendors to manage approved promotions.
+
+Validate promotion eligibility, dates and discounts through the backend.
+
+Do not allow vendors to create misleading original prices or fake discounts.
+
+Storefront
+
+Open the complete vendor storefront management page.
+
+Support:
+
+* Store name.
+* Logo.
+* Description.
+* Permitted public business information.
+* Preview.
+* Active listings.
+* Genuine reviews and statistics.
+
+Reviews
+
+Display genuine customer reviews from eligible completed transactions.
+
+Do not allow vendors to edit or delete customer reviews.
+
+Allow appropriate responses where supported.
+
+Marketing with UrPlug
+
+Open the existing marketing tools or service page.
+
+Do not create fake advertising performance or unsupported campaign results.
+
+Foreign-Use Proof
+
+Keep this as a full-page document/evidence management feature if it is part of the approved vendor process.
+
+Ensure uploaded documents are securely stored and restricted to authorised use.
+
+Do not make foreign-use claims public without an actual approved evidence process.
+
+Do not invent a verification badge merely because a vendor uploaded a document.
+
+Missing or unavailable tools
+
+If a tool is not yet implemented, show an honest “Coming Soon” state only if it has been intentionally approved.
+
+Do not make a button appear functional when it opens an empty or broken page.
+
+⸻
+
+PART 16: PRODUCT AND INVENTORY WORKSPACE
+
+Preserve the existing product listing architecture.
+
+We previously agreed on this structure:
+
+1. Parent product: exact device model.
+2. Product configuration: genuine colour, storage and grade combinations belonging to that model.
+3. Individual physical device: the actual device available for purchase.
+
+Do not group different phone models into the same parent product.
+
+Keep grouped phone listings and configuration management.
+
+Ensure the Products navigation opens a dedicated full-page inventory workspace.
+
+The vendor should be able to:
+
+* View listings.
+* Search products.
+* Filter by active, paused, sold and pending-review status.
+* View configurations.
+* Manage individual physical units.
+* Change permitted prices.
+* Update inventory through valid stock operations.
+* Pause and resume listings.
+* Edit disclosures.
+* View publication requirements.
+* Save drafts.
+* Preview public listings.
+
+16.1 Individual pre-owned device records
+
+Every physical second-hand device must have its own:
+
+* Inventory ID.
+* Parent product ID.
+* Configuration ID.
+* Vendor ID.
+* Secure IMEI or serial reference where relevant.
+* Battery health.
+* Cosmetic grade.
+* Functional condition.
+* Screen status.
+* Face ID or biometric status.
+* Camera status.
+* Network/SIM lock status.
+* Repair history.
+* Replaced components.
+* Faults.
+* Actual photographs.
+* Unit price.
+* Inventory status.
+
+Do not let vendors create multiple stock units while entering only one device’s IMEI, battery health and photographs.
+
+Available stock must be calculated from valid physical inventory units.
+
+Use concurrency-safe reservations to prevent duplicate sales.
+
+16.2 Actual device photos
+
+Use each physical unit’s actual photographs as the source of truth for pre-owned product pages.
+
+Require appropriate front, back and frame photographs.
+
+Require defect close-up photographs when visible defects are disclosed.
+
+Do not show an unrelated representative image as if it were the actual device being sold.
+
+Preserve the current customer-facing grouped catalogue layout.
+
+The exact physical inventory unit being purchased must be preserved in the order snapshot.
+
+⸻
+
+PART 17: VENDOR PROFILE AND PUBLIC STOREFRONT
+
+The vendor dashboard recording displays:
+
+* Store name.
+* Approved Vendor status.
+* Vendor ID.
+* Location.
+* Public Store button.
+* Add Product button.
+* Completed orders.
+* Rating.
+
+Keep the basic structure but confirm the public store actually works.
+
+The public vendor profile should display:
+
+* Store name.
+* Logo.
+* Short description.
+* Approved Vendor status.
+* City/state location.
+* Actual completed sales.
+* Genuine customer rating.
+* Active product listings.
+* Eligible customer reviews.
+* Public business contact information where intentionally provided.
+
+Do not expose private residential addresses by default.
+
+Do not display personal contact information that should remain within UrPlug messaging.
+
+Do not treat an approved vendor badge as proof that UrPlug independently inspected every device.
+
+All statistics must come from genuine database records.
+
+Do not display fake ratings, fake order counts or demonstration statistics in production.
+
+⸻
+
+PART 18: CUSTOMER AND VENDOR FEE CALCULATION ENGINE
+
+Build one central fee calculation service.
+
+Do not scatter fee logic through frontend components or separate payment routes.
+
+The backend must calculate and save the fee breakdown for each order.
+
+18.1 Buyer service fee
+
+Initial/default rate: 0.3%.
+
+Maximum permitted rate: 0.3%.
+
+Calculate against the eligible discounted product subtotal.
+
+Do not apply it to delivery charges or the provider-processing-fee allocation.
+
+18.2 Vendor service fee
+
+Initial/default rate: 0.5%.
+
+Maximum permitted rate: 0.5%.
+
+Calculate against the eligible discounted product subtotal.
+
+Do not apply it to delivery or Bachs processing charges.
+
+18.3 Discounts
+
+Handle platform-funded and vendor-funded discounts correctly.
+
+Store:
+
+* Original item amount.
+* Vendor-funded discount.
+* Platform-funded discount.
+* Eligible product subtotal.
+* Buyer fee basis.
+* Vendor fee basis.
+
+Do not let one party accidentally pay for a discount funded by another party.
+
+18.4 Bachs transaction fee sharing
+
+The actual Bachs fee must be allocated according to the approved three-party percentages.
+
+For each order, store:
+
+* Actual or authoritative estimated Bachs fee.
+* Customer allocation percentage.
+* Customer allocation amount.
+* Vendor allocation percentage.
+* Vendor allocation amount.
+* UrPlug allocation percentage.
+* UrPlug allocation amount.
+* Fee policy version.
+
+Validate that the percentages total 100%.
+
+If the configuration is missing or invalid, block live transaction processing rather than silently defaulting to an invented fee split.
+
+18.5 Delivery fee
+
+Enforce a strict maximum of ₦3,500 across the entire parent checkout/order.
+
+Do not multiply this maximum by each vendor sub-order.
+
+Do not allow a frontend calculation to bypass the server-side cap.
+
+The final checkout summary must show the correct delivery charge.
+
+18.6 Vendor settlement statement
+
+For each order, show:
+
+* Product subtotal.
+* Vendor-funded discount.
+* Vendor service fee.
+* Vendor processing-fee share.
+* Delivery adjustment if any.
+* Refund/adjustment.
+* Vendor net amount.
+* Payment hold status.
+* Release eligibility.
+* Actual payout status.
+
+Use the same calculation service in the admin dashboard, vendor dashboard and financial ledger.
+
+⸻
+
+PART 19: BACHS PAYMENT INTEGRATION AND BUYER PROTECTION
+
+Preserve the existing Bachs migration and integration.
+
+Do not reintroduce Paystack.
+
+Inspect the current Bachs integration and correct only what is necessary.
+
+Use current official Bachs documentation:
+
+https://docs.bachs.io
+
+https://docs.bachs.io/build/use-cases/escrow
+
+https://docs.bachs.io/connect/overview
+
+https://docs.bachs.io/connect/choose-your-integration
+
+https://docs.bachs.io/connect/transfers
+
+https://docs.bachs.io/connect/balances
+
+https://docs.bachs.io/connect/refunds
+
+https://docs.bachs.io/connect/disputes
+
+https://docs.bachs.io/connect/payouts
+
+https://docs.bachs.io/guides/webhooks/overview
+
+https://docs.bachs.io/guides/idempotency
+
+19.1 Platform collection and delayed vendor release
+
+Maintain the marketplace flow where:
+
+1. Customer pays UrPlug’s platform checkout.
+2. Bachs confirms the payment through its verified webhook.
+3. Funds remain held under the approved Bachs platform arrangement.
+4. Vendor is notified that the order has been funded.
+5. Vendor fulfils the order.
+6. Customer confirms actual physical receipt.
+7. The 24-hour inspection period begins.
+8. Customer accepts early, or the inspection period ends without an open dispute.
+9. Order becomes eligible for vendor release.
+10. UrPlug transfers the vendor’s amount using the documented connected-account flow.
+11. Vendor payout is handled through the approved process.
+
+Do not automatically split and release vendor funds at checkout.
+
+Do not start the inspection period from vendor delivery status alone.
+
+Do not describe the arrangement as legally guaranteed escrow unless the legal custody arrangement has been verified.
+
+19.2 Bachs webhook security
+
+Preserve or implement:
+
+* Raw-body signature verification.
+* Webhook event deduplication.
+* Idempotency.
+* Payment reconciliation.
+* Refund events.
+* Dispute events.
+* Transfer events.
+* Payout events.
+* Connected-account status.
+* Failed-event recovery.
+
+Never mark an order paid merely because the customer returns to the success page.
+
+Do not issue duplicate vendor transfers from repeated webhooks or retries.
+
+19.3 Vendor connected accounts
+
+Preserve the existing Bachs connected-account flow.
+
+Each vendor who receives marketplace proceeds must have the appropriate verified and transfer-enabled connected account.
+
+Do not release money to an ineligible recipient.
+
+Securely store provider account references and restrict access to financial data.
+
+19.4 Daily vendor payout
+
+Preserve the daily batch payout preference.
+
+Group eligible funds by vendor where appropriate.
+
+Initiate payouts using the actual documented Bachs transfer and payout process.
+
+Do not assume that automatic payout scheduling handles transfer-funded seller balances.
+
+Maintain:
+
+* Transfer history.
+* Payout batch.
+* Vendor payout record.
+* Provider reference.
+* Payout status.
+* Retry status.
+* Reconciliation status.
+
+19.5 Financial ledger
+
+Maintain separate ledger entries for:
+
+* Customer funds received.
+* Buyer service-fee income.
+* Vendor service-fee income.
+* Actual Bachs processing fee.
+* Customer processing allocation.
+* Vendor processing allocation.
+* UrPlug processing allocation.
+* Vendor payable.
+* Funds held.
+* Funds released.
+* Transfers.
+* Payouts.
+* Refunds.
+* Disputes.
+* Delivery charges.
+* Adjustments.
+* Reversals.
+
+Do not treat customer money held for an open order as UrPlug revenue.
+
+The available balance must not be mistaken for total platform-owned money.
+
+The held amount must reconcile against the Bachs account and the internal ledger.
+
+19.6 Refunds and 30-day eligible returns
+
+Preserve UrPlug’s 30-day eligible returns policy and applicable vendor warranty terms.
+
+The 24-hour inspection period and 30-day eligible returns policy serve different purposes.
+
+A vendor receiving payout after inspection does not remove their obligations under the approved returns policy.
+
+Maintain appropriate vendor liabilities, reserves and recoverable balances.
+
+Do not invent a reserve percentage.
+
+Any reserve policy must be configurable and approved.
+
+Use the original provider payment reference for refunds.
+
+Do not process the old Paystack transaction history through Bachs.
+
+Preserve legacy Paystack records as historical read-only records if they exist.
+
+⸻
+
+PART 20: CENTRAL ADMIN SETTINGS
+
+Build or extend a central admin configuration.
+
+Only authorised Super Admins may change critical financial and verification settings.
+
+Support:
+
+Identity verification
+
+* NIN threshold amount.
+* Threshold enabled/disabled.
+* Threshold calculation basis.
+* Approved provider.
+* Required consent-notice version.
+* Provider status.
+
+Pricing
+
+* Buyer service-fee rate, maximum 0.3%.
+* Vendor service-fee rate, maximum 0.5%.
+* Delivery cap, maximum ₦3,500.
+* Customer Bachs fee share.
+* Vendor Bachs fee share.
+* UrPlug Bachs fee share.
+* Effective date.
+* Fee policy version.
+
+Official company details
+
+* UrPlug.
+* UrPlug Tech Ltd.
+* Urplug.app.
+* Support@urplug.app.
+* 0704 556 3622.
+* @urplugapp.
+
+All changes must be validated and audit logged.
+
+Do not expose private settings in public APIs.
+
+Do not allow ordinary vendors or customers to change financial or identity-verification policies.
+
+Every order must retain the versions of the pricing and verification policies applicable when it was created.
+
+⸻
+
+PART 21: COMPLETE VENDOR AND CUSTOMER BACKEND ROUTES
+
+Inspect the existing API architecture and extend it appropriately.
+
+Do not duplicate an existing route or create parallel services.
+
+Backend responsibilities must include:
+
+Customer
+
+* Profile management.
+* Contact verification.
+* Conditional NIN verification.
+* Identity status.
+* Delivery addresses.
+* Customer orders.
+* Payer declaration.
+* Notification preferences.
+* Privacy requests.
+
+Vendor
+
+* Vendor dashboard metrics.
+* Product listings.
+* Inventory management.
+* Orders.
+* Order actions.
+* Messages.
+* Conversation threads.
+* Financial ledger.
+* Payout history.
+* Promotions.
+* Storefront.
+* Reviews.
+* Warranties.
+* Activity history.
+* Foreign-use evidence.
+
+Platform
+
+* Pricing calculations.
+* Bachs payment collection.
+* Held-funds ledger.
+* Transfers.
+* Daily payouts.
+* Refunds.
+* Disputes.
+* Delivery confirmation.
+* Inspection timer.
+* NIN provider integration.
+* Notifications.
+* Audit logs.
+
+Use:
+
+* Server-side authentication.
+* Role-based permissions.
+* Vendor ownership restrictions.
+* Database transaction safety.
+* Input validation.
+* Rate limiting.
+* Idempotency.
+* Secure error handling.
+* Audit logging.
+
+Do not depend on frontend controls for security.
+
+A vendor must never be able to retrieve another vendor’s private orders, messages, payout records or customers.
+
+⸻
+
+PART 22: FULL-PAGE FRONTEND AND NAVIGATION QUALITY ASSURANCE
+
+The full-screen requirement applies to the actual application, not merely the visual appearance of a demo.
+
+Test the following:
+
+1. Click Overview: opens the Overview page.
+2. Click Products: opens the complete Products workspace.
+3. Click an individual product: opens a full-page detail/edit experience.
+4. Click Orders: opens the dedicated Orders workspace.
+5. Click an order: opens its full-page detail view.
+6. Click Messages: opens the dedicated Messages inbox.
+7. Click a message: opens the full-page conversation.
+8. Click More: opens the full-page More Tools page.
+9. Click Payments & Ledger: opens a full-page financial workspace.
+10. Click Warranties: opens a full-page warranty workspace.
+11. Click Activity & History: opens a full-page history page.
+12. Click Promotions: opens a full-page promotion manager.
+13. Click Storefront: opens a full-page store manager.
+14. Click Reviews: opens a full-page reviews page.
+15. Click Marketing with UrPlug: opens its full-page tool.
+16. Click Foreign-Use Proof: opens the appropriate full-page document workspace.
+
+Do not use bottom sheets, drawers or half-page modals for these major destinations.
+
+Test browser back navigation, direct route entry and refresh.
+
+A page must not lose its selected order or conversation on refresh.
+
+Use loading, empty and error states.
+
+Do not render the public marketing footer within the main authenticated vendor application workspace.
+
+⸻
+
+PART 23: COMPLETE QA AND TESTING
+
+Do not stop after checking whether the interfaces render.
+
+Run actual backend and frontend tests.
+
+23.1 NIN threshold tests
+
+1. Customer signs up without NIN.
+2. Customer browses products.
+3. Customer buys below ₦1,000,000.
+4. NIN is not requested.
+5. Customer checks out at ₦999,999.
+6. NIN is not compulsory.
+7. Customer checks out at exactly ₦1,000,000.
+8. NIN verification is required before payment.
+9. Customer checks out above ₦1,000,000.
+10. NIN verification is required.
+11. Customer has already verified.
+12. No unnecessary repeat verification is required.
+13. NIN provider is unavailable.
+14. Checkout shows an honest temporary-unavailability state.
+15. A successful provider result is handled correctly.
+16. A mismatch or failed provider response is handled correctly.
+17. Customer cannot bypass the threshold by splitting one basket into line items.
+18. The threshold does not automatically apply to unrelated low-value orders simply because the customer’s lifetime spend has increased.
+
+23.2 Payment-payer tests
+
+1. Customer pays using their own name.
+2. Customer chooses someone else as payer.
+3. Customer enters the payer’s declared name.
+4. Bachs returns a bank-transfer sender name.
+5. Bachs does not return a sender name.
+6. Customer pays by card.
+7. Declared payer and returned sender names differ.
+8. Payment is confirmed by webhook.
+9. Browser redirect is delayed or fails.
+10. The payment and order are still reconciled correctly.
+
+A name mismatch alone must not automatically reject an otherwise valid order.
+
+23.3 Fee tests
+
+1. ₦100,000 product subtotal.
+2. ₦500,000 product subtotal.
+3. ₦1,000,000 product subtotal.
+4. Buyer service fee never exceeds 0.3%.
+5. Vendor service fee never exceeds 0.5%.
+6. Delivery is exactly ₦3,500 where applicable.
+7. Delivery cannot exceed ₦3,500.
+8. Multi-vendor checkout still respects the one-checkout delivery cap.
+9. Bachs processing fee is allocated using the approved three-party percentages.
+10. Allocation percentages that do not add up to 100% are rejected.
+11. Missing allocation settings prevent live payment activation.
+12. Actual processing cost reconciles against provider charges.
+13. Historical order fees do not change when future admin settings change.
+14. Discounts are allocated correctly.
+15. Refunds and reversals update the ledger correctly.
+16. Rounding is consistent and financially accurate.
+
+23.4 Vendor workspace tests
+
+1. Overview opens as a complete page.
+2. Products opens as a complete page.
+3. Orders opens as a complete page.
+4. Individual order details open as a complete page.
+5. Messages opens as a complete page.
+6. Individual conversations open as a complete page.
+7. More opens as a complete page.
+8. Every More Tool opens as a complete page.
+9. No main destination opens in a half-screen sheet.
+10. No major workspace is embedded under the Overview dashboard.
+11. Back navigation works.
+12. Direct route loading works.
+13. Refresh preserves the page state appropriately.
+14. Mobile navigation does not overlap content.
+15. Desktop navigation and layout work properly.
+
+23.5 Order and buyer-protection tests
+
+1. Vendor receives a new order.
+2. Vendor accepts it.
+3. Vendor prepares the item.
+4. Vendor dispatches it.
+5. Vendor cannot manually start the inspection timer.
+6. Customer confirms physical receipt.
+7. The 24-hour inspection timer begins.
+8. Customer accepts early.
+9. Inspection completes without dispute.
+10. Customer raises a dispute.
+11. Vendor funds remain held while the dispute is open.
+12. Vendor payout is processed only when eligible.
+
+23.6 Message tests
+
+1. A customer sends a message.
+2. Vendor receives the message.
+3. Unread count updates.
+4. Vendor opens the thread.
+5. Read state updates.
+6. Vendor replies.
+7. The message persists after refresh.
+8. Image attachments work where permitted.
+9. Vendor cannot access another vendor’s conversations.
+10. Order-related messages remain associated with the correct order.
+
+23.7 Design tests
+
+Test at mobile widths of approximately:
+
+* 360px.
+* 390px.
+* 430px.
+
+Also test tablet and desktop.
+
+Check:
+
+* Typography.
+* Spacing.
+* Alignment.
+* Navigation.
+* Sticky elements.
+* Full-screen workspaces.
+* Form layouts.
+* Page scrolling.
+* Loading states.
+* Empty states.
+* Error states.
+* Accessibility basics.
+* Broken links.
+* Browser console errors.
+
+⸻
+
+PART 24: FINAL IMPLEMENTATION REPORT
+
+After implementation, provide a clear report covering:
+
+1. What you inspected.
+2. What was already working.
+3. What was changed in the customer profile.
+4. What was removed from identity verification.
+5. How conditional NIN verification works.
+6. How the ₦1,000,000 threshold is enforced.
+7. Which real NIN verification provider has been configured, if any.
+8. How payer names are handled separately from customer identity.
+9. What changed in vendor Overview, Products, Orders, Messages and More.
+10. Which destinations now open as full-page screens.
+11. How order details and customer conversations work.
+12. How the buyer service fee and vendor service fee are calculated.
+13. How the ₦3,500 delivery cap is enforced.
+14. How the three-party Bachs processing-fee allocation works.
+15. How the Bachs ledger and vendor payout system work.
+16. What database migrations and backend services changed.
+17. What security controls were added or improved.
+18. What tests were actually executed.
+19. Actual results of the tests.
+20. Any provider approval, credentials, commercial agreement or legal review still required.
+21. Remaining launch blockers.
+
+Classify remaining work as:
+
+Launch blocker: Must be fixed before accepting public orders.
+
+Important: Should be completed before scaling.
+
+Later improvement: Does not prevent a controlled initial launch.
+
+Do not claim the application is launch-ready when the relevant backend, payment, inventory, verification, delivery or payout flows have not been tested.
+
+FINAL INSTRUCTION
+
+The goal is to make UrPlug easier to use without weakening trust or financial control.
+
+Customers should not be forced through NIN verification for ordinary low-value purchases.
+
+A customer making a single ₦1,000,000-or-above transaction must complete the configured NIN verification process.
+
+Customers should be able to pay through another person’s account with the payer’s name clearly recorded against the order.
+
+Vendors should have a proper full-page workspace for every important task.
+
+Orders, Messages, Products, financial records, warranties and other tools must not be squeezed into half-screen drawers or one long dashboard page.
+
+Buyer service fee must not exceed 0.3%.
+
+Vendor service fee must not exceed 0.5%.
+
+Customer-facing delivery fee must not exceed ₦3,500 per checkout.
+
+Actual Bachs transaction-processing charges must be transparently shared by the customer, vendor and UrPlug platform using the percentages approved by Super Admin.
+
+Preserve the existing Bachs hold-and-release buyer-protection arrangement.
+
+Keep the frontend simple, but build the backend properly.
+
+Preserve working features, avoid unnecessary redesigns, implement the agreed changes and test the whole system.
+
+We want to complete this implementation pass and move towards launch with confidence.

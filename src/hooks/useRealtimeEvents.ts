@@ -33,10 +33,33 @@ export function useRealtimeEvents(
     let socket: WebSocket | null = null;
     let attempt = 0;
 
-    const connect = () => {
+    const connect = async () => {
       if (closed) return;
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
+      let wsUrl = `${protocol}//${window.location.host}/ws`;
+      try {
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const ticketRes = await fetch('/api/auth/ws-ticket', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+        });
+        if (ticketRes.ok) {
+          const data = (await ticketRes.json()) as { ticket?: string };
+          if (data?.ticket && data.ticket.startsWith('wst_')) {
+            wsUrl = `${protocol}//${window.location.host}/ws?ticket=${encodeURIComponent(data.ticket)}`;
+          }
+        } else if (ticketRes.status === 401 || ticketRes.status === 403) {
+          // Do not spin reconnect loop on unauthorized session
+          return;
+        }
+      } catch {
+        // Fall back to same-origin HttpOnly cookie auth on transient fetch failure
+      }
+      if (closed) return;
       try {
         socket = new WebSocket(wsUrl);
       } catch {
@@ -76,10 +99,12 @@ export function useRealtimeEvents(
       if (closed) return;
       const delayMs = Math.min(20_000, 1000 * Math.pow(2, Math.min(attempt, 4)));
       attempt += 1;
-      retryTimer = setTimeout(connect, delayMs);
+      retryTimer = setTimeout(() => {
+        void connect();
+      }, delayMs);
     };
 
-    connect();
+    void connect();
 
     return () => {
       closed = true;

@@ -24,7 +24,11 @@ import type {
   VendorStorefront,
 } from '../types/marketplace.ts';
 import {
+  calculateCustomerServiceFeeKobo,
   calculateMultiVendorCheckoutQuote,
+  calculateVendorServiceFeeKobo,
+  fromKoboRound,
+  toKobo,
   type MultiVendorCheckoutQuote,
 } from '../utils/marketplace.ts';
 import { resolveAppEnvironment } from './environment.ts';
@@ -38,6 +42,7 @@ export const CAMPAIGN_TYPES = [
   'black_friday',
   'starter_pack',
   'free_delivery',
+  'discounted_delivery',
   'combo_deal',
   'free_gift_accessory',
   'buy_more_save_more',
@@ -111,6 +116,7 @@ export interface AppliedCampaignLineDto {
 
 export interface CampaignCheckoutEvaluation {
   baseQuote: MultiVendorCheckoutQuote;
+  recalculatedQuote?: MultiVendorCheckoutQuote;
   campaignDiscountTotal: number;
   freeDeliverySavingsTotal: number;
   promoCreditsAppliedNaira: number;
@@ -316,6 +322,16 @@ export function evaluateCampaignsPure(params: {
   let campaignDiscountTotal = 0;
   let freeDeliverySavingsTotal = 0;
   let projectedCashbackNaira = 0;
+  const vendorDiscountByVendorId = new Map<string, number>();
+  const vendorFundedMerchDiscountByVendorId = new Map<string, number>();
+  const vendorFundedDeliveryByVendorId = new Map<string, number>();
+  const freeDeliveryByVendorId = new Map<string, number>();
+  const getVendorFundingRatio = (c: CampaignDto): number => {
+    if (c.fundingSource === 'usedright_funded' || c.fundingSource === 'partner_funded') return 0;
+    if (c.fundingSource === 'vendor_funded') return 1;
+    const pct = Number(c.fundingShares?.vendorPct ?? 0);
+    return Math.max(0, Math.min(100, pct)) / 100;
+  };
   const appliedCampaigns: AppliedCampaignLineDto[] = [];
   const comboReqMap = new Map<string, { listingId: string; quantity: number; title?: string }>();
 
@@ -375,14 +391,31 @@ export function evaluateCampaignsPure(params: {
       const eligibleSubtotal = eligibleItems.reduce((sum, i) => sum + i.lineSubtotal, 0);
       const remainingBudget = getRemainingBudget(camp);
 
-      if (camp.campaignType === 'free_delivery') {
+      if (camp.campaignType === 'free_delivery' || camp.campaignType === 'discounted_delivery') {
         if (
           group.vendorDeliveryFee > 0 &&
           group.vendorSubtotal >= Math.max(0, camp.freeDeliveryThresholdNaira || 0)
         ) {
-          const covered = Math.min(group.vendorDeliveryFee, remainingBudget);
+          const rawCovered =
+            camp.campaignType === 'free_delivery'
+              ? group.vendorDeliveryFee
+              : camp.discountType === 'percentage'
+              ? Math.round((group.vendorDeliveryFee * Math.min(100, Math.max(0, camp.discountValue))) / 100)
+              : Math.round(Math.max(0, camp.discountValue));
+          const covered = Math.min(rawCovered, group.vendorDeliveryFee, remainingBudget);
           if (covered > 0 && !appliedCampaigns.some((a) => a.vendorId === group.vendorId && a.freeDeliveryCoveredNaira > 0)) {
             freeDeliverySavingsTotal += covered;
+            freeDeliveryByVendorId.set(
+              group.vendorId,
+              (freeDeliveryByVendorId.get(group.vendorId) || 0) + covered
+            );
+            const vendorDelivShare = Math.round(covered * getVendorFundingRatio(camp));
+            if (vendorDelivShare > 0) {
+              vendorFundedDeliveryByVendorId.set(
+                group.vendorId,
+                (vendorFundedDeliveryByVendorId.get(group.vendorId) || 0) + vendorDelivShare
+              );
+            }
             recordCampaignUsage(camp, covered);
             appliedCampaigns.push({
               campaignId: camp.id,
@@ -499,6 +532,19 @@ export function evaluateCampaignsPure(params: {
 
     if (bestDiscountCampaign) {
       campaignDiscountTotal += bestDiscountCampaign.amount;
+      vendorDiscountByVendorId.set(
+        group.vendorId,
+        (vendorDiscountByVendorId.get(group.vendorId) || 0) + bestDiscountCampaign.amount
+      );
+      const vendorMerchShare = Math.round(
+        bestDiscountCampaign.amount * getVendorFundingRatio(bestDiscountCampaign.camp)
+      );
+      if (vendorMerchShare > 0) {
+        vendorFundedMerchDiscountByVendorId.set(
+          group.vendorId,
+          (vendorFundedMerchDiscountByVendorId.get(group.vendorId) || 0) + vendorMerchShare
+        );
+      }
       recordCampaignUsage(bestDiscountCampaign.camp, bestDiscountCampaign.amount);
       appliedCampaigns.push({
         campaignId: bestDiscountCampaign.camp.id,
@@ -516,16 +562,102 @@ export function evaluateCampaignsPure(params: {
     }
   }
 
+  // Pre-payment integer-kobo fee recalculation on post-discount eligible merchandise subtotals
+  const recalculatedVendorGroups = params.baseQuote.vendorGroups.map((group) => {
+    const merchDiscount = vendorDiscountByVendorId.get(group.vendorId) || 0;
+    const vendorFundedMerch = vendorFundedMerchDiscountByVendorId.get(group.vendorId) || 0;
+    const vendorFundedDeliv = vendorFundedDeliveryByVendorId.get(group.vendorId) || 0;
+    const deliveryCovered = freeDeliveryByVendorId.get(group.vendorId) || 0;
+    const postDiscountEligible = Math.max(0, group.vendorEligibleSubtotal - merchDiscount);
+    const postDiscountEligibleKobo = toKobo(postDiscountEligible);
+    const vFee = calculateVendorServiceFeeKobo({
+      eligibleSubtotalKobo: postDiscountEligibleKobo,
+      rate: group.vendorFeeRate,
+      minFeeKobo: toKobo(group.vendorFeeMinNaira),
+      maxFeeKobo: toKobo(group.vendorFeeCapNaira),
+    });
+    // Deduct strictly the vendor-funded share of merchandise & delivery discounts from vendor proceeds.
+    // Platform-funded subsidies preserve the vendor's full merchandise subtotal minus platform fee.
+    const vendorNetKobo = Math.max(
+      0,
+      toKobo(group.vendorEligibleSubtotal) -
+        toKobo(vendorFundedMerch) -
+        toKobo(vendorFundedDeliv) -
+        vFee.feeKobo
+    );
+    return {
+      ...group,
+      vendorEligibleSubtotal: postDiscountEligible,
+      vendorEligibleSubtotalKobo: postDiscountEligibleKobo,
+      vendorDeliveryFee: Math.max(0, group.vendorDeliveryFee - deliveryCovered),
+      vendor_platform_service_fee: vFee.feeNaira,
+      vendorFeeKobo: vFee.feeKobo,
+      vendorFeeCalculatedBeforeClampKobo: vFee.calculatedBeforeClampKobo,
+      vendorFeeClampApplied: vFee.clampApplied,
+      netVendorPayoutKobo: vendorNetKobo,
+      netVendorPayout: fromKoboRound(vendorNetKobo),
+    };
+  });
+
+  const postDiscountEligibleTotal = recalculatedVendorGroups.reduce(
+    (sum, grp) => sum + grp.vendorEligibleSubtotal,
+    0
+  );
+  const postDiscountEligibleKobo = toKobo(postDiscountEligibleTotal);
+  const cFee = calculateCustomerServiceFeeKobo({
+    eligibleSubtotalKobo: postDiscountEligibleKobo,
+    rate: params.baseQuote.customerFeeRate,
+    minFeeKobo: toKobo(params.baseQuote.customerFeeMinNaira),
+    maxFeeKobo: toKobo(params.baseQuote.customerFeeCapNaira),
+  });
+
+  let allocatedCustFee = 0;
+  for (let i = 0; i < recalculatedVendorGroups.length; i++) {
+    const grp = recalculatedVendorGroups[i];
+    if (i === recalculatedVendorGroups.length - 1) {
+      grp.customerFeeShare = Math.max(0, cFee.feeNaira - allocatedCustFee);
+    } else if (postDiscountEligibleTotal > 0) {
+      const share = Math.round((grp.vendorEligibleSubtotal / postDiscountEligibleTotal) * cFee.feeNaira);
+      grp.customerFeeShare = share;
+      allocatedCustFee += share;
+    } else {
+      grp.customerFeeShare = 0;
+    }
+  }
+
+  const effectiveDeliveryFeeTotal = Math.max(
+    0,
+    params.baseQuote.deliveryFeeTotal - freeDeliverySavingsTotal
+  );
+  const payableBeforeCredits = Math.max(
+    0,
+    postDiscountEligibleTotal +
+      cFee.feeNaira +
+      effectiveDeliveryFeeTotal +
+      (params.baseQuote.customerProcessingShareNaira ?? 0) -
+      (params.baseQuote.platformDiscountNaira ?? 0)
+  );
+
+  const recalculatedQuote: MultiVendorCheckoutQuote = {
+    ...params.baseQuote,
+    vendorGroups: recalculatedVendorGroups,
+    eligibleSubtotalNaira: postDiscountEligibleTotal,
+    eligibleSubtotalKobo: postDiscountEligibleKobo,
+    vendorDiscountNaira: params.baseQuote.vendorDiscountNaira + campaignDiscountTotal,
+    customer_platform_service_fee: cFee.feeNaira,
+    customerFeeKobo: cFee.feeKobo,
+    customerFeeCalculatedBeforeClampKobo: cFee.calculatedBeforeClampKobo,
+    customerFeeClampApplied: cFee.clampApplied,
+    deliveryFeeTotal: effectiveDeliveryFeeTotal,
+    totalAmount: payableBeforeCredits,
+  };
+
   // Available active non-withdrawable credits sorted by soonest expiry
   const validCredits = params.availableCredits
     .filter((c) => c.remainingNaira > 0 && c.expiresAt.getTime() > nowMs)
     .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
 
   const availablePromoCreditsNaira = validCredits.reduce((s, c) => s + c.remainingNaira, 0);
-  const payableBeforeCredits = Math.max(
-    0,
-    params.baseQuote.totalAmount - campaignDiscountTotal - freeDeliverySavingsTotal
-  );
 
   let promoCreditsAppliedNaira = 0;
   const usedCreditIds: Array<{ creditId: string; deductNaira: number }> = [];
@@ -561,6 +693,7 @@ export function evaluateCampaignsPure(params: {
 
   return {
     baseQuote: params.baseQuote,
+    recalculatedQuote,
     campaignDiscountTotal,
     freeDeliverySavingsTotal,
     promoCreditsAppliedNaira,
@@ -640,6 +773,53 @@ export async function createVendorCampaign(params: {
     }
     if (params.vendor.verificationStatus !== 'Approved') {
       throw new HttpDomainError(403, 'Complete vendor onboarding verification before launching storefront campaigns.');
+    }
+  }
+
+  // Validate listing ownership & combo fulfilment compatibility (prevent cross-vendor and misleading mixed-stock combos)
+  const referencedIds = Array.from(
+    new Set([
+      ...(params.input.eligibleListingIds || []),
+      ...(params.input.comboItems || []).map((ci) => ci.listingId),
+    ].filter(Boolean))
+  );
+  if (referencedIds.length > 0) {
+    const dbListings = await db
+      .select({
+        id: listingsTable.id,
+        vendorId: listingsTable.vendorId,
+        availabilityType: listingsTable.availabilityType,
+      })
+      .from(listingsTable)
+      .where(inArray(listingsTable.id, referencedIds));
+    const foundById = new Map(dbListings.map((row) => [row.id, row]));
+
+    if (!params.actorIsStaffAdmin) {
+      for (const lid of referencedIds) {
+        const found = foundById.get(lid);
+        if (!found) {
+          throw new HttpDomainError(404, `Referenced listing "${lid}" was not found.`);
+        }
+        if (found.vendorId !== params.vendor.id) {
+          throw new HttpDomainError(
+            403,
+            'Forbidden: Campaigns and combo deals can only include listings owned by your store.'
+          );
+        }
+      }
+    }
+
+    if (params.input.campaignType === 'combo_deal' && (params.input.comboItems || []).length > 1) {
+      const availTypes = new Set(
+        (params.input.comboItems || [])
+          .map((ci) => foundById.get(ci.listingId)?.availabilityType || 'ready_stock')
+      );
+      if (availTypes.size > 1) {
+        throw new HttpDomainError(
+          400,
+          'Combo deals cannot mix Ready for Delivery and Pre-order items in one bundle promise. Create separate compatible bundles instead.'
+        );
+      }
     }
   }
 

@@ -6,6 +6,9 @@ export type DefaultCategoryId =
   | 'audio'
   | 'gaming'
   | 'cameras'
+  | 'monitors'
+  | 'networking'
+  | 'storage'
   | 'computer_accessories'
   | 'accessories';
 
@@ -241,6 +244,10 @@ export interface BundleItemSummary {
   title: string;
   image: string;
   price: number;
+  category?: Category;
+  brand?: string;
+  model?: string;
+  specs?: Record<string, string>;
 }
 
 
@@ -347,6 +354,7 @@ export interface DeviceListing {
   conditionReport: PhoneConditionReport | LaptopConditionReport;
   repairHistory: RepairItem[];
   warrantyDays: number;
+  warrantyMonths?: number;
   warrantyPolicyNotes: string;
   deliveryFee: number;
   freeDeliveryEligible: boolean;
@@ -362,6 +370,18 @@ export interface DeviceListing {
   connectivity?: string;
   edition?: string;
   vendorSpecsOverride?: Record<string, string>;
+  hardwareModelNumber?: string;
+  applePartNumber?: string;
+  regionalVersionLabel?: string;
+  regionalIdSource?: string;
+  batteryCycleCount?: number | null;
+  batteryCycleCountStatus?: 'available' | 'not_available' | 'not_disclosed';
+  batteryCycleCountSource?: string;
+  unitChecklist?: Record<string, unknown>;
+  vendorPhotoAuthenticityConfirmed?: boolean;
+  cameraShutterCount?: number | null;
+  subcategorySpecs?: Record<string, unknown>;
+  deviceClassification?: 'standard_preowned' | 'customised_converted' | string;
   recentInventoryAuditLogs?: Array<{
     id: string;
     action: string;
@@ -392,6 +412,14 @@ export interface DeviceListing {
   modelReviewCount?: number;
   colorSwatches?: ProductColorSwatch[];
   bundleItems?: BundleItemSummary[];
+  accessoriesIncluded?: string[];
+  allowSoldOutSelection?: boolean;
+  availabilityType?: 'ready_stock' | 'preorder' | string;
+  conditionType?: 'new' | 'open_box' | 'pre_owned' | 'refurbished' | 'repaired' | 'for_parts' | string;
+  listingStatus?: 'active' | 'paused' | 'draft' | 'sold' | 'archived' | string;
+  archivedAt?: string | null;
+  categoryAttributes?: Record<string, unknown>;
+  preorderMeta?: Record<string, unknown> | null;
 }
 
 export interface VendorPromotion {
@@ -455,10 +483,26 @@ export interface PayoutBankAccount {
 
 export interface VendorSocialLink {
   id: string;
-  platform: 'Instagram' | 'Facebook' | 'TikTok' | 'X (Twitter)' | 'Website' | 'LinkedIn';
+  platform:
+    | 'Instagram'
+    | 'Facebook'
+    | 'TikTok'
+    | 'X'
+    | 'X (Twitter)'
+    | 'Website'
+    | 'LinkedIn'
+    | 'YouTube';
   handleOrUrl: string;
   normalizedUrl: string;
+  handle?: string;
+  submittedValue?: string;
+  submittedAt?: string;
   verified?: boolean;
+  verificationStatus?: 'pending' | 'verified' | 'unable_to_verify';
+  verifiedStatus?: 'pending' | 'verified' | 'unable_to_verify' | 'flagged';
+  verifiedByUid?: string | null;
+  verifiedAt?: string | null;
+  reviewNote?: string | null;
 }
 
 export interface AlternativeRecipient {
@@ -673,6 +717,10 @@ export interface VendorStorefront {
   isSuspended?: boolean;
   warrantyPolicy: string;
   deliveryPolicy: string;
+  tagline?: string;
+  bio?: string;
+  originVerified?: boolean;
+  joinedAt?: string;
   offersPickup?: boolean;
   pickupLocation?: string;
   pickupInstructions?: string;
@@ -694,6 +742,30 @@ export interface VendorStorefront {
   warrantyExclusions?: string | null;
   warrantyClaimProcess?: string | null;
   warrantyCommitmentConfirmed?: boolean;
+  bachsAccountId?: string | null;
+  bachsOnboardingStatus?: 'not_started' | 'pending' | 'restricted' | 'enabled';
+  bachsTransfersEnabled?: boolean;
+  bachsPayoutsEnabled?: boolean;
+  bachsPayoutDestinationId?: string | null;
+  bachsRequirementsDue?: string[];
+  payoutSchedule?: 'daily_batch' | 'manual';
+  reserveBalanceNaira?: number;
+  city?: string;
+  storefrontBannerFileId?: string | null;
+  storefrontLogoFileId?: string | null;
+  publicStorefrontSettings?: {
+    showCityStateOnly?: boolean;
+    tagline?: string;
+    openingHours?: string;
+    pickupAvailable?: boolean;
+  };
+  operatingModel?: 'available_for_delivery' | 'preorder_sourcing' | 'hybrid' | string;
+  country?: string;
+  jurisdictionType?: 'local_nigeria' | 'international' | string;
+  preorderEnabled?: boolean;
+  preorderApprovedAt?: string | null;
+  preorderMaxExposureNaira?: number;
+  sourcingRegions?: string[];
 }
 
 export interface CustomerAddress {
@@ -712,6 +784,7 @@ export interface CartItem {
   id?: string;
   listing: DeviceListing;
   selectedVariation?: ProductVariation;
+  selectedUnitId?: string;
   quantity: number;
   selectedAccessories?: AccessoryItem[];
   includedFreeGift?: FreeGiftPromotion;
@@ -748,6 +821,7 @@ export interface OrderEvent {
   title: string;
   time: string;
   done: boolean;
+  description?: string;
 }
 
 export type DispatchStatus =
@@ -856,8 +930,16 @@ export interface ParentOrderRecord {
   id: string;
   parentOrderNumber: string;
   transactionNumber: string;
+  paymentProvider?: 'bachs' | 'legacy_paystack' | 'demo';
   paymentProviderRef?: string;
-  paymentStatus: 'Paid (Demo Verified)' | 'Paid (Paystack Verified)' | 'Pending' | 'Failed' | 'Refunded';
+  paymentStatus:
+    | 'Paid (Demo Verified)'
+    | 'Paid (Bachs Verified)'
+    | 'Paid (Paystack Verified)'
+    | 'Pending'
+    | 'Failed'
+    | 'Refunded';
+  paymentState?: string;
   isDemoTransaction: boolean;
   buyerId: string;
   orderOwnerId?: string;
@@ -881,8 +963,32 @@ export interface ParentOrderRecord {
   vendorCount: number;
   totalItemsCount: number;
   subtotalAmount: number;
+  eligibleSubtotalNaira?: number;
+  eligibleSubtotalKobo?: number;
+  vendorDiscountNaira?: number;
+  platformDiscountNaira?: number;
   customerFeeRate: number;
   customer_platform_service_fee: number;
+  customerFeeKobo?: number;
+  customerFeeCalculatedBeforeClampKobo?: number;
+  customerFeeClampApplied?: 'none' | 'min' | 'max';
+  customerFeeMinNairaSnapshot?: number;
+  customerFeeCapNairaSnapshot?: number;
+  customerProcessingSharePct?: number;
+  customerProcessingShareNaira?: number;
+  vendorProcessingSharePct?: number;
+  vendorProcessingShareNaira?: number;
+  urplugProcessingSharePct?: number;
+  urplugProcessingShareNaira?: number;
+  feeConfigVersion?: string;
+  feeConfigSnapshotJson?: Record<string, unknown>;
+  ninThresholdNairaSnapshot?: number;
+  expectedPayerType?: 'self' | 'someone_else';
+  declaredPayerName?: string;
+  bachsCustomerName?: string;
+  bachsSenderName?: string | null;
+  customerDisplayNameSnapshot?: string;
+  customerVerifiedLegalNameSnapshot?: string;
   deliveryFeeTotal: number;
   actualDeliveryCostTotal?: number;
   deliverySubsidyTotal?: number;
@@ -915,6 +1021,7 @@ export interface Order {
     selectedVariation?: ProductVariation;
     quantity?: number;
     selectedAccessories?: AccessoryItem[];
+    selectedUnitId?: string;
     includedFreeGift?: FreeGiftPromotion;
     unitPriceSnapshot?: number;
     conditionSummarySnapshot?: string;
@@ -929,6 +1036,10 @@ export interface Order {
   buyerPhone: string;
   payerInfo?: PayerInfoRecord;
   thirdPartyPayer?: ThirdPartyPayerDeclaration;
+  expectedPayerType?: 'self' | 'someone_else';
+  declaredPayerName?: string;
+  bachsCustomerName?: string;
+  bachsSenderName?: string | null;
   isGift?: boolean;
   giftDetails?: GiftOrderDetails;
   deliveryMethod?: DeliveryMethod;
@@ -964,10 +1075,30 @@ export interface Order {
   itemPrice: number;
   accessoriesPrice?: number;
   feeBaseAmount?: number;
+  eligibleSubtotalNaira?: number;
+  eligibleSubtotalKobo?: number;
+  vendorDiscountNaira?: number;
+  platformDiscountNaira?: number;
   customerFeeRate?: number;
   customer_platform_service_fee?: number;
+  customerFeeKobo?: number;
+  customerFeeCalculatedBeforeClampKobo?: number;
+  customerFeeClampApplied?: 'none' | 'min' | 'max';
   vendorFeeRate?: number;
   vendor_platform_service_fee?: number;
+  vendorFeeKobo?: number;
+  vendorFeeCalculatedBeforeClampKobo?: number;
+  vendorFeeClampApplied?: 'none' | 'min' | 'max';
+  vendorFeeMinNairaSnapshot?: number;
+  vendorFeeCapNairaSnapshot?: number;
+  netVendorPayout?: number;
+  netVendorPayoutKobo?: number;
+  customerProcessingShareNaira?: number;
+  vendorProcessingShareNaira?: number;
+  urplugProcessingShareNaira?: number;
+  feeConfigVersion?: string;
+  feeConfigSnapshotJson?: Record<string, unknown>;
+  ninThresholdNairaSnapshot?: number;
   paymentProviderFeeRecorded?: number;
   buyerServiceCharge: number;
   deliveryFee: number;
@@ -980,7 +1111,15 @@ export interface Order {
   deliveryQuote?: number;
   deliveryPaymentStatus?: string;
   totalAmount: number;
-  paymentStatus: 'Paid (Escrow Secured)' | 'Paid (Demo Verified)' | 'Pending' | 'Failed' | 'Refunded';
+  paymentStatus:
+    | 'Paid (Escrow Secured)'
+    | 'Paid (Bachs Verified)'
+    | 'Paid (Demo Verified)'
+    | 'Pending'
+    | 'Failed'
+    | 'Refunded';
+  payoutStatus?: string;
+  paymentReleasedAt?: string;
   fulfillmentStatus: OrderStatus;
   trackingNumber: string;
   courierName: string;
@@ -1003,6 +1142,21 @@ export interface Order {
   recipientConfirmedReceipt?: boolean;
   refundTargetSummary?: string;
   isReviewed?: boolean;
+  fulfillmentType?: 'ready_stock' | 'preorder' | string;
+  preorderStage?: string | null;
+  preorderSourcingStatus?: string | null;
+  estimatedDeliveryStart?: string | null;
+  estimatedDeliveryEnd?: string | null;
+  originalEstimatedDeliveryStart?: string | null;
+  originalEstimatedDeliveryEnd?: string | null;
+  fulfillmentGroupId?: string | null;
+  shipmentNumber?: number;
+  sourcingMode?: 'local_nigeria' | 'international' | string | null;
+  isActionRequired?: boolean;
+  receiptConfirmedAt?: string | null;
+  receiptConfirmationMethod?: 'otp_verified' | 'buyer_confirmed' | 'admin_override' | string | null;
+  delayCount?: number;
+  preorderPolicyVersionAccepted?: string | null;
 }
 
 export interface ChatMessage {
@@ -1243,6 +1397,7 @@ export interface ListingFilters {
   batteryFilter?: 'all' | 'original' | 'replaced';
   screenFilter?: 'all' | 'original' | 'replaced';
   originReviewedOnly?: boolean;
+  availability?: 'all' | 'ready_stock' | 'preorder';
   sortBy?:
     | 'recommended'
     | 'price_asc'
@@ -1269,10 +1424,18 @@ export interface PaymentHold {
   variationInfo?: string;
   grossAmount: number;
   amount?: number;
+  eligibleSubtotalNaira?: number;
+  eligibleSubtotalKobo?: number;
   platformFeeBuyer: number;
   platformFeeVendor: number;
   customer_platform_service_fee?: number;
   vendor_platform_service_fee?: number;
+  customerFeeKobo?: number;
+  vendorFeeKobo?: number;
+  vendorFeeCalculatedBeforeClampKobo?: number;
+  vendorFeeClampApplied?: 'none' | 'min' | 'max';
+  vendorFeeMinNairaSnapshot?: number;
+  vendorFeeCapNairaSnapshot?: number;
   customerFeeRate?: number;
   vendorFeeRate?: number;
   deliveryFeeAllocated?: number;
@@ -1281,6 +1444,7 @@ export interface PaymentHold {
   feeAdjustmentAmount?: number;
   serviceFee?: number;
   netVendorPayout: number;
+  netVendorPayoutKobo?: number;
   netPayout?: number;
   paymentReceivedAt: string;
   createdAt?: string;
@@ -1289,6 +1453,8 @@ export interface PaymentHold {
   inspectionExpiresAt?: string;
   remainingSeconds: number;
   remainingInspectionSeconds?: number;
+  feeConfigSnapshotJson?: Record<string, unknown>;
+  ninThresholdNairaSnapshot?: number | null;
   status:
     | 'Payment Received'
     | 'Preparing Order'
@@ -1297,11 +1463,26 @@ export interface PaymentHold {
     | 'Inspection Period Active'
     | 'Dispute Opened'
     | 'Payment Approved for Release'
+    | 'Payout Processing'
     | 'Settled'
     | 'Refunded';
   disputeId?: string;
   isDisputed: boolean;
   disputeReason?: string;
+  paymentProvider?: 'bachs' | 'legacy_paystack' | 'demo';
+  bachsProcessingFeeNaira?: number;
+  customerProcessingShareNaira?: number;
+  urplugProcessingShareNaira?: number;
+  vendorProcessingShareNaira?: number;
+  feeConfigVersion?: string;
+  payoutFeeNaira?: number;
+  payoutFeeBearer?: 'vendor' | 'platform' | 'shared';
+  reserveHeldNaira?: number;
+  negativeLiabilityNaira?: number;
+  bachsTransferId?: string | null;
+  bachsPayoutId?: string | null;
+  payoutBatchId?: string | null;
+  releaseEligibleAt?: string | null;
 }
 
 export type DisputeStatus =
@@ -1428,17 +1609,214 @@ export interface AuditLogEntry {
 }
 
 export interface PlatformFeeConfig {
-  customerFeeRate: number; // Max 0.005 (0.5%)
-  vendorFeeRate: number; // Max 0.01 (1.0%)
-  maxCustomerFeeRate: number; // Hard ceiling 0.005
-  maxVendorFeeRate: number; // Hard ceiling 0.01
+  customerFeeRate: number; // Default 0.003 (0.3%), max 0.003
+  vendorFeeRate: number; // Default 0.005 (0.5%), max 0.005
+  customerFeeMinNaira?: number; // Default ₦500 per checkout order
+  vendorFeeMinNaira?: number; // Default ₦500 per vendor sub-order
+  customerFeeCapNaira?: number; // Default & max ₦1,200 per checkout order
+  vendorFeeCapNaira?: number; // Default & max ₦1,800 per vendor sub-order
+  maxCustomerFeeRate: number; // Hard ceiling 0.003
+  maxVendorFeeRate: number; // Hard ceiling 0.005
+  deliveryCapNaira?: number; // Hard ceiling ₦3,500 per checkout order
+  processingFeeSplit?: '50_50' | 'vendor' | 'platform' | 'three_party_configurable';
+  customerProcessingSharePct?: number; // 0..100
+  vendorProcessingSharePct?: number; // 0..100
+  urplugProcessingSharePct?: number; // 0..100
+  processingSplitConfigured?: boolean;
+  processingSplitApproved?: boolean;
+  processingSplitApprovedBy?: string;
+  processingSplitApprovedAt?: string;
+  version?: string;
+  payoutFeeNaira?: number;
+  payoutFeeBearer?: 'vendor' | 'platform' | 'shared';
   promotionalLabel?: string;
   effectiveDate: string;
   expiryDate?: string;
   eligibilityRules: string;
   vendorSpecificRates: Record<string, number>;
+  reason?: string;
   updatedAt: string;
   updatedBy: string;
+}
+
+export type NinStatusType =
+  | 'not_started'
+  | 'not_configured'
+  | 'pending'
+  | 'verified'
+  | 'failed'
+  | 'mismatch'
+  | 'temporarily_unavailable'
+  | 'manual_review';
+
+export interface NinThresholdConfig {
+  thresholdNaira: number; // Default 1_000_000
+  enabled: boolean;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface PayerDeclaration {
+  expectedPayerType: 'self' | 'someone_else';
+  declaredPayerName?: string;
+}
+
+export interface CatalogueModelDto {
+  id: string;
+  brand: string;
+  model: string;
+  modelNumber?: string | null;
+  category: Category;
+  subcategory?: string | null;
+  modelYear?: number | null;
+  screenSize?: string;
+  operatingSystem?: string;
+  storageOptions: string[];
+  ramOptions: string[];
+  caseSizeOptions?: string[];
+  connectivityOptions?: string[];
+  editionOptions?: string[];
+  colorOptions: ({ name: string; hex: string } | string)[];
+  defaultImage?: string;
+  sampleImages: string[];
+  defaultSpecs?: Record<string, unknown>;
+  specifications?: Record<string, unknown>;
+  specsJson?: Record<string, unknown>;
+  status: 'approved' | 'provisional' | 'rejected' | 'merged' | 'active' | 'pending' | 'archived' | string;
+  isActive?: boolean;
+  submittedByVendorId?: string | null;
+  submittedByVendorName?: string | null;
+  submittedByUid?: string | null;
+  sourceRequestId?: string | null;
+  mergedIntoModelId?: string | null;
+  rejectionReason?: string | null;
+  reviewedByUid?: string | null;
+  reviewedAt?: string | null;
+  associatedListingsCount?: number;
+  createdByUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CatalogueModelRequestDto {
+  id: string;
+  vendorId: string;
+  vendorName?: string;
+  requestedByUid?: string;
+  brand: string;
+  model: string;
+  category: Category;
+  subcategory?: string | null;
+  modelYear?: number | null;
+  specsJson?: Record<string, unknown>;
+  metadataJson?: Record<string, unknown>;
+  notes?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'merged' | string;
+  reviewedByUid?: string | null;
+  reviewNotes?: string | null;
+  approvedCatalogueModelId?: string | null;
+  approvedModelId?: string | null;
+  provisionalModelId?: string | null;
+  mergedIntoModelId?: string | null;
+  reviewHistory?: Array<Record<string, unknown>>;
+  createdAt: string;
+  updatedAt?: string;
+  reviewedAt?: string | null;
+}
+
+export interface DeviceUnitRecord {
+  id: string;
+  listingId: string;
+  variationId?: string | null;
+  vendorId: string;
+  catalogueModelId?: string | null;
+  imeiLast4?: string | null;
+  imeiMasked?: string;
+  hardwareModelNumber?: string | null;
+  applePartNumber?: string | null;
+  regionalVersionLabel?: string | null;
+  regionalIdSource?: string | null;
+  cosmeticGrade: string;
+  batteryHealthPercent?: number | null;
+  batteryCycles?: number | null;
+  batteryCycleCount?: number | null;
+  batteryCycleCountStatus?: 'available' | 'not_available' | 'not_disclosed' | string;
+  batteryCycleCountSource?: string | null;
+  cameraShutterCount?: number | null;
+  warrantyMonths?: number | null;
+  deviceClassification?: 'foreign_used_unopened' | 'foreign_used_opened_or_repaired' | 'brand_new' | 'standard_preowned' | 'customised_converted' | string;
+  repairedMotherboard?: boolean;
+  replacedPartsList?: string[];
+  hasDefects?: boolean;
+  defectNotes?: string | null;
+  unitNotes?: string | null;
+  conditionReport: Record<string, unknown>;
+  unitChecklist?: Record<string, unknown>;
+  subcategorySpecs?: Record<string, unknown>;
+  vendorPhotoAuthenticityConfirmed?: boolean;
+  disclosedFaults: string[];
+  unitPriceNaira?: number | null;
+  unitStatus: 'available' | 'reserved' | 'sold' | 'archived' | string;
+  reservedOrderId?: string | null;
+  reservedUntil?: string | null;
+  soldOrderId?: string | null;
+  photoUrls?: {
+    front?: string;
+    back?: string;
+    sides?: string;
+    defect?: string;
+    extras?: string[];
+    ordered?: string[];
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AiDescriptionResult {
+  logId?: string;
+  source: 'template' | 'gemini' | 'cached';
+  cached?: boolean;
+  model?: string;
+  modelId?: string;
+  title?: string;
+  plainText: string;
+  description: string;
+  summary: string;
+  highlights: string[];
+  structuredDescription: StructuredDescription;
+  thingsToKnow: string[];
+  disclaimer: string;
+  approved?: boolean;
+  usage?: {
+    promptTokens: number;
+    completionTokens: number;
+    estimatedCostUsd: number;
+    monthlyUsed: number;
+    monthlyQuota: number;
+  };
+  requiresVendorApproval: boolean;
+}
+
+export interface BrandConfigDto {
+  brandName: string;
+  legalEntityName: string;
+  domain: string;
+  canonicalUrl: string;
+  supportEmail: string;
+  contactPhone: string;
+  socialHandle: string;
+  tagline: string;
+  attribution: string;
+  registeredAddress: string;
+  socialLinks: {
+    instagram?: string;
+    x?: string;
+    tiktok?: string;
+    facebook?: string;
+    linkedin?: string;
+  };
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface FeeChangeAuditRecord {
@@ -1450,6 +1828,10 @@ export interface FeeChangeAuditRecord {
   vendorName?: string;
   previousRate: number;
   newRate: number;
+  previousMinNaira?: number;
+  newMinNaira?: number;
+  previousCapNaira?: number;
+  newCapNaira?: number;
   effectiveDate: string;
   reason: string;
 }
@@ -1581,8 +1963,10 @@ export interface BlockRecord {
 }
 
 export interface MarketplaceState {
+  brandConfig?: BrandConfigDto;
   platformConfig: PlatformConfig;
   feeConfig?: PlatformFeeConfig;
+  ninThresholdConfig?: NinThresholdConfig;
   feeAuditLog?: FeeChangeAuditRecord[];
   deliveryConfig?: DeliveryConfig;
   warrantyConfig?: WarrantyPolicyConfig;
@@ -1840,4 +2224,137 @@ export interface CustomiseRequestDto {
   updatedAt: string;
 }
 
+export interface VendorReserveDto {
+  id: string;
+  vendorId: string;
+  reserveType: 'rolling' | 'fixed_hold' | 'negative_liability' | string;
+  amountNaira: number;
+  remainingNaira: number;
+  reason: string;
+  status: 'active' | 'released' | 'offset' | string;
+  releaseAt: string | null;
+  createdByUid: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
+export interface VendorPayoutItemDto {
+  id: string;
+  batchId: string;
+  vendorId: string;
+  bachsAccountId?: string | null;
+  bachsTransferId?: string | null;
+  bachsPayoutId?: string | null;
+  holdIds: string[];
+  grossAmountNaira: number;
+  commissionNaira: number;
+  processingShareNaira: number;
+  payoutFeeNaira: number;
+  reserveDeductedNaira: number;
+  negativeOffsetNaira: number;
+  netPayoutNaira: number;
+  status: 'pending' | 'transfer_submitted' | 'payout_submitted' | 'paid' | 'failed' | string;
+  failureReason?: string | null;
+  idempotencyKey: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PayoutBatchDto {
+  id: string;
+  batchDate: string;
+  status: 'scheduled' | 'processing' | 'completed' | 'partial_failed' | 'failed' | string;
+  totalOrdersCount: number;
+  totalGrossNaira: number;
+  totalPayoutNaira: number;
+  totalPayoutFeeNaira: number;
+  triggeredByUid: string;
+  notes?: string | null;
+  isDemo: boolean;
+  environment: string;
+  createdAt: string;
+  completedAt: string | null;
+  items: VendorPayoutItemDto[];
+}
+
+export interface VendorPayoutSummaryDto {
+  payoutSchedule: string;
+  payoutFeeNaira: number;
+  payoutFeeBearer: 'vendor' | 'platform' | 'shared';
+  processingFeePolicy: string;
+  activeReserveNaira: number;
+  negativeLiabilityNaira: number;
+  eligibleForNextBatchNaira?: number;
+  totalPendingPayoutNaira?: number;
+  reserves: VendorReserveDto[];
+  payoutItems: VendorPayoutItemDto[];
+}
+
+export interface EditorialCategoryDto {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  articleCount?: number;
+}
+
+export interface EditorialAuthorDto {
+  id: string;
+  slug: string;
+  name: string;
+  roleTitle: string;
+  bio?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface EditorialTocItem {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
+export interface EditorialFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface EditorialCitationItem {
+  label: string;
+  url: string;
+}
+
+export interface EditorialArticleDto {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle?: string | null;
+  excerpt: string;
+  contentHtml: string;
+  tableOfContents: EditorialTocItem[];
+  faqItems: EditorialFaqItem[];
+  citations: EditorialCitationItem[];
+  categoryId: string;
+  category?: EditorialCategoryDto | null;
+  authorId: string;
+  author?: EditorialAuthorDto | null;
+  tags: string[];
+  relatedCategorySlugs: string[];
+  relatedListingIds: string[];
+  featuredImage: string;
+  featuredImageAlt: string;
+  seoTitle?: string | null;
+  metaDescription?: string | null;
+  canonicalUrl?: string | null;
+  readingTimeMinutes: number;
+  status: 'draft' | 'published' | 'archived';
+  isFeatured: boolean;
+  showOnHomepage: boolean;
+  homepageOrder: number;
+  publishedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdByUid?: string | null;
+  updatedByUid?: string | null;
+}

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { pool } from '../db/index.ts';
 
 interface RateLimitBucket {
   count: number;
@@ -8,7 +9,7 @@ interface RateLimitBucket {
 
 const store = new Map<string, RateLimitBucket>();
 
-// Periodically prune expired buckets to keep memory bounded
+// Periodically prune expired in-memory fallback buckets to keep memory bounded
 setInterval(() => {
   const now = Date.now();
   for (const [k, v] of store.entries()) {
@@ -19,10 +20,8 @@ setInterval(() => {
 }, 5 * 60_000).unref();
 
 export function extractClientIp(req: Request): string {
-  const forwarded = req.header('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim() || req.ip || 'unknown';
-  }
+  // Express computes req.ip safely using the configured `trust proxy` hop count,
+  // avoiding trivial spoofing via client-supplied X-Forwarded-For headers.
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
@@ -61,6 +60,62 @@ export function checkSlidingRateLimit(
   };
 }
 
+/**
+ * Concurrency-safe, multi-instance PostgreSQL rate limiter.
+ * Uses an atomic INSERT ... ON CONFLICT DO UPDATE on `rate_limit_buckets`.
+ */
+export async function checkPgRateLimit(
+  key: string,
+  maxRequests = 45,
+  windowMs = 60_000
+): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds: number; backend: 'postgres' | 'memory_fallback' }> {
+  const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
+  try {
+    const res = await pool.query<{ count: number; reset_at: Date }>(
+      `
+        INSERT INTO rate_limit_buckets (key, count, reset_at, updated_at)
+        VALUES ($1, 1, NOW() + ($2 || ' seconds')::interval, NOW())
+        ON CONFLICT (key) DO UPDATE SET
+          count = CASE
+            WHEN rate_limit_buckets.reset_at <= NOW() THEN 1
+            ELSE rate_limit_buckets.count + 1
+          END,
+          reset_at = CASE
+            WHEN rate_limit_buckets.reset_at <= NOW() THEN NOW() + ($2 || ' seconds')::interval
+            ELSE rate_limit_buckets.reset_at
+          END,
+          updated_at = NOW()
+        RETURNING count, reset_at
+      `,
+      [key, String(windowSec)]
+    );
+    const row = res.rows[0];
+    const count = Number(row?.count || 1);
+    const resetAtMs = row?.reset_at ? new Date(row.reset_at).getTime() : Date.now() + windowMs;
+    const retryAfterSeconds = Math.max(1, Math.ceil((resetAtMs - Date.now()) / 1000));
+    const allowed = count <= maxRequests;
+    return {
+      allowed,
+      remaining: Math.max(0, maxRequests - count),
+      retryAfterSeconds,
+      backend: 'postgres',
+    };
+  } catch (err) {
+    console.warn('[RateLimit] PostgreSQL limiter unavailable, falling back to process memory:', (err as Error)?.message);
+    const fallback = checkSlidingRateLimit(key, maxRequests, windowMs);
+    return { ...fallback, backend: 'memory_fallback' };
+  }
+}
+
+export async function pruneExpiredPgRateLimits(): Promise<number> {
+  try {
+    const res = await pool.query(`DELETE FROM rate_limit_buckets WHERE reset_at < NOW()`);
+    return res.rowCount || 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function rateLimitMiddleware(options: {
   keyPrefix: string;
   maxRequests: number;
@@ -68,10 +123,10 @@ export function rateLimitMiddleware(options: {
   keyFn?: (req: Request) => string;
   message?: string;
 }) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     const keyPart = options.keyFn ? options.keyFn(req) : extractClientIp(req);
     const key = `${options.keyPrefix}:${keyPart}`;
-    const result = checkSlidingRateLimit(key, options.maxRequests, options.windowMs);
+    const result = await checkPgRateLimit(key, options.maxRequests, options.windowMs);
     if (!result.allowed) {
       res.setHeader('Retry-After', String(result.retryAfterSeconds));
       res.status(429).json({
@@ -84,3 +139,6 @@ export function rateLimitMiddleware(options: {
     next();
   };
 }
+
+export const pgRateLimitMiddleware = rateLimitMiddleware;
+

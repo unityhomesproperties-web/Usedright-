@@ -21,6 +21,10 @@ export const users = pgTable(
     name: text('name').notNull(),
     phone: text('phone').default(''),
     state: text('state').default('Lagos State'),
+    preferredDeliveryState: text('preferred_delivery_state'),
+    preferredDeliveryCity: text('preferred_delivery_city'),
+    locationSuggestionsEnabled: boolean('location_suggestions_enabled').notNull().default(true),
+    preferredLocationConfirmedAt: timestamp('preferred_location_confirmed_at'),
     role: text('role').notNull().default('buyer'),
     passwordHash: text('password_hash'),
     isSuspended: boolean('is_suspended').notNull().default(false),
@@ -32,7 +36,10 @@ export const users = pgTable(
     phoneVerified: boolean('phone_verified').notNull().default(false),
     primaryContactChannel: text('primary_contact_channel').notNull().default('email'),
     contactOtpHash: text('contact_otp_hash'),
+    contactOtpChannel: text('contact_otp_channel'),
     contactOtpExpiresAt: timestamp('contact_otp_expires_at'),
+    contactOtpAttempts: integer('contact_otp_attempts').notNull().default(0),
+    contactOtpLockedUntil: timestamp('contact_otp_locked_until'),
     birthDay: integer('birth_day'),
     birthMonth: integer('birth_month'),
     birthdayOptIn: boolean('birthday_opt_in').notNull().default(false),
@@ -48,6 +55,9 @@ export const users = pgTable(
     ninEncrypted: text('nin_encrypted'),
     ninRetentionExpiresAt: timestamp('nin_retention_expires_at'),
     ninVerifiedName: text('nin_verified_name'),
+    verifiedLegalName: text('verified_legal_name'),
+    ninMismatchReported: boolean('nin_mismatch_reported').notNull().default(false),
+    ninMismatchNotes: text('nin_mismatch_notes'),
     ninConsentRecordedAt: timestamp('nin_consent_recorded_at'),
     ninVerifiedAt: timestamp('nin_verified_at'),
     ninProviderRef: text('nin_provider_ref'),
@@ -126,7 +136,11 @@ export const vendors = pgTable(
     vendorNumber: text('vendor_number').notNull().unique(),
     ownerUid: text('owner_uid'),
     name: text('name').notNull(),
+    city: text('city').default(''),
     state: text('state').notNull().default('Lagos State'),
+    storefrontBannerFileId: text('storefront_banner_file_id'),
+    storefrontLogoFileId: text('storefront_logo_file_id'),
+    publicStorefrontSettings: jsonb('public_storefront_settings').$type<Record<string, unknown>>().default({}),
     verificationStatus: text('verification_status').notNull().default('Under Review'),
     identityStatus: text('identity_status').notNull().default('Under Review'),
     socialVerificationStatus: text('social_verification_status')
@@ -154,6 +168,26 @@ export const vendors = pgTable(
     warrantyExclusions: text('warranty_exclusions').default('Physical impact damage, water damage, unauthorised third-party repairs, and pre-disclosed listing limitations.'),
     warrantyClaimProcess: text('warranty_claim_process').default('Submit a warranty claim directly inside your UrPlug order within the active warranty period.'),
     warrantyConfirmedAt: timestamp('warranty_confirmed_at'),
+    bachsAccountId: text('bachs_account_id'),
+    bachsOnboardingStatus: text('bachs_onboarding_status').notNull().default('not_started'),
+    bachsTransfersEnabled: boolean('bachs_transfers_enabled').notNull().default(false),
+    bachsPayoutsEnabled: boolean('bachs_payouts_enabled').notNull().default(false),
+    bachsPayoutDestinationId: text('bachs_payout_destination_id'),
+    bachsRequirementsDue: jsonb('bachs_requirements_due').$type<string[]>().notNull().default([]),
+    payoutSchedule: text('payout_schedule').notNull().default('daily_batch'),
+    reserveBalanceNaira: integer('reserve_balance_naira').notNull().default(0),
+    operatingModel: text('operating_model').notNull().default('available_for_delivery'), // available_for_delivery | preorder_sourcing | hybrid
+    country: text('country').notNull().default('Nigeria'),
+    jurisdictionType: text('jurisdiction_type').notNull().default('local_nigeria'), // local_nigeria | international
+    preorderEnabled: boolean('preorder_enabled').notNull().default(false),
+    preorderApprovedAt: timestamp('preorder_approved_at'),
+    preorderApprovedByUid: text('preorder_approved_by_uid'),
+    preorderMaxExposureNaira: integer('preorder_max_exposure_naira').notNull().default(0),
+    sourcingRegions: jsonb('sourcing_regions').$type<string[]>().notNull().default([]),
+    nigerianPartnerName: text('nigerian_partner_name'),
+    requestedOperatingModel: text('requested_operating_model'),
+    operatingModelRequestStatus: text('operating_model_request_status'), // pending | approved | rejected
+    operatingModelRequestNotes: text('operating_model_request_notes'),
     isDemo: boolean('is_demo').notNull().default(false),
     environment: text('environment').notNull().default('development'),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
@@ -265,6 +299,12 @@ export const listings = pgTable(
     customisationSpec: jsonb('customisation_spec').$type<Record<string, unknown>>().default({}),
     disclosedFaults: jsonb('disclosed_faults').$type<string[]>().notNull().default([]),
     conditionReport: jsonb('condition_report').$type<Record<string, unknown>>().notNull(),
+    availabilityType: text('availability_type').notNull().default('ready_stock'), // ready_stock | preorder
+    conditionType: text('condition_type').notNull().default('pre_owned'), // new | open_box | pre_owned | refurbished | repaired | for_parts
+    listingStatus: text('listing_status').notNull().default('active'), // active | paused | draft | sold | archived | pending_review
+    archivedAt: timestamp('archived_at'),
+    preorderMetaJson: jsonb('preorder_meta_json').$type<Record<string, unknown>>(),
+    categoryAttributesJson: jsonb('category_attributes_json').$type<Record<string, unknown>>(),
     isDemo: boolean('is_demo').notNull().default(false),
     environment: text('environment').notNull().default('development'),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
@@ -286,18 +326,58 @@ export const deviceUnits = pgTable(
     vendorId: text('vendor_id')
       .notNull()
       .references(() => vendors.id, { onDelete: 'cascade' }),
+    configurationKey: text('configuration_key'),
+    unitCode: text('unit_code'),
     imeiOrSerialHash: text('imei_or_serial_hash').notNull(),
+    encryptedImei: text('encrypted_imei'),
     imeiLast4: text('imei_last4').notNull().default('0000'),
     storage: text('storage'),
+    ram: text('ram'),
     color: text('color'),
     cosmeticGrade: text('cosmetic_grade').notNull(),
+    unitPriceNaira: integer('unit_price_naira'),
+    batteryHealth: integer('battery_health'),
+    batteryCycles: integer('battery_cycles'),
+    functionalStatus: text('functional_status').notNull().default('Fully Functional'),
+    simLockStatus: text('sim_lock_status').default('Unlocked'),
+    biometricStatus: text('biometric_status').default('Working'),
+    screenOriginality: text('screen_originality').default('Original'),
+    repairHistory: jsonb('repair_history').$type<Array<Record<string, unknown>>>().notNull().default([]),
+    replacedComponents: jsonb('replaced_components').$type<string[]>().notNull().default([]),
+    disclosedFaults: jsonb('disclosed_faults').$type<string[]>().notNull().default([]),
+    unitPhotos: jsonb('unit_photos').$type<string[]>().notNull().default([]),
+    hasActualPhotos: boolean('has_actual_photos').notNull().default(false),
+    conditionReport: jsonb('condition_report').$type<Record<string, unknown>>().default({}),
+    catalogueModelId: text('catalogue_model_id'),
+    hardwareModelNumber: text('hardware_model_number'),
+    applePartNumber: text('apple_part_number'),
+    regionalVersionLabel: text('regional_version_label'),
+    regionalIdSource: text('regional_id_source'),
+    batteryCycleCountStatus: text('battery_cycle_count_status').notNull().default('not_disclosed'),
+    batteryCycleCountSource: text('battery_cycle_count_source'),
+    cameraShutterCount: integer('camera_shutter_count'),
+    warrantyMonths: integer('warranty_months'),
+    unitChecklistJson: jsonb('unit_checklist_json').$type<Record<string, unknown>>().default({}),
+    subcategorySpecsJson: jsonb('subcategory_specs_json').$type<Record<string, unknown>>().default({}),
+    vendorPhotoAuthenticityConfirmed: boolean('vendor_photo_authenticity_confirmed').notNull().default(false),
+    deviceClassification: text('device_classification').notNull().default('standard_preowned'), // standard_preowned | customised_converted
+    repairedMotherboard: boolean('repaired_motherboard').notNull().default(false),
+    replacedPartsList: jsonb('replaced_parts_list').$type<string[]>().notNull().default([]),
+    hasDefects: boolean('has_defects').notNull().default(false),
+    defectNotes: text('defect_notes').default(''),
+    unitNotes: text('unit_notes').default(''),
+    quantityAvailable: integer('quantity_available').notNull().default(1),
     unitStatus: text('unit_status').notNull().default('available'), // available | reserved | sold | archived
+    reservedBySessionRef: text('reserved_by_session_ref'),
+    reservedUntil: timestamp('reserved_until'),
+    allocatedOrderId: text('allocated_order_id'),
     conditionSummary: text('condition_summary').default(''),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (t) => [
     index('idx_device_units_listing_id').on(t.listingId),
+    index('idx_device_units_listing_status').on(t.listingId, t.unitStatus),
     uniqueIndex('uq_device_units_vendor_imei_hash').on(t.vendorId, t.imeiOrSerialHash),
   ]
 );
@@ -432,8 +512,26 @@ export const parentOrders = pgTable(
     buyerUid: text('buyer_uid').notNull(),
     idempotencyKey: text('idempotency_key').notNull().unique(),
     subtotalAmount: integer('subtotal_amount').notNull().default(0),
-    customerFeeRate: text('customer_fee_rate').notNull().default('0.005'),
+    eligibleSubtotalNaira: integer('eligible_subtotal_naira').notNull().default(0),
+    vendorDiscountNaira: integer('vendor_discount_naira').notNull().default(0),
+    platformDiscountNaira: integer('platform_discount_naira').notNull().default(0),
+    customerFeeRate: text('customer_fee_rate').notNull().default('0.003'),
     customerServiceFee: integer('customer_service_fee').notNull().default(0),
+    customerProcessingSharePct: integer('customer_processing_share_pct').notNull().default(0),
+    customerProcessingShareNaira: integer('customer_processing_share_naira').notNull().default(0),
+    vendorProcessingSharePct: integer('vendor_processing_share_pct').notNull().default(0),
+    vendorProcessingShareNaira: integer('vendor_processing_share_naira').notNull().default(0),
+    urplugProcessingSharePct: integer('urplug_processing_share_pct').notNull().default(0),
+    urplugProcessingShareNaira: integer('urplug_processing_share_naira').notNull().default(0),
+    feeConfigVersion: text('fee_config_version').default('2026.3'),
+    feeConfigSnapshotJson: jsonb('fee_config_snapshot_json').$type<Record<string, unknown>>(),
+    ninThresholdNairaSnapshot: integer('nin_threshold_naira_snapshot').notNull().default(1000000),
+    expectedPayerType: text('expected_payer_type').notNull().default('self'),
+    declaredPayerName: text('declared_payer_name'),
+    bachsCustomerName: text('bachs_customer_name'),
+    bachsSenderName: text('bachs_sender_name'),
+    customerDisplayNameSnapshot: text('customer_display_name_snapshot'),
+    customerVerifiedLegalNameSnapshot: text('customer_verified_legal_name_snapshot'),
     actualDeliveryCost: integer('actual_delivery_cost').notNull().default(0),
     customerDeliveryCharge: integer('customer_delivery_charge').notNull().default(0),
     deliverySubsidy: integer('delivery_subsidy').notNull().default(0),
@@ -482,11 +580,46 @@ export const orders = pgTable(
     deliveryQuote: integer('delivery_quote').notNull().default(0),
     deliveryPaymentStatus: text('delivery_payment_status').notNull().default('paid'),
     deliveryPinHash: text('delivery_pin_hash'),
+    deliveryPinEncrypted: text('delivery_pin_encrypted'),
     deliveryCodeUsedAt: timestamp('delivery_code_used_at'),
     inspectionWindowHours: integer('inspection_window_hours').notNull().default(24),
     inspectionStartedAt: timestamp('inspection_started_at'),
     inspectionExpiresAt: timestamp('inspection_expires_at'),
     disputePaused: boolean('dispute_paused').notNull().default(false),
+    allocatedUnitId: text('allocated_unit_id'),
+    orderSnapshotJson: jsonb('order_snapshot_json').$type<Record<string, unknown>>(),
+    eligibleSubtotalNaira: integer('eligible_subtotal_naira').notNull().default(0),
+    vendorDiscountNaira: integer('vendor_discount_naira').notNull().default(0),
+    platformDiscountNaira: integer('platform_discount_naira').notNull().default(0),
+    customerProcessingShareNaira: integer('customer_processing_share_naira').notNull().default(0),
+    vendorProcessingShareNaira: integer('vendor_processing_share_naira').notNull().default(0),
+    urplugProcessingShareNaira: integer('urplug_processing_share_naira').notNull().default(0),
+    feeConfigVersion: text('fee_config_version').default('2026.3'),
+    feeConfigSnapshotJson: jsonb('fee_config_snapshot_json').$type<Record<string, unknown>>(),
+    ninThresholdNairaSnapshot: integer('nin_threshold_naira_snapshot').notNull().default(1000000),
+    expectedPayerType: text('expected_payer_type').notNull().default('self'),
+    declaredPayerName: text('declared_payer_name'),
+    bachsCustomerName: text('bachs_customer_name'),
+    bachsSenderName: text('bachs_sender_name'),
+    paymentProvider: text('payment_provider').notNull().default('bachs'),
+    paymentState: text('payment_state').notNull().default('pending'),
+    refundStatus: text('refund_status').notNull().default('none'),
+    disputeStatusCol: text('dispute_status').notNull().default('none'),
+    deliveryConfirmedByUid: text('delivery_confirmed_by_uid'),
+    fulfillmentType: text('fulfillment_type').notNull().default('ready_stock'), // ready_stock | preorder
+    preorderStage: text('preorder_stage'),
+    preorderSourcingStatus: text('preorder_sourcing_status'),
+    estimatedDeliveryStart: timestamp('estimated_delivery_start'),
+    estimatedDeliveryEnd: timestamp('estimated_delivery_end'),
+    delayCount: integer('delay_count').notNull().default(0),
+    preorderPolicyVersionAccepted: text('preorder_policy_version_accepted'),
+    fulfillmentGroupId: text('fulfillment_group_id'),
+    originalEstimatedDeliveryStart: timestamp('original_estimated_delivery_start'),
+    originalEstimatedDeliveryEnd: timestamp('original_estimated_delivery_end'),
+    sourcingMode: text('sourcing_mode'),
+    isActionRequired: boolean('is_action_required').notNull().default(false),
+    receiptConfirmedAt: timestamp('receipt_confirmed_at'),
+    receiptConfirmationMethod: text('receipt_confirmation_method'),
     isDemo: boolean('is_demo').notNull().default(false),
     environment: text('environment').notNull().default('development'),
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
@@ -536,6 +669,24 @@ export const paymentSessions = pgTable(
     amount: integer('amount').notNull(),
     currency: text('currency').notNull().default('NGN'),
     status: text('status').notNull().default('initialized'),
+    paymentProvider: text('payment_provider').notNull().default('bachs'),
+    paymentState: text('payment_state').notNull().default('created'),
+    bachsCheckoutId: text('bachs_checkout_id'),
+    bachsPaymentId: text('bachs_payment_id'),
+    bachsProcessingFeeNaira: integer('bachs_processing_fee_naira').notNull().default(0),
+    customerProcessingShareNaira: integer('customer_processing_share_naira').notNull().default(0),
+    urplugProcessingShareNaira: integer('urplug_processing_share_naira').notNull().default(0),
+    vendorProcessingShareNaira: integer('vendor_processing_share_naira').notNull().default(0),
+    estimatedBachsFeeNaira: integer('estimated_bachs_fee_naira').notNull().default(0),
+    actualBachsFeeNaira: integer('actual_bachs_fee_naira'),
+    feeReconciliationDeltaNaira: integer('fee_reconciliation_delta_naira').notNull().default(0),
+    isFeeReconciled: boolean('is_fee_reconciled').notNull().default(false),
+    expectedPayerType: text('expected_payer_type').notNull().default('self'),
+    declaredPayerName: text('declared_payer_name'),
+    bachsCustomerName: text('bachs_customer_name'),
+    bachsSenderName: text('bachs_sender_name'),
+    feeConfigSnapshotJson: jsonb('fee_config_snapshot_json').$type<Record<string, unknown>>(),
+    reservedUnitIds: jsonb('reserved_unit_ids').$type<string[]>().notNull().default([]),
     isDemoTransaction: boolean('is_demo_transaction').notNull().default(false),
     environment: text('environment').notNull().default('development'),
     expiresAt: timestamp('expires_at').notNull(),
@@ -550,7 +701,7 @@ export const paymentWebhookEvents = pgTable(
   'payment_webhook_events',
   {
     id: text('id').primaryKey(),
-    provider: text('provider').notNull().default('paystack'),
+    provider: text('provider').notNull().default('bachs'),
     eventType: text('event_type').notNull(),
     providerEventId: text('provider_event_id').notNull().unique(),
     reference: text('reference'),
@@ -582,6 +733,20 @@ export const paymentHolds = pgTable(
     grossAmount: integer('gross_amount').notNull(),
     netVendorPayout: integer('net_vendor_payout').notNull(),
     vendorFee: integer('vendor_fee').notNull().default(0),
+    paymentProvider: text('payment_provider').notNull().default('bachs'),
+    bachsTransferId: text('bachs_transfer_id'),
+    bachsPayoutId: text('bachs_payout_id'),
+    payoutBatchId: text('payout_batch_id'),
+    bachsProcessingFeeNaira: integer('bachs_processing_fee_naira').notNull().default(0),
+    customerProcessingShareNaira: integer('customer_processing_share_naira').notNull().default(0),
+    urplugProcessingShareNaira: integer('urplug_processing_share_naira').notNull().default(0),
+    vendorProcessingShareNaira: integer('vendor_processing_share_naira').notNull().default(0),
+    feeConfigVersion: text('fee_config_version').default('2026.3'),
+    payoutFeeNaira: integer('payout_fee_naira').notNull().default(0),
+    payoutFeeBearer: text('payout_fee_bearer').notNull().default('vendor'),
+    reserveHeldNaira: integer('reserve_held_naira').notNull().default(0),
+    negativeLiabilityNaira: integer('negative_liability_naira').notNull().default(0),
+    releaseEligibleAt: timestamp('release_eligible_at'),
     status: text('status').notNull(),
     disputePaused: boolean('dispute_paused').notNull().default(false),
     inspectionExpiresAt: timestamp('inspection_expires_at'),
@@ -591,6 +756,80 @@ export const paymentHolds = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (t) => [index('idx_payment_holds_vendor_status').on(t.vendorId, t.status)]
+);
+
+export const payoutBatches = pgTable(
+  'payout_batches',
+  {
+    id: text('id').primaryKey(),
+    batchDate: text('batch_date').notNull(),
+    status: text('status').notNull().default('scheduled'), // scheduled | processing | completed | partial_failed | failed
+    totalOrdersCount: integer('total_orders_count').notNull().default(0),
+    totalGrossNaira: integer('total_gross_naira').notNull().default(0),
+    totalPayoutNaira: integer('total_payout_naira').notNull().default(0),
+    totalPayoutFeeNaira: integer('total_payout_fee_naira').notNull().default(0),
+    triggeredByUid: text('triggered_by_uid').notNull().default('system'),
+    notes: text('notes').default(''),
+    isDemo: boolean('is_demo').notNull().default(false),
+    environment: text('environment').notNull().default('development'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    completedAt: timestamp('completed_at'),
+  },
+  (t) => [index('idx_payout_batches_date_status').on(t.batchDate, t.status)]
+);
+
+export const vendorPayoutItems = pgTable(
+  'vendor_payout_items',
+  {
+    id: text('id').primaryKey(),
+    batchId: text('batch_id')
+      .notNull()
+      .references(() => payoutBatches.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    bachsAccountId: text('bachs_account_id'),
+    bachsTransferId: text('bachs_transfer_id'),
+    bachsPayoutId: text('bachs_payout_id'),
+    holdIds: jsonb('hold_ids').$type<string[]>().notNull().default([]),
+    grossAmountNaira: integer('gross_amount_naira').notNull().default(0),
+    commissionNaira: integer('commission_naira').notNull().default(0),
+    processingShareNaira: integer('processing_share_naira').notNull().default(0),
+    payoutFeeNaira: integer('payout_fee_naira').notNull().default(0),
+    reserveDeductedNaira: integer('reserve_deducted_naira').notNull().default(0),
+    negativeOffsetNaira: integer('negative_offset_naira').notNull().default(0),
+    reserveSnapshotJson: jsonb('reserve_snapshot_json').$type<Record<string, unknown>>(),
+    netPayoutNaira: integer('net_payout_naira').notNull().default(0),
+    status: text('status').notNull().default('pending'), // pending | transfer_submitted | payout_submitted | paid | failed
+    failureReason: text('failure_reason'),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_payout_items_batch').on(t.batchId),
+    index('idx_vendor_payout_items_vendor').on(t.vendorId, t.status),
+  ]
+);
+
+export const vendorReserves = pgTable(
+  'vendor_reserves',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    reserveType: text('reserve_type').notNull().default('rolling'), // rolling | fixed_hold | negative_liability
+    amountNaira: integer('amount_naira').notNull().default(0),
+    remainingNaira: integer('remaining_naira').notNull().default(0),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('active'), // active | released | offset
+    releaseAt: timestamp('release_at'),
+    createdByUid: text('created_by_uid').notNull().default('system'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [index('idx_vendor_reserves_vendor_status').on(t.vendorId, t.status)]
 );
 
 export const ledgerAccounts = pgTable('ledger_accounts', {
@@ -606,10 +845,37 @@ export const ledgerAccounts = pgTable('ledger_accounts', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const ledgerJournals = pgTable(
+  'ledger_journals',
+  {
+    id: text('id').primaryKey(),
+    transactionRef: text('transaction_ref').notNull(),
+    journalType: text('journal_type').notNull(), // order_capture | vendor_settlement | refund | payout_reserve | chargeback | reversal
+    orderId: text('order_id').references(() => orders.id, { onDelete: 'set null' }),
+    parentOrderId: text('parent_order_id').references(() => parentOrders.id, {
+      onDelete: 'set null',
+    }),
+    totalDebitNaira: integer('total_debit_naira').notNull(),
+    totalCreditNaira: integer('total_credit_naira').notNull(),
+    currency: text('currency').notNull().default('NGN'),
+    description: text('description').notNull(),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
+    environment: text('environment').notNull().default('development'),
+    isDemo: boolean('is_demo').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_ledger_journals_tx_ref').on(t.transactionRef),
+    index('idx_ledger_journals_order_id').on(t.orderId),
+    index('idx_ledger_journals_is_demo').on(t.isDemo),
+  ]
+);
+
 export const ledgerEntries = pgTable(
   'ledger_entries',
   {
     id: text('id').primaryKey(),
+    journalId: text('journal_id').references(() => ledgerJournals.id, { onDelete: 'restrict' }),
     transactionRef: text('transaction_ref').notNull(),
     accountId: text('account_id')
       .notNull()
@@ -619,7 +885,7 @@ export const ledgerEntries = pgTable(
       onDelete: 'set null',
     }),
     entryType: text('entry_type').notNull(), // 'debit' | 'credit'
-    category: text('category').notNull(), // order_capture | customer_service_fee | vendor_platform_fee | delivery_subsidy | vendor_settlement | refund
+    category: text('category').notNull(), // order_capture | customer_service_fee | vendor_platform_fee | delivery_subsidy | vendor_settlement | refund | gateway_clearing | payout_fee | reserve_hold | chargeback
     amountNaira: integer('amount_naira').notNull(),
     currency: text('currency').notNull().default('NGN'),
     description: text('description').notNull(),
@@ -630,6 +896,7 @@ export const ledgerEntries = pgTable(
   },
   (t) => [
     index('idx_ledger_entries_account_id').on(t.accountId),
+    index('idx_ledger_entries_journal_id').on(t.journalId),
     index('idx_ledger_entries_order_id').on(t.orderId),
     index('idx_ledger_entries_tx_ref').on(t.transactionRef),
   ]
@@ -1344,6 +1611,12 @@ export const vendorApplications = pgTable(
     businessEmail: text('business_email').notNull(),
     businessPhone: text('business_phone').notNull(),
     authorityConfirmed: boolean('authority_confirmed').notNull().default(true),
+    operatingModel: text('operating_model').notNull().default('available_for_delivery'), // available_for_delivery | preorder_sourcing | hybrid
+    country: text('country').notNull().default('Nigeria'),
+    sourcingRegions: jsonb('sourcing_regions').$type<string[]>().notNull().default([]),
+    nigerianPartnerName: text('nigerian_partner_name'),
+    internalInstagramPrimary: text('internal_instagram_primary').notNull().default(''),
+    internalInstagramSecondary: text('internal_instagram_secondary').notNull().default(''),
     socialLinks: jsonb('social_links')
       .$type<Array<{ platform: string; url: string; handle?: string }>>()
       .notNull()
@@ -1752,6 +2025,809 @@ export const customiseProgressEvents = pgTable(
   (t) => [index('idx_customise_prog_req').on(t.requestId)]
 );
 
+// ==================== CENTRAL CATALOGUE, UNIT PHOTOS & GEMINI AI DESCRIPTION LOGS ====================
 
+export const catalogueModels = pgTable(
+  'catalogue_models',
+  {
+    id: text('id').primaryKey(),
+    category: text('category').notNull(),
+    subcategory: text('subcategory'),
+    brand: text('brand').notNull(),
+    model: text('model').notNull(),
+    modelNumber: text('model_number'),
+    modelYear: integer('model_year'),
+    defaultSpecs: jsonb('default_specs').$type<Record<string, unknown>>().notNull().default({}),
+    specifications: jsonb('specifications').$type<Record<string, unknown>>().notNull().default({}),
+    identifiers: jsonb('identifiers').$type<Record<string, unknown>>().notNull().default({}),
+    storageOptions: jsonb('storage_options').$type<string[]>().notNull().default([]),
+    colorOptions: jsonb('color_options').$type<string[]>().notNull().default([]),
+    ramOptions: jsonb('ram_options').$type<string[]>().notNull().default([]),
+    connectivityOptions: jsonb('connectivity_options').$type<string[]>().notNull().default([]),
+    caseSizeOptions: jsonb('case_size_options').$type<string[]>().notNull().default([]),
+    editionOptions: jsonb('edition_options').$type<string[]>().notNull().default([]),
+    status: text('status').notNull().default('approved'), // approved | provisional | rejected | merged
+    submittedByVendorId: text('submitted_by_vendor_id'),
+    submittedByUid: text('submitted_by_uid'),
+    sourceRequestId: text('source_request_id'),
+    mergedIntoModelId: text('merged_into_model_id'),
+    rejectionReason: text('rejection_reason'),
+    reviewedByUid: text('reviewed_by_uid'),
+    reviewedAt: timestamp('reviewed_at'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdByUid: text('created_by_uid').notNull().default('system'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_catalogue_models_cat_brand').on(t.category, t.brand),
+    uniqueIndex('uq_catalogue_models_cat_brand_model').on(t.category, t.brand, t.model),
+  ]
+);
 
+export const catalogueModelRequests = pgTable(
+  'catalogue_model_requests',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    requestedByUid: text('requested_by_uid').notNull(),
+    category: text('category').notNull(),
+    subcategory: text('subcategory'),
+    brand: text('brand').notNull(),
+    model: text('model').notNull(),
+    modelYear: integer('model_year'),
+    notes: text('notes').default(''),
+    status: text('status').notNull().default('pending'), // pending | approved | rejected | merged
+    reviewedByUid: text('reviewed_by_uid'),
+    reviewNotes: text('review_notes'),
+    approvedCatalogueModelId: text('approved_catalogue_model_id'),
+    provisionalModelId: text('provisional_model_id'),
+    mergedIntoModelId: text('merged_into_model_id'),
+    reviewHistory: jsonb('review_history').$type<Array<Record<string, unknown>>>().notNull().default([]),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_cat_model_req_vendor').on(t.vendorId, t.status),
+    index('idx_cat_model_req_status').on(t.status),
+  ]
+);
 
+export const deviceUnitPhotos = pgTable(
+  'device_unit_photos',
+  {
+    id: text('id').primaryKey(),
+    unitId: text('unit_id')
+      .notNull()
+      .references(() => deviceUnits.id, { onDelete: 'cascade' }),
+    listingId: text('listing_id')
+      .notNull()
+      .references(() => listings.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    photoType: text('photo_type').notNull().default('other'), // front | back | frame | screen_on | defect | other
+    fileAttachmentId: text('file_attachment_id').references(() => fileAttachments.id, {
+      onDelete: 'set null',
+    }),
+    url: text('url').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_device_unit_photos_unit').on(t.unitId),
+    index('idx_device_unit_photos_listing').on(t.listingId),
+  ]
+);
+
+export const aiDescriptionLogs = pgTable(
+  'ai_description_logs',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    requestedByUid: text('requested_by_uid').notNull(),
+    listingId: text('listing_id'),
+    mode: text('mode').notNull().default('generate'), // generate | improve
+    modelId: text('model_id').notNull(),
+    promptHash: text('prompt_hash').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    estimatedCostUsdMicros: integer('estimated_cost_usd_micros').notNull().default(0),
+    status: text('status').notNull().default('success'), // success | fallback_template | error | cached
+    vendorApproved: boolean('vendor_approved').notNull().default(false),
+    approvedAt: timestamp('approved_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_ai_desc_logs_vendor_created').on(t.vendorId, t.createdAt),
+    index('idx_ai_desc_logs_prompt_hash').on(t.promptHash),
+  ]
+);
+
+// ==================== VERIFIED PRODUCT REVIEWS ====================
+
+export const productReviews = pgTable(
+  'product_reviews',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    listingId: text('listing_id')
+      .notNull()
+      .references(() => listings.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    buyerUid: text('buyer_uid').notNull(),
+    buyerName: text('buyer_name').notNull(),
+    rating: integer('rating').notNull(),
+    criteriaRatings: jsonb('criteria_ratings').$type<Record<string, number>>().notNull().default({}),
+    comment: text('comment').notNull(),
+    verifiedPurchase: boolean('verified_purchase').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_product_reviews_listing').on(t.listingId, t.createdAt),
+    uniqueIndex('uq_product_reviews_order_listing_buyer').on(t.orderId, t.listingId, t.buyerUid),
+  ]
+);
+
+// ==================== EDITORIAL GUIDES & INSIGHTS CMS ====================
+
+export const articleCategories = pgTable(
+  'article_categories',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    description: text('description').default(''),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_article_categories_slug').on(t.slug),
+    index('idx_article_categories_sort').on(t.sortOrder),
+  ]
+);
+
+export const articleAuthors = pgTable(
+  'article_authors',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    roleTitle: text('role_title').notNull().default('Editorial Desk'),
+    bio: text('bio').default(''),
+    avatarUrl: text('avatar_url').default('/assets/urplug-icon-192.png'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('uq_article_authors_slug').on(t.slug)]
+);
+
+export const articles = pgTable(
+  'articles',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    subtitle: text('subtitle').default(''),
+    excerpt: text('excerpt').notNull(),
+    contentHtml: text('content_html').notNull(),
+    tableOfContentsJson: jsonb('table_of_contents_json')
+      .$type<Array<{ id: string; text: string; level: 2 | 3 }>>()
+      .notNull()
+      .default([]),
+    faqJson: jsonb('faq_json')
+      .$type<Array<{ question: string; answer: string }>>()
+      .notNull()
+      .default([]),
+    citationsJson: jsonb('citations_json')
+      .$type<Array<{ label: string; url: string }>>()
+      .notNull()
+      .default([]),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => articleCategories.id, { onDelete: 'restrict' }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => articleAuthors.id, { onDelete: 'restrict' }),
+    tagsJson: jsonb('tags_json').$type<string[]>().notNull().default([]),
+    relatedCategorySlugs: jsonb('related_category_slugs').$type<string[]>().notNull().default([]),
+    relatedListingIds: jsonb('related_listing_ids').$type<string[]>().notNull().default([]),
+    featuredImage: text('featured_image').notNull(),
+    featuredImageAlt: text('featured_image_alt').notNull().default('UrPlug guide illustration'),
+    seoTitle: text('seo_title').default(''),
+    metaDescription: text('meta_description').default(''),
+    canonicalUrl: text('canonical_url').default(''),
+    readingTimeMinutes: integer('reading_time_minutes').notNull().default(5),
+    status: text('status').notNull().default('draft'), // draft | published | archived
+    isFeatured: boolean('is_featured').notNull().default(false),
+    showOnHomepage: boolean('show_on_homepage').notNull().default(false),
+    homepageOrder: integer('homepage_order').notNull().default(99),
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    createdByUid: text('created_by_uid').default('system'),
+    updatedByUid: text('updated_by_uid').default('system'),
+  },
+  (t) => [
+    uniqueIndex('uq_articles_slug').on(t.slug),
+    index('idx_articles_status_published').on(t.status, t.publishedAt),
+    index('idx_articles_category').on(t.categoryId, t.status),
+    index('idx_articles_homepage').on(t.status, t.showOnHomepage, t.homepageOrder),
+  ]
+);
+
+// ==================== PHASE 2 SECURITY, FINANCE & OPERATIONS TABLES ====================
+
+export const refundRequests = pgTable(
+  'refund_requests',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    returnCaseId: text('return_case_id'),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    buyerUid: text('buyer_uid').notNull(),
+    method: text('method').notNull().default('manual_bank_transfer'), // bachs_api | manual_bank_transfer
+    status: text('status').notNull().default('pending'), // pending | approved | submitted | completed | failed | rejected
+    amountNaira: integer('amount_naira').notNull(),
+    currency: text('currency').notNull().default('NGN'),
+    reason: text('reason').notNull(),
+    bachsPaymentId: text('bachs_payment_id'),
+    bachsRefundId: text('bachs_refund_id'),
+    providerReference: text('provider_reference'),
+    evidenceFileId: text('evidence_file_id'),
+    evidenceNote: text('evidence_note'),
+    approvalId: text('approval_id'),
+    failureReason: text('failure_reason'),
+    retryCount: integer('retry_count').notNull().default(0),
+    requestedByUid: text('requested_by_uid').notNull(),
+    approvedByUid: text('approved_by_uid'),
+    submittedByUid: text('submitted_by_uid'),
+    completedByUid: text('completed_by_uid'),
+    submittedAt: timestamp('submitted_at'),
+    completedAt: timestamp('completed_at'),
+    isDemo: boolean('is_demo').notNull().default(false),
+    environment: text('environment').notNull().default('development'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_refund_requests_order').on(t.orderId),
+    index('idx_refund_requests_status').on(t.status),
+    index('idx_refund_requests_bachs_refund').on(t.bachsRefundId),
+  ]
+);
+
+export const vendorBankChangeRequests = pgTable(
+  'vendor_bank_change_requests',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    requestedByUid: text('requested_by_uid').notNull(),
+    bankName: text('bank_name').notNull(),
+    bankCode: text('bank_code').notNull(),
+    accountNumberLast4: text('account_number_last4').notNull(),
+    accountNumberEncrypted: text('account_number_encrypted').notNull(),
+    accountName: text('account_name').notNull(),
+    previousBankLast4: text('previous_bank_last4'),
+    status: text('status').notNull().default('cooling_off'), // cooling_off | approved | rejected | active | cancelled
+    stepUpVerified: boolean('step_up_verified').notNull().default(false),
+    stepUpMethod: text('step_up_method').notNull().default('password'),
+    coolingOffEndsAt: timestamp('cooling_off_ends_at').notNull(),
+    approvalId: text('approval_id'),
+    reviewedByUid: text('reviewed_by_uid'),
+    reviewNotes: text('review_notes'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_bank_chg_vendor').on(t.vendorId, t.status),
+    index('idx_vendor_bank_chg_cooling').on(t.coolingOffEndsAt),
+  ]
+);
+
+export const passwordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: text('id').primaryKey(),
+    userUid: text('user_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at').notNull(),
+    usedAt: timestamp('used_at'),
+    requestedIpHash: text('requested_ip_hash'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_pw_reset_user').on(t.userUid),
+    index('idx_pw_reset_expires').on(t.expiresAt),
+  ]
+);
+
+export const rateLimitBuckets = pgTable(
+  'rate_limit_buckets',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull().default(1),
+    resetAt: timestamp('reset_at').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [index('idx_rate_limit_reset_at').on(t.resetAt)]
+);
+
+export const wsAuthTickets = pgTable(
+  'ws_auth_tickets',
+  {
+    id: text('id').primaryKey(),
+    ticketHash: text('ticket_hash').notNull().unique(),
+    userUid: text('user_uid')
+      .notNull()
+      .references(() => users.uid, { onDelete: 'cascade' }),
+    sessionVersion: integer('session_version').notNull().default(1),
+    expiresAt: timestamp('expires_at').notNull(),
+    consumedAt: timestamp('consumed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_ws_auth_tickets_user').on(t.userUid),
+    index('idx_ws_auth_tickets_expires').on(t.expiresAt),
+  ]
+);
+
+// ==================== MULTI-CATEGORY ATTRIBUTES, LISTING HISTORY & UNIVERSAL PREORDER ====================
+
+export const categoryAttributes = pgTable(
+  'category_attributes',
+  {
+    id: text('id').primaryKey(),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    label: text('label').notNull(),
+    fieldType: text('field_type').notNull().default('text'), // text | select | multi_select | number | boolean | textarea | games_list | parts_list
+    optionsJson: jsonb('options_json').$type<string[]>().notNull().default([]),
+    isRequired: boolean('is_required').notNull().default(false),
+    isFilterable: boolean('is_filterable').notNull().default(false),
+    helpText: text('help_text').default(''),
+    groupName: text('group_name').default('Specifications'),
+    displayOrder: integer('display_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_category_attributes_cat_key').on(t.categoryId, t.key),
+    index('idx_category_attributes_cat_order').on(t.categoryId, t.displayOrder),
+  ]
+);
+
+export const listingChangeHistory = pgTable(
+  'listing_change_history',
+  {
+    id: serial('id').primaryKey(),
+    listingId: text('listing_id')
+      .notNull()
+      .references(() => listings.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    changedByUid: text('changed_by_uid').notNull(),
+    changedByRole: text('changed_by_role').notNull().default('vendor'),
+    changeType: text('change_type').notNull(), // price | stock | status | condition | specs | images | preorder | full_edit | archive | restore
+    changedFields: jsonb('changed_fields').$type<string[]>().notNull().default([]),
+    beforeSummary: jsonb('before_summary').$type<Record<string, unknown>>().default({}),
+    afterSummary: jsonb('after_summary').$type<Record<string, unknown>>().default({}),
+    reason: text('reason').default('Vendor listing update'),
+    appliesToFutureOrdersOnly: boolean('applies_to_future_orders_only').notNull().default(true),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_listing_change_hist_listing').on(t.listingId, t.createdAt),
+    index('idx_listing_change_hist_vendor').on(t.vendorId, t.createdAt),
+  ]
+);
+
+export const preorderMilestones = pgTable(
+  'preorder_milestones',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    stage: text('stage').notNull(),
+    status: text('status').notNull().default('completed'), // completed | delayed | failed | disputed | cancelled
+    actorUid: text('actor_uid').notNull(),
+    actorRole: text('actor_role').notNull(),
+    evidenceFileId: text('evidence_file_id').references(() => fileAttachments.id, {
+      onDelete: 'set null',
+    }),
+    customerMessage: text('customer_message').default(''),
+    internalNotes: text('internal_notes').default(''),
+    revisedEtaStart: timestamp('revised_eta_start'),
+    revisedEtaEnd: timestamp('revised_eta_end'),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_preorder_milestones_order').on(t.orderId, t.createdAt),
+    index('idx_preorder_milestones_vendor').on(t.vendorId, t.createdAt),
+  ]
+);
+
+export const fulfilmentGroups = pgTable(
+  'fulfilment_groups',
+  {
+    id: text('id').primaryKey(),
+    parentOrderId: text('parent_order_id').references(() => parentOrders.id, {
+      onDelete: 'cascade',
+    }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    buyerUid: text('buyer_uid').notNull(),
+    shipmentNumber: integer('shipment_number').notNull().default(1),
+    fulfillmentType: text('fulfillment_type').notNull().default('ready_stock'), // ready_stock | preorder
+    sourcingMode: text('sourcing_mode'), // local_nigeria | international | null
+    status: text('status').notNull().default('active'),
+    estimatedDeliveryStart: timestamp('estimated_delivery_start'),
+    estimatedDeliveryEnd: timestamp('estimated_delivery_end'),
+    originalEstimatedDeliveryStart: timestamp('original_estimated_delivery_start'),
+    originalEstimatedDeliveryEnd: timestamp('original_estimated_delivery_end'),
+    deliveryWindowLabel: text('delivery_window_label'),
+    subtotalNaira: integer('subtotal_naira').notNull().default(0),
+    deliveryFeeShareNaira: integer('delivery_fee_share_naira').notNull().default(0),
+    customerFeeShareNaira: integer('customer_fee_share_naira').notNull().default(0),
+    isDemo: boolean('is_demo').notNull().default(false),
+    environment: text('environment').notNull().default('development'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_fulfilment_groups_parent').on(t.parentOrderId),
+    index('idx_fulfilment_groups_vendor').on(t.vendorId, t.fulfillmentType),
+    index('idx_fulfilment_groups_buyer').on(t.buyerUid),
+  ]
+);
+
+export const orderShipmentEvents = pgTable(
+  'order_shipment_events',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    fulfillmentGroupId: text('fulfillment_group_id').references(() => fulfilmentGroups.id, {
+      onDelete: 'set null',
+    }),
+    eventSource: text('event_source').notNull().default('vendor'), // system | vendor | buyer | admin | courier_manual
+    eventType: text('event_type').notNull(),
+    title: text('title').notNull(),
+    description: text('description').default(''),
+    locationLabel: text('location_label'),
+    carrierName: text('carrier_name'),
+    trackingReference: text('tracking_reference'),
+    actorUid: text('actor_uid').notNull(),
+    actorRole: text('actor_role').notNull(),
+    idempotencyKey: text('idempotency_key'),
+    isException: boolean('is_exception').notNull().default(false),
+    isPlatformVerified: boolean('is_platform_verified').notNull().default(false),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().default({}),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_order_shipment_events_order').on(t.orderId, t.createdAt),
+    uniqueIndex('uq_order_shipment_events_idem').on(t.orderId, t.idempotencyKey),
+  ]
+);
+
+export const preorderAlternativeProposals = pgTable(
+  'preorder_alternative_proposals',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    buyerUid: text('buyer_uid').notNull(),
+    status: text('status').notNull().default('pending_customer'), // pending_customer | accepted | rejected | expired | cancelled
+    mismatchReason: text('mismatch_reason').notNull(),
+    originalSpecSummary: text('original_spec_summary').notNull(),
+    proposedTitle: text('proposed_title').notNull(),
+    proposedSpecSummary: text('proposed_spec_summary').notNull(),
+    proposedCondition: text('proposed_condition').notNull(),
+    priceDifferenceNaira: integer('price_difference_naira').notNull().default(0), // negative = cheaper, positive = higher
+    evidenceFileId: text('evidence_file_id').references(() => fileAttachments.id, {
+      onDelete: 'set null',
+    }),
+    proposedByUid: text('proposed_by_uid').notNull(),
+    customerDecisionNotes: text('customer_decision_notes'),
+    decidedByUid: text('decided_by_uid'),
+    decidedAt: timestamp('decided_at'),
+    expiresAt: timestamp('expires_at').notNull(),
+    isDemo: boolean('is_demo').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_preorder_alt_order').on(t.orderId, t.status),
+    index('idx_preorder_alt_buyer').on(t.buyerUid, t.status),
+  ]
+);
+
+export const preorderDelayRecords = pgTable(
+  'preorder_delay_records',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'restrict' }),
+    extensionNumber: integer('extension_number').notNull(),
+    originalEstimatedDeliveryStart: timestamp('original_estimated_delivery_start'),
+    originalEstimatedDeliveryEnd: timestamp('original_estimated_delivery_end'),
+    previousEstimatedDeliveryStart: timestamp('previous_estimated_delivery_start'),
+    previousEstimatedDeliveryEnd: timestamp('previous_estimated_delivery_end'),
+    revisedEstimatedDeliveryStart: timestamp('revised_estimated_delivery_start'),
+    revisedEstimatedDeliveryEnd: timestamp('revised_estimated_delivery_end'),
+    reason: text('reason').notNull(),
+    customerMessage: text('customer_message').notNull(),
+    evidenceFileId: text('evidence_file_id').references(() => fileAttachments.id, {
+      onDelete: 'set null',
+    }),
+    escalatedToAdmin: boolean('escalated_to_admin').notNull().default(false),
+    recordedByUid: text('recorded_by_uid').notNull(),
+    recordedByRole: text('recorded_by_role').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('idx_preorder_delay_order').on(t.orderId, t.extensionNumber)]
+);
+
+export const orderEvidenceRecords = pgTable(
+  'order_evidence_records',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    milestoneId: text('milestone_id'),
+    proposalId: text('proposal_id'),
+    fileAttachmentId: text('file_attachment_id')
+      .notNull()
+      .references(() => fileAttachments.id, { onDelete: 'restrict' }),
+    evidenceKind: text('evidence_kind').notNull(),
+    caption: text('caption').default(''),
+    verificationStatus: text('verification_status').notNull().default('vendor_submitted'), // vendor_submitted | platform_verified | rejected
+    uploadedByUid: text('uploaded_by_uid').notNull(),
+    uploadedByRole: text('uploaded_by_role').notNull(),
+    reviewedByUid: text('reviewed_by_uid'),
+    reviewNotes: text('review_notes'),
+    reviewedAt: timestamp('reviewed_at'),
+    isDemo: boolean('is_demo').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_order_evidence_order').on(t.orderId, t.createdAt),
+    index('idx_order_evidence_status').on(t.verificationStatus),
+  ]
+);
+
+// ==================== VENDOR-MANAGED DELIVERY PRICING SYSTEM ====================
+
+export const vendorDeliveryProfiles = pgTable(
+  'vendor_delivery_profiles',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .unique()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    dispatchCountry: text('dispatch_country').notNull().default('Nigeria'),
+    dispatchState: text('dispatch_state').notNull().default('Lagos State'),
+    dispatchCityOrLga: text('dispatch_city_or_lga').notNull().default('Ikeja'),
+    localAreaKeywords: jsonb('local_area_keywords').$type<string[]>().notNull().default([]),
+    currency: text('currency').notNull().default('NGN'),
+    localDeliveryFeeNaira: integer('local_delivery_fee_naira').notNull().default(2500),
+    sameStateDeliveryFeeNaira: integer('same_state_delivery_fee_naira').notNull().default(3500),
+    defaultInterstateFeeNaira: integer('default_interstate_fee_naira').notNull().default(5000),
+    localEtaMinDays: integer('local_eta_min_days').notNull().default(1),
+    localEtaMaxDays: integer('local_eta_max_days').notNull().default(2),
+    sameStateEtaMinDays: integer('same_state_eta_min_days').notNull().default(1),
+    sameStateEtaMaxDays: integer('same_state_eta_max_days').notNull().default(3),
+    interstateEtaMinDays: integer('interstate_eta_min_days').notNull().default(3),
+    interstateEtaMaxDays: integer('interstate_eta_max_days').notNull().default(6),
+    shippingClassSurchargesJson: jsonb('shipping_class_surcharges_json')
+      .$type<Record<string, number>>()
+      .notNull()
+      .default({}),
+    profileVersion: integer('profile_version').notNull().default(1),
+    status: text('status').notNull().default('active'), // active | draft | flagged_review
+    pickupEnabled: boolean('pickup_enabled').notNull().default(true),
+    pickupInstructions: text('pickup_instructions'),
+    suspiciousPricingFlag: boolean('suspicious_pricing_flag').notNull().default(false),
+    suspiciousPricingNotes: text('suspicious_pricing_notes'),
+    updatedByUid: text('updated_by_uid'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_del_prof_state').on(t.dispatchState),
+    index('idx_vendor_del_prof_flag').on(t.suspiciousPricingFlag, t.status),
+  ]
+);
+
+export const vendorDeliveryStateRules = pgTable(
+  'vendor_delivery_state_rules',
+  {
+    id: text('id').primaryKey(),
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => vendorDeliveryProfiles.id, { onDelete: 'cascade' }),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    stateName: text('state_name').notNull(), // canonical 36 states + 'Abuja (FCT)'
+    ruleType: text('rule_type').notNull().default('default'), // default | custom | free | unavailable
+    feeNaira: integer('fee_naira'), // 0 strictly means free when ruleType = 'free'
+    etaMinDays: integer('eta_min_days'),
+    etaMaxDays: integer('eta_max_days'),
+    notes: text('notes'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_vendor_del_state_rule').on(t.profileId, t.stateName),
+    index('idx_vendor_del_state_vendor').on(t.vendorId, t.ruleType),
+  ]
+);
+
+export const vendorDeliveryAuditLogs = pgTable(
+  'vendor_delivery_audit_logs',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    profileId: text('profile_id').references(() => vendorDeliveryProfiles.id, {
+      onDelete: 'set null',
+    }),
+    actorUid: text('actor_uid').notNull(),
+    actorRole: text('actor_role').notNull(),
+    action: text('action').notNull(), // profile_created | profile_updated | state_rule_updated | bulk_updated | admin_flagged | admin_cleared
+    beforeSnapshot: jsonb('before_snapshot').$type<Record<string, unknown>>().default({}),
+    afterSnapshot: jsonb('after_snapshot').$type<Record<string, unknown>>().default({}),
+    reason: text('reason').default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_del_audit_vendor').on(t.vendorId, t.createdAt),
+    index('idx_vendor_del_audit_action').on(t.action),
+  ]
+);
+
+// ==================== VENDOR AVAILABILITY, PRESENCE & SAME-DAY DELIVERY ====================
+
+export const vendorAvailabilitySettings = pgTable(
+  'vendor_availability_settings',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .unique()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    timezone: text('timezone').notNull().default('Africa/Lagos'),
+    manualOverride: text('manual_override').notNull().default('auto'), // auto | open | closed | paused
+    pauseReason: text('pause_reason'),
+    reopensAt: text('reopens_at'), // ISO string or null
+    operatingHoursJson: jsonb('operating_hours_json')
+      .$type<Record<string, { open: boolean; start: string; end: string }>>()
+      .notNull()
+      .default({}),
+    holidayClosuresJson: jsonb('holiday_closures_json')
+      .$type<Array<{ date: string; label: string }>>()
+      .notNull()
+      .default([]),
+    acceptReadyOrdersWhenClosed: boolean('accept_ready_orders_when_closed').notNull().default(true),
+    acceptPreordersWhenClosed: boolean('accept_preorders_when_closed').notNull().default(true),
+    expectedResponseLabel: text('expected_response_label').default('Usually responds within 2 hours'),
+    acknowledgementWindowMinutes: integer('acknowledgement_window_minutes').notNull().default(120),
+    adminPaused: boolean('admin_paused').notNull().default(false),
+    adminPauseReason: text('admin_pause_reason'),
+    adminPausedByUid: text('admin_paused_by_uid'),
+    adminPausedAt: timestamp('admin_paused_at'),
+    updatedByUid: text('updated_by_uid'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_avail_override').on(t.manualOverride, t.adminPaused),
+  ]
+);
+
+export const vendorPresence = pgTable(
+  'vendor_presence',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .unique()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    lastHeartbeatAt: timestamp('last_heartbeat_at').defaultNow().notNull(),
+    activeSessionCount: integer('active_session_count').notNull().default(1),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_presence_hb').on(t.lastHeartbeatAt),
+  ]
+);
+
+export const vendorSameDayRules = pgTable(
+  'vendor_same_day_rules',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    stateName: text('state_name').notNull(), // canonical Nigerian state
+    cityOrLgaPattern: text('city_or_lga_pattern'), // optional comma-separated areas or null for entire state
+    enabled: boolean('enabled').notNull().default(true),
+    feeNaira: integer('fee_naira').notNull().default(4000),
+    cutoffHour: integer('cutoff_hour').notNull().default(11),
+    cutoffMinute: integer('cutoff_minute').notNull().default(0),
+    dispatchStartHour: integer('dispatch_start_hour').notNull().default(9),
+    arrivalWindowLabel: text('arrival_window_label').notNull().default('Same day between 2:00 PM – 7:00 PM'),
+    operatingDaysJson: jsonb('operating_days_json')
+      .$type<number[]>() // 0=Sun..6=Sat in Africa/Lagos
+      .notNull()
+      .default([1, 2, 3, 4, 5, 6]),
+    dailyCapacity: integer('daily_capacity').notNull().default(10),
+    restrictions: text('restrictions'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('idx_vendor_sameday_vendor_state').on(t.vendorId, t.stateName, t.enabled),
+  ]
+);
+
+export const vendorSameDayCapacityUsage = pgTable(
+  'vendor_same_day_capacity_usage',
+  {
+    id: text('id').primaryKey(),
+    vendorId: text('vendor_id')
+      .notNull()
+      .references(() => vendors.id, { onDelete: 'cascade' }),
+    ruleId: text('rule_id')
+      .notNull()
+      .references(() => vendorSameDayRules.id, { onDelete: 'cascade' }),
+    serviceDate: text('service_date').notNull(), // YYYY-MM-DD in Africa/Lagos
+    reservedCount: integer('reserved_count').notNull().default(0),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_sameday_cap_rule_date').on(t.ruleId, t.serviceDate),
+    index('idx_sameday_cap_vendor_date').on(t.vendorId, t.serviceDate),
+  ]
+);

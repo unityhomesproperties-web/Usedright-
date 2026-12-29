@@ -428,7 +428,7 @@ export function getEffectiveListingVariations(listing: DeviceListing): ProductVa
   if (listing.variations && listing.variations.length > 0) return listing.variations;
   if (listing.id === 'dev-phone-10') return IPHONE_12_VARIATIONS;
   if (listing.id === 'dev-phone-2') return IPHONE_13_PRO_VARIATIONS;
-  if (listing.title.toLowerCase().includes('macbook pro 14')) return MACBOOK_PRO_M2_VARIATIONS;
+  if (listing.id === 'dev-laptop-1') return MACBOOK_PRO_M2_VARIATIONS;
   return [];
 }
 
@@ -1299,12 +1299,14 @@ export function applyVariantAxisSelection(
       getVariationAvailableStock(v) > 0 &&
       variationMatchesAxis(v, clickedAxis, clickedValue, listing.category)
   );
-  let workingPool =
-    inStockWithClicked.length > 0
-      ? inStockWithClicked
-      : enabledVars.filter((v) =>
-          variationMatchesAxis(v, clickedAxis, clickedValue, listing.category)
-        );
+  const allWithClicked = enabledVars.filter((v) =>
+    variationMatchesAxis(v, clickedAxis, clickedValue, listing.category)
+  );
+  let workingPool = listing.allowSoldOutSelection
+    ? allWithClicked
+    : inStockWithClicked.length > 0
+    ? inStockWithClicked
+    : allWithClicked;
 
   const invalidatedAxes: VariantAxisKey[] = [];
   const previousInvalidLabels: string[] = [];
@@ -1319,12 +1321,16 @@ export function applyVariantAxisSelection(
         getVariationAvailableStock(v) > 0 &&
         variationMatchesAxis(v, ax.key, currentVal, listing.category)
     );
-    const narrowedAny =
-      narrowedInStock.length > 0
-        ? narrowedInStock
-        : inStockWithClicked.length === 0
-        ? workingPool.filter((v) => variationMatchesAxis(v, ax.key, currentVal, listing.category))
-        : [];
+    const narrowedAll = workingPool.filter((v) =>
+      variationMatchesAxis(v, ax.key, currentVal, listing.category)
+    );
+    const narrowedAny = listing.allowSoldOutSelection
+      ? narrowedAll
+      : narrowedInStock.length > 0
+      ? narrowedInStock
+      : inStockWithClicked.length === 0
+      ? narrowedAll
+      : [];
 
     if (narrowedAny.length > 0) {
       workingPool = narrowedAny;

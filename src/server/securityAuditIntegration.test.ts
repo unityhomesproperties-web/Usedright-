@@ -213,6 +213,12 @@ test('End-to-End Security & Production-Readiness HTTP Audit Suite', async (t) =>
         state: 'Lagos State',
         accountType: 'vendor',
         cacNumber: `RC${String(Date.now()).slice(-7)}`,
+        socialAccounts: [
+          { platform: 'Instagram', value: '@collision_vendor_test' },
+          { platform: 'X', value: '@collision_vendor_x' },
+        ],
+        agreementAccepted: true,
+        returnPolicy30DayAccepted: true,
       },
     });
     assert.equal(vndReg.status, 201);
@@ -358,8 +364,8 @@ test('End-to-End Security & Production-Readiness HTTP Audit Suite', async (t) =>
     assert.equal(badDate.status, 400);
   });
 
-  // 4. Paystack tampering, Pay-for-Me 404, webhook signature rejection, and atomic checkout
-  await t.test('4. Checkout price tampering blocked, Pay-for-Me 404, invalid webhook HMAC 401 & underpayment guard', async () => {
+  // 4. Bachs tampering, Pay-for-Me 404, webhook signature rejection, and atomic checkout
+  await t.test('4. Checkout price tampering blocked, Pay-for-Me 404, invalid Bachs webhook signature 401 & underpayment guard', async () => {
     const buyer = await demoLogin(baseUrl, 'customer@usedright.demo');
 
     // Removed Pay-for-Me endpoint strictly 404
@@ -383,13 +389,28 @@ test('End-to-End Security & Production-Readiness HTTP Audit Suite', async (t) =>
     });
     assert.equal(badDiscount.status, 400);
 
-    // Forged Paystack webhook signature rejected
-    const forgedHook = await apiJson(baseUrl, '/api/payments/webhook', {
-      method: 'POST',
-      headers: { 'x-paystack-signature': 'deadbeef'.repeat(16) },
-      body: { event: 'charge.success', data: { id: 999999, reference: 'fake-ref', amount: 100, currency: 'NGN' } },
-    });
-    assert.ok(forgedHook.status === 401 || forgedHook.status === 503);
+    // Forged Bachs webhook signature rejected (401 when secret set, 503 if unset)
+    const prevBachsHookSecret = process.env.BACHS_WEBHOOK_SECRET;
+    process.env.BACHS_WEBHOOK_SECRET = 'whsec_test_audit_secret_2026_strong';
+    try {
+      const forgedHook = await apiJson(baseUrl, '/api/payments/webhook', {
+        method: 'POST',
+        headers: {
+          'X-Bachs-Signature-V2': `t=${Math.floor(Date.now() / 1000)},v1=${'deadbeef'.repeat(8)}`,
+        },
+        body: {
+          id: 'evt_forged_1',
+          type: 'checkout_session.completed',
+          created_at: new Date().toISOString(),
+          organization_id: 'org_test',
+          data: { reference: 'fake-ref', amount: '100.00', currency: 'NGN' },
+        },
+      });
+      assert.equal(forgedHook.status, 401);
+    } finally {
+      if (prevBachsHookSecret === undefined) delete process.env.BACHS_WEBHOOK_SECRET;
+      else process.env.BACHS_WEBHOOK_SECRET = prevBachsHookSecret;
+    }
 
     // Underpayment guard check: create payment session whose stored amount is lower than actual catalog price
     const underpayRef = `UR-UNDER-${runId}`;

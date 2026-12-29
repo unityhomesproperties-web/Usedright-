@@ -27,8 +27,8 @@ import {
 import {
   decodeBase64FilePayload,
   getFileAttachmentRecord,
+  readStoredFileBuffer,
   recordFileAccessLog,
-  resolveSafeUploadPath,
   storeFileAttachment,
   verifyBinaryMagicBytes,
 } from '../fileStorage.ts';
@@ -416,8 +416,24 @@ supportDisputesRouter.get('/chat/attachments/:id', requireAuth(), async (req, re
       return;
     }
 
-    const filePath = resolveSafeUploadPath(att.storageKey);
-    if (!fs.existsSync(filePath)) {
+    const scanStatus = String((att as any).scanStatus || 'unscanned').toLowerCase();
+    if (scanStatus === 'infected' || scanStatus === 'quarantined' || scanStatus === 'failed') {
+      res.status(403).json({
+        error: 'This attachment failed security scanning and is quarantined.',
+        scanStatus,
+      });
+      return;
+    }
+    if (scanStatus === 'pending') {
+      res.status(423).json({
+        error: 'This attachment is awaiting antivirus scanning and is temporarily unavailable.',
+        scanStatus,
+      });
+      return;
+    }
+
+    const buffer = await readStoredFileBuffer(att.storageKey);
+    if (!buffer) {
       res.status(404).json({ error: 'Stored evidence file not found on server.' });
       return;
     }
@@ -429,9 +445,16 @@ supportDisputesRouter.get('/chat/attachments/:id', requireAuth(), async (req, re
       reason: 'Chat or dispute evidence viewed',
     }).catch(() => {});
 
-    res.setHeader('Content-Type', att.mimeType);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.sendFile(filePath);
+    const resolvedMime = String(att.mimeType || 'application/octet-stream').toLowerCase();
+    res.setHeader('Content-Type', resolvedMime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-UrPlug-Scan-Status', scanStatus);
+    if (!resolvedMime.startsWith('image/') && !resolvedMime.startsWith('video/')) {
+      const safeName = String(att.storageKey || att.id).replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    }
+    res.send(buffer);
   } catch (err) {
     console.error('Get attachment error:', err);
     res.status(500).json({ error: 'Unable to retrieve attachment.' });
@@ -553,7 +576,7 @@ supportDisputesRouter.post(
         return;
       }
 
-      const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile);
+      const vendorScope = resolveVendorOwnerIdForUser(req.auth!.user, req.auth!.staffProfile, state.vendors);
       if (!vendorScope) {
         res.status(403).json({ error: 'Forbidden: Vendor or Support authorization required.' });
         return;

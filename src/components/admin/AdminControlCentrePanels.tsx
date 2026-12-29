@@ -29,10 +29,17 @@ import {
   CustomiseServiceDto,
   DeviceListing,
   Order,
+  PayoutBatchDto,
   ReturnCaseDto,
   StarterPackDto,
+  VendorReserveDto,
 } from '../../types/marketplace';
 import { formatNaira } from '../../utils/marketplace';
+import {
+  isSafePublicSocialHref,
+  normalizeSocialAccountStatus,
+  SocialAccountVerificationStatus,
+} from '../../utils/socialVerification';
 import {
   formatVariationAttributesSummary,
   getListingStartingPrice,
@@ -52,11 +59,17 @@ import {
   BirthdayRewardCampaignDto,
   BirthdayTemplateDto,
   CampaignType,
+  CatalogueModelDto,
+  CatalogueModelRequestDto,
+  createAdminReserveApi,
   createInvestigationCaseApi,
   createPlatformCampaignApi,
+  decideAdminCatalogueRequestApi,
   decideVendorApplicationApi,
   decideVendorCacApi,
   fetchAdminActivityApi,
+  fetchAdminCatalogueModelsApi,
+  fetchAdminCatalogueRequestsApi,
   fetchAdminCustomerDetailApi,
   fetchAdminCustomersApi,
   fetchAdminCustomiseOverviewApi,
@@ -64,7 +77,9 @@ import {
   fetchAdminInvestigationsApi,
   fetchAdminListingsApi,
   fetchAdminOrdersApi,
+  fetchAdminPayoutBatchesApi,
   fetchAdminPromotionsApi,
+  fetchAdminReservesApi,
   fetchAdminReviewsApi,
   fetchAdminStarterPacksApi,
   fetchAdminVendorApplicationDetailApi,
@@ -79,6 +94,7 @@ import {
   getAuthSessionToken,
   inspectVendorCacDocApi,
   InvestigationCaseDto,
+  mergeAdminCatalogueModelApi,
   moderateAdminCompatibilityLinkApi,
   moderateAdminStarterPackApi,
   moderateListingApi,
@@ -87,18 +103,22 @@ import {
   overrideAdminCampaignApi,
   PaginatedResult,
   reconcilePaymentReferenceApi,
+  releaseAdminReserveApi,
   restrictCustomerAccountApi,
   retryBirthdayDeliveryApi,
   revealInvestigationMessagesApi,
   revealSensitiveNinApi,
+  runAdminPayoutBatchApi,
   runBirthdayEngineApi,
   saveBirthdayRewardCampaignApi,
   saveBirthdayTemplateApi,
   sendAdminBroadcastApi,
   submitManualCacReviewApi,
   submitManualSocialReviewApi,
+  updateAdminCatalogueModelApi,
   VendorApplicationDto,
   VendorOnboardingDocDto,
+  verifyBachsConfigApi,
 } from '../../utils/apiClient';
 
 interface BasePanelProps {
@@ -299,7 +319,7 @@ export const CustomersPanel: React.FC<BasePanelProps & { onViewOrder: (orderId: 
               <tr>
                 <th className="py-2.5 px-4 font-medium">Customer</th>
                 <th className="py-2.5 px-4 font-medium">Masked Contact</th>
-                <th className="py-2.5 px-4 font-medium">Liveness Check</th>
+                <th className="py-2.5 px-4 font-medium">Identity / NIN Status</th>
                 <th className="py-2.5 px-4 font-medium">Birthday</th>
                 <th className="py-2.5 px-4 font-medium">Account Status</th>
                 <th className="py-2.5 px-4 font-medium text-right">Dossier</th>
@@ -325,10 +345,10 @@ export const CustomersPanel: React.FC<BasePanelProps & { onViewOrder: (orderId: 
                   </td>
                   <td className="py-3 px-4 text-[11px]">
                     <div className="capitalize text-[#211B2B]">
-                      Liveness: {c.livenessStatus.replace(/_/g, ' ')}
+                      NIN: {c.ninStatus ? c.ninStatus.replace(/_/g, ' ') : 'Not required (under threshold)'}
                     </div>
-                    <div className="text-[#716B7B] capitalize">
-                      Face match: {c.faceMatchStatus.replace(/_/g, ' ')}
+                    <div className="text-[#716B7B]">
+                      {c.ninVerifiedAt ? 'Verified for high-value orders' : 'Conditional (threshold only)'}
                     </div>
                   </td>
                   <td className="py-3 px-4 text-[11px] text-[#4A4356] tabular-nums">
@@ -564,7 +584,17 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
   const [cacDiscrepancies, setCacDiscrepancies] = useState('');
   const [cacNotes, setCacNotes] = useState('');
 
-  const [socialResult, setSocialResult] = useState<'verified' | 'discrepancy' | 'needs_info' | 'pending'>('verified');
+  const [legacySocialAudit, setLegacySocialAudit] = useState<{
+    total: number;
+    compliantTwoDistinct: number;
+    legacySingleAccount: number;
+    legacyDuplicatePlatform: number;
+    legacyNoAccounts: number;
+    approvedLegacyNonCompliant: number;
+  } | null>(null);
+  const [accountReviewDrafts, setAccountReviewDrafts] = useState<
+    Record<string, { status: SocialAccountVerificationStatus; note: string }>
+  >({});
   const [socialChecklist, setSocialChecklist] = useState<Record<string, boolean>>({
     linkAccessible: false,
     storeIdentityMatched: false,
@@ -574,6 +604,9 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
   const [socialDiscrepancies, setSocialDiscrepancies] = useState('');
   const [socialNotes, setSocialNotes] = useState('');
   const [decisionNotes, setDecisionNotes] = useState('');
+  const [appOperatingModelFilter, setAppOperatingModelFilter] = useState('');
+  const [approveEnablePreorder, setApproveEnablePreorder] = useState(false);
+  const [approveExposureCap, setApproveExposureCap] = useState('5000000');
 
   const [queueData, setQueueData] = useState<any>(null);
   const [notesByVendor, setNotesByVendor] = useState<Record<string, string>>({});
@@ -617,14 +650,18 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
       fetchAdminVerificationOverviewApi(),
       fetchAdminVendorApplicationsApi({
         status: appStatusFilter || undefined,
+        operatingModel: appOperatingModelFilter || undefined,
         q: appSearch.trim() || undefined,
       }),
       fetchAdminVerificationsApi(),
     ]);
     if (ovRes.ok && ovRes.data) setOverview(ovRes.data);
-    if (appsRes.ok && appsRes.data) setApplications(appsRes.data.applications || []);
+    if (appsRes.ok && appsRes.data) {
+      setApplications(appsRes.data.applications || []);
+      setLegacySocialAudit(appsRes.data.legacySocialAudit || null);
+    }
     if (qRes.ok && qRes.data) setQueueData(qRes.data);
-  }, [appStatusFilter, appSearch]);
+  }, [appStatusFilter, appOperatingModelFilter, appSearch]);
 
   useEffect(() => {
     void loadAllVerificationData();
@@ -645,8 +682,24 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
         return;
       }
       setSelectedAppId(id);
+      const nextApp = res.data.application;
+      setApproveEnablePreorder(
+        nextApp.operatingModel === 'preorder_only' || nextApp.operatingModel === 'hybrid'
+      );
+      const nextDrafts: Record<string, { status: SocialAccountVerificationStatus; note: string }> = {};
+      (nextApp.socialLinks || []).forEach((link, idx) => {
+        const key = link.id || `soc-legacy-${idx + 1}`;
+        nextDrafts[key] = {
+          status: normalizeSocialAccountStatus(
+            link.verificationStatus ?? link.verifiedStatus,
+            Boolean(link.verified)
+          ),
+          note: link.reviewNote || '',
+        };
+      });
+      setAccountReviewDrafts(nextDrafts);
       setAppDetail({
-        application: res.data.application,
+        application: nextApp,
         manualRecords: res.data.manualRecords || [],
         documents: res.data.documents || [],
         verificationEvents: res.data.verificationEvents || [],
@@ -685,18 +738,34 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
     if (!appDetail?.application || !canDecideVendor) return;
     setBusyId('manual-social');
     try {
+      const accountReviews = (appDetail.application.socialLinks || []).map((link, idx) => {
+        const key = link.id || `soc-legacy-${idx + 1}`;
+        const draft = accountReviewDrafts[key];
+        return {
+          id: key,
+          platform: link.platform,
+          url: link.url,
+          status: draft?.status || normalizeSocialAccountStatus(link.verificationStatus ?? link.verifiedStatus, Boolean(link.verified)),
+          note: draft?.note?.trim() || undefined,
+        };
+      });
       const res = await submitManualSocialReviewApi(appDetail.application.id, {
-        result: socialResult,
         checklist: socialChecklist,
         discrepancies: socialDiscrepancies.trim() || undefined,
-        notes: socialNotes.trim(),
+        notes: socialNotes.trim() || undefined,
+        accountReviews,
       });
       if (!res.ok) {
-        onStatusBanner({ tone: 'error', text: res.error || 'Could not save manual social review.' });
+        onStatusBanner({ tone: 'error', text: res.error || 'Could not save social media verification review.' });
         return;
       }
       setSocialNotes('');
-      onStatusBanner({ tone: 'info', text: 'Manual social media check recorded.' });
+      onStatusBanner({
+        tone: 'info',
+        text: res.data?.socialCompliance?.canApprove
+          ? 'Both mandatory social media accounts are now verified.'
+          : `Per-account social media check saved (${res.data?.socialCompliance?.verifiedDistinctCount ?? 0}/2 verified).`,
+      });
       await Promise.all([loadApplicationDetail(appDetail.application.id), loadAllVerificationData()]);
     } finally {
       setBusyId(null);
@@ -715,6 +784,12 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
       const res = await decideVendorApplicationApi(appDetail.application.id, {
         decision,
         notes,
+        ...(decision === 'approved'
+          ? {
+              enablePreorder: approveEnablePreorder,
+              preorderMaxExposureNaira: Number(approveExposureCap) || 0,
+            }
+          : {}),
       });
       if (!res.ok) {
         onStatusBanner({ tone: 'error', text: res.error || 'Decision could not be recorded.' });
@@ -948,7 +1023,7 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                 </div>
               </div>
               <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-1">
-                <div className="font-semibold text-[#211B2B]">Camera Liveness Provider</div>
+                <div className="font-semibold text-[#211B2B]">Vendor Onboarding Verification</div>
                 <div>{overview.providerReadiness.liveness.provider} · {overview.providerReadiness.liveness.mode}</div>
                 <div className={overview.providerReadiness.liveness.configured ? 'text-[#238653]' : 'text-[#C53030]'}>
                   {overview.providerReadiness.liveness.configured
@@ -1007,8 +1082,39 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                   <option value="not_approved">Not Approved</option>
                   <option value="suspended">Suspended</option>
                 </select>
+                <select
+                  aria-label="Filter vendor applications by operating model"
+                  value={appOperatingModelFilter}
+                  onChange={(e) => setAppOperatingModelFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                >
+                  <option value="">All Models</option>
+                  <option value="available_for_delivery">Ready for Delivery</option>
+                  <option value="preorder_only">Pre-order / Sourcing</option>
+                  <option value="hybrid">Hybrid (Both)</option>
+                </select>
               </div>
             </div>
+
+            {legacySocialAudit && (
+              <div
+                data-testid="legacy-social-audit-banner"
+                className="p-3 rounded-xl bg-[#FAF8F4] border border-[#EAE6F0] flex flex-wrap items-center justify-between gap-2 text-[11px]"
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#24212B]">
+                  <span className="font-semibold">Social Verification Audit:</span>
+                  <span>{legacySocialAudit.compliantTwoDistinct} two-platform compliant</span>
+                  <span>{legacySocialAudit.legacySingleAccount} single-account legacy</span>
+                  <span>{legacySocialAudit.legacyDuplicatePlatform} duplicate-platform legacy</span>
+                  <span>{legacySocialAudit.legacyNoAccounts} no-account legacy</span>
+                </div>
+                {legacySocialAudit.approvedLegacyNonCompliant > 0 && (
+                  <span className="text-[#92400E] font-medium">
+                    {legacySocialAudit.approvedLegacyNonCompliant} existing approved record(s) preserved (not auto-suspended)
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="overflow-x-auto">
               <table className="w-full text-left">
@@ -1032,6 +1138,13 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                         <div className="font-semibold text-[#211B2B]">{app.registeredBusinessName}</div>
                         <div className="text-[11px] text-[#716B7B]">
                           Store: {app.storeName} · {app.city}, {app.state}
+                          {app.country && app.country !== 'Nigeria' ? ` (${app.country})` : ''}
+                        </div>
+                        <div className="text-[10px] font-medium text-[#5B37B7] mt-0.5 capitalize">
+                          {(app.operatingModel || 'available_for_delivery').replace(/_/g, ' ')}
+                          {typeof app.internalInstagramHandlesCount === 'number' && app.internalInstagramHandlesCount > 0
+                            ? ` · ${app.internalInstagramHandlesCount} private IG handle(s) on file`
+                            : ''}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 font-mono text-[11px]">
@@ -1083,9 +1196,23 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                   </h3>
                   <p className="text-[11px] text-[#716B7B] mt-0.5">
                     {appDetail.application.cacType} {appDetail.application.cacNumber} · {appDetail.application.city},{' '}
-                    {appDetail.application.state} · Applicant: {appDetail.application.applicantFullName} (
+                    {appDetail.application.state} · Country: {appDetail.application.country || 'Nigeria'} · Model:{' '}
+                    <span className="font-semibold text-[#5B37B7] capitalize">
+                      {(appDetail.application.operatingModel || 'available_for_delivery').replace(/_/g, ' ')}
+                    </span>{' '}
+                    · Applicant: {appDetail.application.applicantFullName} (
                     {appDetail.application.applicantPosition}) · {appDetail.application.businessEmail}
                   </p>
+                  {(appDetail.application.sourcingRegions?.length || appDetail.application.nigerianPartnerName) && (
+                    <p className="text-[11px] text-[#4A4356] mt-0.5">
+                      {appDetail.application.sourcingRegions?.length
+                        ? `Sourcing regions: ${appDetail.application.sourcingRegions.join(', ')}`
+                        : ''}
+                      {appDetail.application.nigerianPartnerName
+                        ? `${appDetail.application.sourcingRegions?.length ? ' · ' : ''}NG Partner: ${appDetail.application.nigerianPartnerName}`
+                        : ''}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1099,34 +1226,109 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                 </button>
               </div>
 
-              {/* Private Admin-Only Social Links */}
-              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2">
-                <div className="font-semibold text-[#211B2B]">
-                  Submitted Business Social Media Links (Private Admin Verification Only — Never Shown Publicly)
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {(appDetail.application.socialLinks || []).map((link) => (
-                    <a
-                      key={link.id}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-white border border-[#D0BCFC] text-[#7E4EF2] font-medium hover:underline"
+              {/* Private Admin-Only Social Accounts (Never Shown Publicly) */}
+              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold text-[#211B2B]">
+                    Social Media Verification Accounts (Admin Review Only — Never Shown Publicly)
+                  </div>
+                  {appDetail.application.socialCompliance && (
+                    <span
+                      data-testid="admin-social-compliance-status"
+                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-lg border ${
+                        appDetail.application.socialCompliance.canApprove
+                          ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                          : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                      }`}
                     >
-                      {link.platform}: {link.url} ↗
-                    </a>
-                  ))}
-                  {appDetail.application.websiteUrl && (
+                      {appDetail.application.socialCompliance.verifiedDistinctCount}/2 Distinct Platforms Verified
+                    </span>
+                  )}
+                </div>
+                {(appDetail.application.internalInstagramPrimary || appDetail.application.internalInstagramSecondary) && (
+                  <div className="flex flex-wrap gap-2 text-[11px]" data-testid="admin-dossier-private-ig">
+                    {appDetail.application.internalInstagramPrimary && (
+                      <span className="px-3 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] font-mono text-[#30102F]">
+                        IG #1 (Legacy Private): {appDetail.application.internalInstagramPrimary}
+                      </span>
+                    )}
+                    {appDetail.application.internalInstagramSecondary && (
+                      <span className="px-3 py-1 rounded-lg bg-[#F5F0FF] border border-[#D0BCFC] font-mono text-[#30102F]">
+                        IG #2 (Legacy Private): {appDetail.application.internalInstagramSecondary}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {(appDetail.application.socialLinks || []).length === 0 ? (
+                  <div className="p-3 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E]">
+                    No social media accounts on file. Request updated information so the vendor provides two accounts on different platforms.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {(appDetail.application.socialLinks || []).map((link, idx) => {
+                      const safeHref = isSafePublicSocialHref(link.url) ? link.url : null;
+                      const status = normalizeSocialAccountStatus(
+                        link.verificationStatus ?? link.verifiedStatus,
+                        Boolean(link.verified)
+                      );
+                      return (
+                        <div
+                          key={link.id || `soc-${idx}`}
+                          className="p-3 rounded-lg bg-white border border-[#EAE6F0] space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#24212B]">{link.platform}</span>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                                status === 'verified'
+                                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                                  : status === 'unable_to_verify'
+                                  ? 'bg-[#FFF5F5] border-[#FED7D7] text-[#C53030]'
+                                  : 'bg-[#F5F0FF] border-[#D0BCFC] text-[#5B37B7]'
+                              }`}
+                            >
+                              {status === 'verified'
+                                ? 'Verified'
+                                : status === 'unable_to_verify'
+                                ? 'Unable to Verify'
+                                : 'Pending'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#4A4356] break-all">
+                            Handle: <span className="font-mono text-[#24212B]">{link.handle || link.url}</span>
+                          </div>
+                          {safeHref && (
+                            <a
+                              href={safeHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-block text-[11px] text-[#5B37B7] font-medium hover:underline break-all"
+                            >
+                              Open public profile ↗
+                            </a>
+                          )}
+                          {link.reviewNote && (
+                            <div className="text-[11px] text-[#716B7B] pt-1 border-t border-[#F0ECF6]">
+                              Internal note: {link.reviewNote}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {appDetail.application.websiteUrl && isSafePublicSocialHref(appDetail.application.websiteUrl) && (
+                  <div>
                     <a
                       href={appDetail.application.websiteUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg bg-white border border-[#EAE6F0] text-[#211B2B] hover:underline"
+                      className="inline-block px-3 py-1.5 rounded-lg bg-white border border-[#EAE6F0] text-[#211B2B] hover:underline"
                     >
                       Website: {appDetail.application.websiteUrl} ↗
                     </a>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1208,17 +1410,97 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                   )}
                 </form>
 
-                {/* Manual Social Verification Form */}
+                {/* Per-Account Social Media Verification Form */}
                 <form
-                  onSubmit={handleSaveManualSocial}
+                  onSubmit={(e) => void handleSaveManualSocial(e)}
                   className="p-4 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-3"
                 >
                   <div className="font-semibold text-[#211B2B]">
-                    Manual Business Social Presence Checklist
+                    Per-Account Social Media Verification
                   </div>
                   <p className="text-[11px] text-[#716B7B]">
-                    Inspect submitted social profiles manually for active electronics storefront consistency without requesting social logins.
+                    Mark each submitted social account individually as Pending, Verified, or Unable to Verify. Both mandatory accounts on different platforms must be Verified before approval.
                   </p>
+
+                  <div className="space-y-2.5">
+                    {(appDetail.application.socialLinks || []).map((link, idx) => {
+                      const key = link.id || `soc-legacy-${idx + 1}`;
+                      const draft = accountReviewDrafts[key] || {
+                        status: normalizeSocialAccountStatus(
+                          link.verificationStatus ?? link.verifiedStatus,
+                          Boolean(link.verified)
+                        ),
+                        note: link.reviewNote || '',
+                      };
+                      const safeHref = isSafePublicSocialHref(link.url) ? link.url : null;
+                      return (
+                        <div
+                          key={key}
+                          data-testid={`admin-social-account-row-${idx}`}
+                          className="p-3 rounded-lg bg-white border border-[#EAE6F0] space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-[#24212B]">{link.platform}</span>{' '}
+                              <span className="font-mono text-[11px] text-[#4A4356]">
+                                {link.handle || link.url}
+                              </span>
+                            </div>
+                            {safeHref && (
+                              <a
+                                href={safeHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[11px] text-[#5B37B7] font-medium hover:underline"
+                              >
+                                View profile ↗
+                              </a>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <select
+                              aria-label={`Verification status for ${link.platform} account`}
+                              data-testid={`admin-social-status-${idx}`}
+                              value={draft.status}
+                              onChange={(e) =>
+                                setAccountReviewDrafts((prev) => ({
+                                  ...prev,
+                                  [key]: {
+                                    ...draft,
+                                    status: e.target.value as SocialAccountVerificationStatus,
+                                  },
+                                }))
+                              }
+                              className="sm:col-span-5 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-[11px]"
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="verified">Verified</option>
+                              <option value="unable_to_verify">Unable to Verify</option>
+                            </select>
+                            <input
+                              type="text"
+                              aria-label={`Internal review note for ${link.platform} account`}
+                              value={draft.note}
+                              onChange={(e) =>
+                                setAccountReviewDrafts((prev) => ({
+                                  ...prev,
+                                  [key]: { ...draft, note: e.target.value },
+                                }))
+                              }
+                              placeholder="Internal review note (private)..."
+                              className="sm:col-span-7 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-[11px]"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {(appDetail.application.socialLinks || []).length === 0 && (
+                      <div className="p-2.5 rounded-lg bg-white border border-[#FDE68A] text-[11px] text-[#92400E]">
+                        No social accounts submitted yet.
+                      </div>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
                     {Object.entries({
                       linkAccessible: 'Link(s) Accessible',
@@ -1239,17 +1521,6 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                       </label>
                     ))}
                   </div>
-                  <select
-                    aria-label="Manual social verification result"
-                    value={socialResult}
-                    onChange={(e) => setSocialResult(e.target.value as any)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
-                  >
-                    <option value="verified">Social Presence Verified</option>
-                    <option value="needs_info">Needs More Info</option>
-                    <option value="discrepancy">Discrepancy / Mismatch</option>
-                    <option value="pending">Pending Follow-Up</option>
-                  </select>
                   <input
                     type="text"
                     value={socialDiscrepancies}
@@ -1259,20 +1530,19 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                   />
                   <textarea
                     rows={2}
-                    required
-                    minLength={4}
                     value={socialNotes}
                     onChange={(e) => setSocialNotes(e.target.value)}
-                    placeholder="Manual social media check notes..."
+                    placeholder="Overall internal social review note (private)..."
                     className="w-full px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
                   />
                   {canDecideVendor && (
                     <button
                       type="submit"
-                      disabled={busyId === 'manual-social'}
-                      className="px-3.5 py-1.5 rounded-lg bg-[#211B2B] text-white font-semibold"
+                      data-testid="save-social-verification-btn"
+                      disabled={busyId === 'manual-social' || (appDetail.application.socialLinks || []).length === 0}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#24212B] disabled:opacity-50 text-white font-semibold"
                     >
-                      Save Manual Social Record
+                      Save Social Verification
                     </button>
                   )}
                 </form>
@@ -1290,6 +1560,33 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                     placeholder="Decision note or instructions for vendor (4+ chars)..."
                     className="w-full px-3 py-2 rounded-lg border border-[#EAE6F0] bg-white"
                   />
+                  {(appDetail.application.operatingModel === 'preorder_only' ||
+                    appDetail.application.operatingModel === 'hybrid') && (
+                    <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-lg bg-white border border-[#D0BCFC] text-[11px]">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-[#30102F]">
+                        <input
+                          type="checkbox"
+                          checked={approveEnablePreorder}
+                          onChange={(e) => setApproveEnablePreorder(e.target.checked)}
+                          className="accent-[#A981FF]"
+                        />
+                        Enable Pre-order / Sourcing capability on approval
+                      </label>
+                      {approveEnablePreorder && (
+                        <label className="inline-flex items-center gap-1.5 text-[#4A4356]">
+                          <span>Exposure cap (₦):</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={100000}
+                            value={approveExposureCap}
+                            onChange={(e) => setApproveExposureCap(e.target.value)}
+                            className="w-28 px-2 py-1 rounded border border-[#EAE6F0] bg-[#FAF9FC]"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1307,11 +1604,28 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                     >
                       Request More Info
                     </button>
+                    {appDetail.application.socialCompliance && !appDetail.application.socialCompliance.canApprove && (
+                      <div
+                        data-testid="admin-approval-social-blocker"
+                        className="w-full p-2.5 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E] font-medium"
+                      >
+                        {appDetail.application.socialCompliance.blockerReason}
+                      </div>
+                    )}
                     <button
                       type="button"
-                      disabled={Boolean(busyId)}
+                      data-testid="admin-approve-vendor-btn"
+                      disabled={
+                        Boolean(busyId) ||
+                        Boolean(appDetail.application.socialCompliance && !appDetail.application.socialCompliance.canApprove)
+                      }
+                      title={
+                        appDetail.application.socialCompliance && !appDetail.application.socialCompliance.canApprove
+                          ? appDetail.application.socialCompliance.blockerReason || 'Both social accounts must be verified.'
+                          : undefined
+                      }
                       onClick={() => void handleApplicationDecision('approved')}
-                      className="px-3 py-1.5 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+                      className="px-3 py-1.5 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] disabled:bg-[#D0BCFC] disabled:text-[#30102F] disabled:opacity-100 disabled:cursor-not-allowed text-white font-semibold"
                     >
                       Approve Vendor Application
                     </button>
@@ -1542,8 +1856,8 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                   {queueData?.canViewMaskedNin && (
                     <th className="py-2 px-3 font-medium">NIN Status</th>
                   )}
-                  <th className="py-2 px-3 font-medium">Liveness</th>
-                  <th className="py-2 px-3 font-medium">Face Match</th>
+                  <th className="py-2 px-3 font-medium">Policy Basis</th>
+                  <th className="py-2 px-3 font-medium">Account Status</th>
                   {queueData?.canRevealSensitiveNin && (
                     <th className="py-2 px-3 font-medium text-right">Restricted Access</th>
                   )}
@@ -1558,11 +1872,11 @@ export const VerificationsPanel: React.FC<BasePanelProps> = ({
                     </td>
                     {queueData?.canViewMaskedNin && (
                       <td className="py-2 px-3 capitalize">
-                        {u.ninStatus || 'Restricted'} {u.ninLast4 ? `· ${u.ninLast4}` : ''}
+                        {u.ninStatus || 'Not required'} {u.ninLast4 ? `· ${u.ninLast4}` : ''}
                       </td>
                     )}
-                    <td className="py-2 px-3 capitalize">{u.livenessStatus.replace(/_/g, ' ')}</td>
-                    <td className="py-2 px-3 capitalize">{u.faceMatchStatus.replace(/_/g, ' ')}</td>
+                    <td className="py-2 px-3 text-[#716B7B]">Conditional NIN threshold</td>
+                    <td className="py-2 px-3 capitalize">{u.restrictionStatus || 'active'}</td>
                     {queueData?.canRevealSensitiveNin && (
                       <td className="py-2 px-3 text-right">
                         <button
@@ -1609,6 +1923,22 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
   } | null>(null);
   const [compatLinkIdDraft, setCompatLinkIdDraft] = useState('');
   const [compatModReason, setCompatModReason] = useState('Inaccurate or unsafe accessory compatibility pairing');
+  const [catalogueModels, setCatalogueModels] = useState<CatalogueModelDto[]>([]);
+  const [catalogueRequests, setCatalogueRequests] = useState<CatalogueModelRequestDto[]>([]);
+  const [requestNoteById, setRequestNoteById] = useState<Record<string, string>>({});
+  const [modelStatusTab, setModelStatusTab] = useState<'all' | 'provisional' | 'approved' | 'rejected' | 'merged'>('provisional');
+  const [modelSearchQ, setModelSearchQ] = useState('');
+  const [modelCategoryFilter, setModelCategoryFilter] = useState('');
+  const [rejectReasonByModelId, setRejectReasonByModelId] = useState<Record<string, string>>({});
+  const [mergeTargetByModelId, setMergeTargetByModelId] = useState<Record<string, string>>({});
+  const [editingModelId, setEditingModelId] = useState<string | null>(null);
+  const [editModelDraft, setEditModelDraft] = useState<{
+    brand: string;
+    model: string;
+    category: string;
+    subcategory: string;
+    modelYear: string;
+  }>({ brand: '', model: '', category: 'phones', subcategory: '', modelYear: '' });
 
   const canEdit =
     !isReadOnly &&
@@ -1618,7 +1948,7 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
       hasStaffPermission(staffProfile, 'vendor_marketplace', 'manage'));
 
   const loadListings = useCallback(async () => {
-    const [res, custRes] = await Promise.all([
+    const [res, custRes, modelsRes, reqRes] = await Promise.all([
       fetchAdminListingsApi({
         q: q.trim() || undefined,
         status: status || undefined,
@@ -1626,6 +1956,11 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
         pageSize: 15,
       }),
       fetchAdminCustomiseOverviewApi(),
+      fetchAdminCatalogueModelsApi({
+        q: modelSearchQ.trim() || undefined,
+        category: modelCategoryFilter || undefined,
+      }),
+      fetchAdminCatalogueRequestsApi(),
     ]);
     if (res.ok && res.data) setData(res.data);
     if (custRes.ok && custRes.data) {
@@ -1635,7 +1970,13 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
         requests: custRes.data.requests,
       });
     }
-  }, [q, status, page]);
+    if (modelsRes.ok && modelsRes.data?.models) {
+      setCatalogueModels(modelsRes.data.models);
+    }
+    if (reqRes.ok && reqRes.data?.requests) {
+      setCatalogueRequests(reqRes.data.requests);
+    }
+  }, [q, status, page, modelSearchQ, modelCategoryFilter]);
 
   useEffect(() => {
     void loadListings();
@@ -2014,6 +2355,544 @@ export const CataloguePanel: React.FC<BasePanelProps> = ({
             </button>
           </div>
         )}
+      </div>
+
+      {/* Central Catalogue Models & Vendor Model Requests */}
+      <div
+        data-testid="admin-central-catalogue-section"
+        className="p-5 border-t border-[#EAE6F0] bg-white space-y-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-[#30102F]">
+              Central Product Catalogue Models ({catalogueModels.length}) &amp; Vendor Model Requests ({catalogueRequests.length})
+            </h3>
+            <p className="text-[11px] text-[#716B7B] mt-0.5">
+              Review provisional models added by vendors during product upload. Rejecting a model preserves existing vendor listings safely; merging duplicates re-links listings and units without creating copies.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={modelSearchQ}
+              onChange={(e) => setModelSearchQ(e.target.value)}
+              placeholder="Search model or brand..."
+              className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] text-xs"
+            />
+            <select
+              aria-label="Filter catalogue models by category"
+              value={modelCategoryFilter}
+              onChange={(e) => setModelCategoryFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white text-xs"
+            >
+              <option value="">All Categories</option>
+              <option value="phones">Phones</option>
+              <option value="laptops">Laptops</option>
+              <option value="tablets">Tablets</option>
+              <option value="smartwatches">Smartwatches</option>
+              <option value="audio">Audio</option>
+              <option value="cameras">Cameras</option>
+              <option value="gaming">Gaming</option>
+              <option value="accessories">Accessories</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Status Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#EAE6F0] pb-3">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'provisional', label: 'Provisional Review' },
+              { id: 'approved', label: 'Approved' },
+              { id: 'rejected', label: 'Rejected' },
+              { id: 'merged', label: 'Merged' },
+            ] as const
+          ).map((tab) => {
+            const count =
+              tab.id === 'all'
+                ? catalogueModels.length
+                : catalogueModels.filter((m) => (m.status || 'approved').toLowerCase() === tab.id).length;
+            const active = modelStatusTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`admin-catalogue-tab-${tab.id}`}
+                onClick={() => setModelStatusTab(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors tabular-nums ${
+                  active
+                    ? 'bg-[#30102F] text-white border-[#30102F]'
+                    : 'bg-[#FAF9FC] text-[#4A4356] border-[#EAE6F0] hover:border-[#A981FF]'
+                }`}
+              >
+                {tab.label} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Governance List of Models */}
+        {(() => {
+          const filteredModels = catalogueModels.filter((m) => {
+            const normalizedStatus = (m.status || 'approved').toLowerCase();
+            if (modelStatusTab !== 'all' && normalizedStatus !== modelStatusTab) return false;
+            return true;
+          });
+          const approvedTargets = catalogueModels.filter(
+            (m) => (m.status || 'approved').toLowerCase() === 'approved'
+          );
+
+          if (filteredModels.length === 0) {
+            return (
+              <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-[#716B7B]">
+                No catalogue models match this filter.
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-3 max-h-[540px] overflow-y-auto pr-1">
+              {filteredModels.slice(0, 60).map((m) => {
+                const st = (m.status || 'approved').toLowerCase();
+                const isEditing = editingModelId === m.id;
+                const linkedRequests = catalogueRequests.filter(
+                  (r) =>
+                    r.provisionalModelId === m.id ||
+                    r.approvedCatalogueModelId === m.id ||
+                    r.approvedModelId === m.id
+                );
+                const mergeCandidates = approvedTargets.filter((t) => t.id !== m.id);
+                return (
+                  <div
+                    key={m.id}
+                    data-testid={`admin-catalogue-model-${m.id}`}
+                    className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#211B2B]">
+                            {m.brand} {m.model}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded font-semibold uppercase text-[10px] ${
+                              st === 'approved'
+                                ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
+                                : st === 'provisional'
+                                ? 'bg-[#F5F0FF] text-[#6B3FA0] border border-[#D0BCFC]'
+                                : st === 'rejected'
+                                ? 'bg-[#FFF5F5] text-[#C53030] border border-[#FED7D7]'
+                                : 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                            }`}
+                          >
+                            {st}
+                          </span>
+                          <span className="text-[11px] text-[#716B7B]">
+                            {m.category}
+                            {m.subcategory ? ` / ${m.subcategory}` : ''}
+                            {m.modelYear ? ` · ${m.modelYear}` : ' · Year unspecified'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#716B7B] tabular-nums">
+                          {m.associatedListingsCount ?? 0} associated listing
+                          {(m.associatedListingsCount ?? 0) === 1 ? '' : 's'}
+                          {m.submittedByVendorName || m.submittedByVendorId
+                            ? ` · Submitted by ${m.submittedByVendorName || m.submittedByVendorId}`
+                            : ''}
+                          {m.createdAt
+                            ? ` · Added ${new Date(m.createdAt).toLocaleDateString('en-NG')}`
+                            : ''}
+                          {m.mergedIntoModelId ? ` · Merged into ${m.mergedIntoModelId}` : ''}
+                        </div>
+                        {m.rejectionReason && (
+                          <div className="text-[11px] text-[#C53030]">
+                            Rejection note: {m.rejectionReason} (vendor listings preserved)
+                          </div>
+                        )}
+                      </div>
+
+                      {canEdit && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isEditing) {
+                                setEditingModelId(null);
+                              } else {
+                                setEditingModelId(m.id);
+                                setEditModelDraft({
+                                  brand: m.brand || '',
+                                  model: m.model || '',
+                                  category: m.category || 'phones',
+                                  subcategory: m.subcategory || '',
+                                  modelYear: m.modelYear ? String(m.modelYear) : '',
+                                });
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg border border-[#EAE6F0] bg-white text-[#211B2B] font-medium hover:border-[#A981FF]"
+                          >
+                            {isEditing ? 'Cancel Edit' : 'Edit Metadata'}
+                          </button>
+                          {st !== 'approved' && st !== 'merged' && (
+                            <button
+                              type="button"
+                              disabled={busyId === m.id}
+                              data-testid={`admin-approve-model-${m.id}`}
+                              onClick={async () => {
+                                setBusyId(m.id);
+                                try {
+                                  const res = await updateAdminCatalogueModelApi(m.id, {
+                                    status: 'approved',
+                                    isActive: true,
+                                    rejectionReason: null,
+                                  });
+                                  onStatusBanner({
+                                    tone: res.ok ? 'info' : 'error',
+                                    text: res.ok
+                                      ? `Approved ${m.brand} ${m.model} into central catalogue.`
+                                      : res.error || 'Could not approve model.',
+                                  });
+                                  await loadListings();
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#A981FF] hover:bg-[#9365FA] text-white font-semibold"
+                            >
+                              Approve
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Inline Edit Metadata Form */}
+                    {isEditing && canEdit && (
+                      <div className="p-3 rounded-lg bg-white border border-[#D0BCFC] grid grid-cols-1 sm:grid-cols-5 gap-2 items-end">
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-semibold text-[#716B7B]">Brand</span>
+                          <input
+                            type="text"
+                            value={editModelDraft.brand}
+                            onChange={(e) =>
+                              setEditModelDraft((prev) => ({ ...prev, brand: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#EAE6F0] bg-[#FAF9FC]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-semibold text-[#716B7B]">Model</span>
+                          <input
+                            type="text"
+                            value={editModelDraft.model}
+                            onChange={(e) =>
+                              setEditModelDraft((prev) => ({ ...prev, model: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#EAE6F0] bg-[#FAF9FC]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-semibold text-[#716B7B]">Category</span>
+                          <select
+                            value={editModelDraft.category}
+                            onChange={(e) =>
+                              setEditModelDraft((prev) => ({ ...prev, category: e.target.value }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded border border-[#EAE6F0] bg-[#FAF9FC]"
+                          >
+                            <option value="phones">phones</option>
+                            <option value="laptops">laptops</option>
+                            <option value="tablets">tablets</option>
+                            <option value="smartwatches">smartwatches</option>
+                            <option value="audio">audio</option>
+                            <option value="cameras">cameras</option>
+                            <option value="gaming">gaming</option>
+                            <option value="accessories">accessories</option>
+                          </select>
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10px] font-semibold text-[#716B7B]">Release Year (optional)</span>
+                          <input
+                            type="number"
+                            value={editModelDraft.modelYear}
+                            onChange={(e) =>
+                              setEditModelDraft((prev) => ({ ...prev, modelYear: e.target.value }))
+                            }
+                            placeholder="Blank if unknown"
+                            className="w-full px-2.5 py-1.5 rounded border border-[#EAE6F0] bg-[#FAF9FC]"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={busyId === m.id}
+                          onClick={async () => {
+                            setBusyId(m.id);
+                            try {
+                              const parsedYear = editModelDraft.modelYear.trim()
+                                ? Number(editModelDraft.modelYear.trim())
+                                : null;
+                              const res = await updateAdminCatalogueModelApi(m.id, {
+                                brand: editModelDraft.brand.trim(),
+                                model: editModelDraft.model.trim(),
+                                category: editModelDraft.category,
+                                subcategory: editModelDraft.subcategory.trim() || null,
+                                modelYear: parsedYear && Number.isFinite(parsedYear) ? parsedYear : null,
+                              });
+                              onStatusBanner({
+                                tone: res.ok ? 'info' : 'error',
+                                text: res.ok
+                                  ? `Updated metadata for ${editModelDraft.brand} ${editModelDraft.model}.`
+                                  : res.error || 'Could not update model metadata.',
+                              });
+                              if (res.ok) setEditingModelId(null);
+                              await loadListings();
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#30102F] text-white font-semibold"
+                        >
+                          Save Metadata
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Reject & Merge controls for Provisional/Non-merged models */}
+                    {canEdit && st !== 'merged' && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#EAE6F0]">
+                        {st !== 'rejected' && (
+                          <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-[260px]">
+                            <input
+                              type="text"
+                              value={rejectReasonByModelId[m.id] || ''}
+                              onChange={(e) =>
+                                setRejectReasonByModelId((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Reason to reject (listings stay live)..."
+                              className="flex-1 min-w-[160px] px-2.5 py-1 rounded-lg border border-[#EAE6F0] bg-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={busyId === m.id}
+                              data-testid={`admin-reject-model-${m.id}`}
+                              onClick={async () => {
+                                setBusyId(m.id);
+                                try {
+                                  const reason =
+                                    rejectReasonByModelId[m.id]?.trim() ||
+                                    'Needs verification — vendor listings remain preserved.';
+                                  const res = await updateAdminCatalogueModelApi(m.id, {
+                                    status: 'rejected',
+                                    rejectionReason: reason,
+                                  });
+                                  onStatusBanner({
+                                    tone: res.ok ? 'warn' : 'error',
+                                    text: res.ok
+                                      ? `Rejected ${m.brand} ${m.model}. Associated listings were preserved safely.`
+                                      : res.error || 'Could not reject model.',
+                                  });
+                                  await loadListings();
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-semibold"
+                            >
+                              Reject (Preserve Listings)
+                            </button>
+                          </div>
+                        )}
+                        {mergeCandidates.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              aria-label={`Select merge target for ${m.brand} ${m.model}`}
+                              value={mergeTargetByModelId[m.id] || ''}
+                              onChange={(e) =>
+                                setMergeTargetByModelId((prev) => ({
+                                  ...prev,
+                                  [m.id]: e.target.value,
+                                }))
+                              }
+                              className="px-2.5 py-1 rounded-lg border border-[#EAE6F0] bg-white max-w-[210px]"
+                            >
+                              <option value="">Merge duplicate into…</option>
+                              {mergeCandidates.map((cand) => (
+                                <option key={cand.id} value={cand.id}>
+                                  {cand.brand} {cand.model} ({cand.category})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busyId === m.id || !mergeTargetByModelId[m.id]}
+                              data-testid={`admin-merge-model-${m.id}`}
+                              onClick={async () => {
+                                const targetId = mergeTargetByModelId[m.id];
+                                if (!targetId) return;
+                                setBusyId(m.id);
+                                try {
+                                  const res = await mergeAdminCatalogueModelApi(m.id, {
+                                    targetModelId: targetId,
+                                    reason: 'Duplicate catalogue model merged by admin',
+                                  });
+                                  onStatusBanner({
+                                    tone: res.ok ? 'info' : 'error',
+                                    text: res.ok
+                                      ? `Merged ${m.brand} ${m.model} cleanly (${res.data?.updatedListingsCount ?? 0} listing(s), ${res.data?.updatedUnitsCount ?? 0} unit(s) re-linked).`
+                                      : res.error || 'Could not merge model.',
+                                  });
+                                  await loadListings();
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#1D4ED8] font-semibold disabled:opacity-50"
+                            >
+                              Merge
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Linked Review History */}
+                    {linkedRequests.length > 0 && (
+                      <div className="pt-1.5 border-t border-[#EAE6F0] space-y-1 text-[11px]">
+                        <div className="font-semibold text-[#4A4356]">Review History</div>
+                        {linkedRequests.map((lr) => (
+                          <div key={lr.id} className="text-[#716B7B]">
+                            Request {lr.status} · {new Date(lr.createdAt).toLocaleDateString('en-NG')}
+                            {lr.notes ? ` — "${lr.notes}"` : ''}
+                            {lr.reviewNotes ? ` · Admin: "${lr.reviewNotes}"` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+        {/* Vendor Model Requests Queue */}
+        <div className="pt-3 border-t border-[#EAE6F0] space-y-2.5">
+          <h4 className="text-xs font-semibold text-[#211B2B]">
+            Vendor Model Submission Requests ({catalogueRequests.length})
+          </h4>
+          {catalogueRequests.length === 0 ? (
+            <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] text-[#716B7B]">
+              No vendor catalogue model requests submitted yet.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {catalogueRequests.map((reqItem) => (
+                <div
+                  key={reqItem.id}
+                  data-testid={`admin-catalogue-req-${reqItem.id}`}
+                  className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-semibold text-[#30102F]">
+                        {reqItem.brand} {reqItem.model}
+                      </span>{' '}
+                      <span className="text-[#716B7B]">
+                        · {reqItem.category}
+                        {reqItem.subcategory ? ` / ${reqItem.subcategory}` : ''}
+                        {reqItem.modelYear ? ` · ${reqItem.modelYear}` : ' · Year unspecified'} · Vendor{' '}
+                        {reqItem.vendorName || reqItem.vendorId}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded font-semibold uppercase text-[10px] ${
+                        reqItem.status === 'approved'
+                          ? 'bg-[#ECFDF5] text-[#238653] border border-[#A7F3D0]'
+                          : reqItem.status === 'rejected'
+                          ? 'bg-[#FFF5F5] text-[#C53030] border border-[#FED7D7]'
+                          : 'bg-[#D0BCFC] text-[#30102F]'
+                      }`}
+                    >
+                      {reqItem.status}
+                    </span>
+                  </div>
+                  {reqItem.notes && <p className="text-[11px] text-[#4A4356]">{reqItem.notes}</p>}
+                  {reqItem.status === 'pending' && canEdit && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={requestNoteById[reqItem.id] || ''}
+                        onChange={(e) =>
+                          setRequestNoteById((prev) => ({ ...prev, [reqItem.id]: e.target.value }))
+                        }
+                        placeholder="Review note (optional)..."
+                        className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={busyId === reqItem.id}
+                        onClick={async () => {
+                          setBusyId(reqItem.id);
+                          try {
+                            const res = await decideAdminCatalogueRequestApi(reqItem.id, {
+                              decision: 'approved',
+                              reviewNotes:
+                                requestNoteById[reqItem.id]?.trim() ||
+                                'Approved into central UrPlug catalogue',
+                            });
+                            onStatusBanner({
+                              tone: res.ok ? 'info' : 'error',
+                              text: res.ok
+                                ? `Approved ${reqItem.brand} ${reqItem.model} into central catalogue.`
+                                : res.error || 'Could not approve model request.',
+                            });
+                            await loadListings();
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#A981FF] hover:bg-[#B796FE] text-white font-semibold"
+                      >
+                        Approve Model
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === reqItem.id}
+                        onClick={async () => {
+                          setBusyId(reqItem.id);
+                          try {
+                            const res = await decideAdminCatalogueRequestApi(reqItem.id, {
+                              decision: 'rejected',
+                              reviewNotes:
+                                requestNoteById[reqItem.id]?.trim() ||
+                                'Duplicate or unsupported model request (existing listings preserved)',
+                            });
+                            onStatusBanner({
+                              tone: res.ok ? 'warn' : 'error',
+                              text: res.ok
+                                ? `Rejected model request for ${reqItem.brand} ${reqItem.model} (listings preserved).`
+                                : res.error || 'Could not reject model request.',
+                            });
+                            await loadListings();
+                          } finally {
+                            setBusyId(null);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-[#FED7D7] bg-[#FFF5F5] text-[#C53030] font-semibold"
+                      >
+                        Reject (Preserve Listings)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -2580,6 +3459,8 @@ export const PromotionsPanel: React.FC<BasePanelProps> = ({
                         ? `${p.cashbackPercent}% cashback`
                         : p.campaignType === 'free_delivery'
                         ? 'Free delivery'
+                        : p.campaignType === 'discounted_delivery'
+                        ? `${formatNaira(p.discountValue)} off delivery`
                         : formatNaira(p.discountValue)}
                     </div>
                     <div className="text-[11px] text-[#716B7B]">
@@ -3416,26 +4297,44 @@ export const NotificationsBirthdayPanel: React.FC<BasePanelProps> = ({
   );
 };
 
-/* ==================== 8. FINANCE LEDGER & PAYSTACK WEBHOOKS ==================== */
+/* ==================== 8. FINANCE LEDGER, BACHS PAYOUTS & RESERVES ==================== */
 
 export const FinanceLedgerWebhooksPanel: React.FC<BasePanelProps> = ({
   isReadOnly,
+  staffProfile,
   onStatusBanner,
+  onRefreshGlobal,
 }) => {
   const [ledgerPage, setLedgerPage] = useState(1);
   const [webhookPage, setWebhookPage] = useState(1);
   const [ledgerData, setLedgerData] = useState<any>(null);
   const [webhooksData, setWebhooksData] = useState<PaginatedResult<any> | null>(null);
+  const [payoutBatches, setPayoutBatches] = useState<PayoutBatchDto[]>([]);
+  const [reserves, setReserves] = useState<VendorReserveDto[]>([]);
+  const [batchPreview, setBatchPreview] = useState<Record<string, any> | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [checkingBachs, setCheckingBachs] = useState(false);
+  const [reserveVendorId, setReserveVendorId] = useState('v1');
+  const [reserveType, setReserveType] = useState<'rolling' | 'fixed_hold' | 'negative_liability'>('rolling');
+  const [reserveAmount, setReserveAmount] = useState('');
+  const [reserveReason, setReserveReason] = useState('');
   const [reconcileRef, setReconcileRef] = useState('');
   const [reconciling, setReconciling] = useState(false);
 
+  const canApproveFinance =
+    !isReadOnly && hasStaffPermission(staffProfile, 'finance_payments', 'approve');
+
   const loadFinanceData = useCallback(async () => {
-    const [lRes, wRes] = await Promise.all([
+    const [lRes, wRes, bRes, rRes] = await Promise.all([
       fetchAdminFinanceLedgerApi({ page: ledgerPage, pageSize: 12 }),
       fetchAdminWebhooksApi({ page: webhookPage, pageSize: 12 }),
+      fetchAdminPayoutBatchesApi(15),
+      fetchAdminReservesApi(),
     ]);
     if (lRes.ok && lRes.data) setLedgerData(lRes.data);
     if (wRes.ok && wRes.data) setWebhooksData(wRes.data);
+    if (bRes.ok && bRes.data?.batches) setPayoutBatches(bRes.data.batches);
+    if (rRes.ok && rRes.data?.reserves) setReserves(rRes.data.reserves);
   }, [ledgerPage, webhookPage]);
 
   useEffect(() => {
@@ -3455,12 +4354,89 @@ export const FinanceLedgerWebhooksPanel: React.FC<BasePanelProps> = ({
       onStatusBanner({
         tone: 'info',
         text: `Reference ${res.data.reference}: local=${res.data.localStatus}${
-          res.data.paystackStatus ? `, Paystack=${res.data.paystackStatus}` : ''
+          res.data.bachsStatus ? `, Bachs=${res.data.bachsStatus}` : ''
         } (${res.data.mode || 'verified'}).`,
       });
     } finally {
       setReconciling(false);
     }
+  };
+
+  const handleRunBatch = async (dryRun: boolean) => {
+    if (isReadOnly) return;
+    setBatchBusy(true);
+    try {
+      const res = await runAdminPayoutBatchApi({ dryRun });
+      if (!res.ok || !res.data) {
+        onStatusBanner({ tone: 'error', text: res.error || 'Bachs batch operation failed.' });
+        return;
+      }
+      if (dryRun) {
+        setBatchPreview(res.data.result);
+        onStatusBanner({
+          tone: 'info',
+          text: `Dry-run complete: ${res.data.result.eligibleOrdersCount} eligible order(s) across ${res.data.result.eligibleVendorsCount} vendor(s).`,
+        });
+      } else {
+        setBatchPreview(null);
+        await loadFinanceData();
+        await onRefreshGlobal();
+        onStatusBanner({
+          tone: 'info',
+          text: `Bachs daily payout batch ${res.data.result.batchId} (${res.data.result.status}) disbursed ${formatNaira(res.data.result.totalPayoutNaira || 0)}.`,
+        });
+      }
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleVerifyBachs = async () => {
+    setCheckingBachs(true);
+    try {
+      const res = await verifyBachsConfigApi();
+      if (!res.ok || !res.data) {
+        onStatusBanner({ tone: 'error', text: res.error || 'Bachs credential check failed.' });
+        return;
+      }
+      onStatusBanner({
+        tone: res.data.verification.verified ? 'info' : 'warn',
+        text: res.data.verification.message,
+      });
+    } finally {
+      setCheckingBachs(false);
+    }
+  };
+
+  const handleCreateReserve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isReadOnly) return;
+    const amt = Number(reserveAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    const res = await createAdminReserveApi({
+      vendorId: reserveVendorId.trim(),
+      reserveType,
+      amountNaira: amt,
+      reason: reserveReason.trim(),
+    });
+    if (!res.ok) {
+      onStatusBanner({ tone: 'error', text: res.error || 'Unable to create vendor reserve.' });
+      return;
+    }
+    setReserveAmount('');
+    setReserveReason('');
+    await loadFinanceData();
+    onStatusBanner({ tone: 'info', text: `Created ${reserveType} reserve for vendor ${reserveVendorId}.` });
+  };
+
+  const handleReleaseReserve = async (id: string) => {
+    const res = await releaseAdminReserveApi(id, 'Finance checker reserve release verified.');
+    if (!res.ok) {
+      onStatusBanner({ tone: 'error', text: res.error || 'Unable to release reserve.' });
+      return;
+    }
+    await loadFinanceData();
+    onStatusBanner({ tone: 'info', text: `Released reserve ${id}.` });
   };
 
   return (
@@ -3470,46 +4446,72 @@ export const FinanceLedgerWebhooksPanel: React.FC<BasePanelProps> = ({
           <div>
             <h2 className="text-sm font-semibold text-[#211B2B] flex items-center gap-2">
               <Landmark className="w-4 h-4 text-[#A981FF]" />
-              Double-Entry Ledger &amp; Paystack Reference Reconciliation
+              Double-Entry Ledger &amp; Bachs Reference Reconciliation
             </h2>
             <p className="text-[#716B7B] mt-0.5">
-              Verify payment hold balances, debit/credit journal entries, and server-side Paystack transaction records.
+              Verify 24-hour platform settlement holds, 3-party Bachs fee splits, debit/credit journal entries, and server-side Bachs checkout records.
             </p>
           </div>
           {!isReadOnly && (
-            <form onSubmit={handleReconcile} className="flex items-center gap-2">
-              <input
-                type="text"
-                required
-                value={reconcileRef}
-                onChange={(e) => setReconcileRef(e.target.value)}
-                placeholder="Paystack ref (e.g. UR-CHK-...)"
-                className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] font-mono"
-              />
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                type="submit"
-                disabled={reconciling}
-                className="px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
+                type="button"
+                disabled={checkingBachs}
+                onClick={() => void handleVerifyBachs()}
+                className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-[#F5F0FF] text-[#30102F] font-semibold"
               >
-                {reconciling ? 'Checking...' : 'Reconcile Ref'}
+                {checkingBachs ? 'Checking Bachs...' : 'Verify Bachs SDK'}
               </button>
-            </form>
+              <form onSubmit={handleReconcile} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  required
+                  value={reconcileRef}
+                  onChange={(e) => setReconcileRef(e.target.value)}
+                  placeholder="Bachs ref (e.g. UR-BCH-...)"
+                  className="px-3 py-1.5 rounded-lg border border-[#EAE6F0] bg-[#FAF9FC] font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={reconciling}
+                  className="px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
+                >
+                  {reconciling ? 'Checking...' : 'Reconcile Ref'}
+                </button>
+              </form>
+            </div>
           )}
         </div>
 
         {(ledgerData?.accounts || []).length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {ledgerData.accounts.map((acc: any) => (
-              <div key={acc.id} className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
-                <div className="text-[11px] font-mono text-[#716B7B]">
-                  {acc.code} · {acc.accountType}
+            {ledgerData.accounts.map((acc: any) => {
+              const availableNaira = Number(acc.availableBalanceNaira ?? acc.balanceNaira ?? 0);
+              const heldNaira = Number(acc.heldBalanceNaira ?? 0);
+              const displayTitle =
+                acc.name ||
+                (acc.ownerType === 'vendor'
+                  ? `Vendor Clearing (${acc.ownerId})`
+                  : String(acc.accountType || acc.accountCode || 'Platform Account')
+                      .replace(/_/g, ' ')
+                      .replace(/\b\w/g, (c) => c.toUpperCase()));
+              return (
+                <div key={acc.id} className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0]">
+                  <div className="text-[11px] font-mono text-[#716B7B]">
+                    {acc.accountCode || acc.code || acc.id} · {acc.accountType}
+                  </div>
+                  <div className="font-semibold text-[#211B2B] mt-0.5">{displayTitle}</div>
+                  <div className="text-base font-semibold font-mono tabular-nums text-[#7E4EF2] mt-1">
+                    {formatNaira(availableNaira)}
+                  </div>
+                  {heldNaira > 0 && (
+                    <div className="text-[11px] text-[#716B7B] font-mono tabular-nums mt-0.5">
+                      Held in Escrow: {formatNaira(heldNaira)}
+                    </div>
+                  )}
                 </div>
-                <div className="font-semibold text-[#211B2B] mt-0.5">{acc.name}</div>
-                <div className="text-base font-semibold font-mono tabular-nums text-[#7E4EF2] mt-1">
-                  {formatNaira(acc.balanceNaira)}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -3527,11 +4529,18 @@ export const FinanceLedgerWebhooksPanel: React.FC<BasePanelProps> = ({
               {(ledgerData?.entries?.items || []).map((e: any) => (
                 <tr key={e.id}>
                   <td className="py-2 px-3 font-mono text-[11px]">
-                    {e.referenceType}: {e.referenceId}
+                    {e.category || e.referenceType || 'entry'}:{' '}
+                    {e.transactionRef || e.referenceId || e.orderId || e.id}
                   </td>
-                  <td className="py-2 px-3 uppercase font-semibold">{e.direction}</td>
-                  <td className="py-2 px-3 font-mono tabular-nums">{formatNaira(e.amountNaira)}</td>
-                  <td className="py-2 px-3 text-[#4A4356]">{e.narration}</td>
+                  <td className="py-2 px-3 uppercase font-semibold">
+                    {e.entryType || e.direction || 'credit'}
+                  </td>
+                  <td className="py-2 px-3 font-mono tabular-nums">
+                    {formatNaira(e.amountNaira ?? 0)}
+                  </td>
+                  <td className="py-2 px-3 text-[#4A4356]">
+                    {e.description || e.narration || '—'}
+                  </td>
                 </tr>
               ))}
               {(!ledgerData?.entries?.items || ledgerData.entries.items.length === 0) && (
@@ -3554,9 +4563,184 @@ export const FinanceLedgerWebhooksPanel: React.FC<BasePanelProps> = ({
         </div>
       </section>
 
+      {/* Daily Bachs Payout Batches & Vendor Reserves */}
+      <section className="bg-white rounded-xl border border-[#EAE6F0] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE6F0] pb-3">
+          <div>
+            <h3 className="text-sm font-semibold text-[#211B2B]">
+              Daily Bachs Payout Batches &amp; Vendor Reserves
+            </h3>
+            <p className="text-[#716B7B] mt-0.5">
+              24-hour inspection + delivery confirmation gate · Configured Bachs processing fee allocation · Rolling reserves &amp; refund liability offsets.
+            </p>
+          </div>
+          {!isReadOnly && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={() => void handleRunBatch(true)}
+                className="px-3 py-1.5 rounded-lg border border-[#D0BCFC] bg-[#F5F0FF] text-[#30102F] font-semibold"
+              >
+                Dry-Run Daily Batch
+              </button>
+              {canApproveFinance && (
+                <button
+                  type="button"
+                  disabled={batchBusy}
+                  onClick={() => void handleRunBatch(false)}
+                  className="px-3 py-1.5 rounded-lg bg-[#A981FF] text-white font-semibold"
+                >
+                  Execute Payout Batch
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {batchPreview && (
+          <div className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] space-y-1.5">
+            <div className="font-semibold text-[#30102F]">
+              Batch Dry-Run Preview ({batchPreview.batchDate}) —{' '}
+              {batchPreview.eligibleOrdersCount} order(s) across{' '}
+              {batchPreview.eligibleVendorsCount} vendor(s) · Net:{' '}
+              {formatNaira(batchPreview.totalNetPayoutNaira || 0)}
+            </div>
+            {(batchPreview.plans || []).map((p: any) => (
+              <div key={p.vendorId} className="text-[11px] text-[#4A4356]">
+                {p.vendorName}: {p.holdsCount} order(s) · Gross {formatNaira(p.grossAmountNaira)} ·
+                Fee -{formatNaira(p.commissionNaira)} · Gateway share -{formatNaira(p.processingShareNaira)} ·
+                Reserve -{formatNaira(p.reserveDeductedNaira + p.negativeOffsetNaira)} ·
+                Payout Fee -{formatNaira(p.payoutFeeVendorNaira)} →{' '}
+                <strong>{formatNaira(p.netPayoutNaira)}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="overflow-x-auto border border-[#EAE6F0] rounded-xl">
+          <table className="w-full text-left">
+            <thead className="bg-[#FAF9FC] border-b border-[#EAE6F0] text-[#716B7B]">
+              <tr>
+                <th className="py-2 px-3 font-medium">Batch / Date</th>
+                <th className="py-2 px-3 font-medium">Orders</th>
+                <th className="py-2 px-3 font-medium">Net Payout</th>
+                <th className="py-2 px-3 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EAE6F0]">
+              {payoutBatches.map((b) => (
+                <tr key={b.id}>
+                  <td className="py-2 px-3 font-mono text-[11px]">
+                    {b.batchDate} · {b.id}
+                  </td>
+                  <td className="py-2 px-3 font-mono tabular-nums">{b.totalOrdersCount}</td>
+                  <td className="py-2 px-3 font-mono tabular-nums font-semibold">
+                    {formatNaira(b.totalPayoutNaira)}
+                  </td>
+                  <td className="py-2 px-3 capitalize">{b.status.replace(/_/g, ' ')}</td>
+                </tr>
+              ))}
+              {payoutBatches.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="py-4 text-center text-[#716B7B]">
+                    No daily Bachs payout batches executed yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
+          {!isReadOnly && (
+            <form onSubmit={handleCreateReserve} className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2.5">
+              <div className="font-semibold text-[#211B2B]">Create Vendor Reserve / Liability</div>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={reserveVendorId}
+                  onChange={(e) => setReserveVendorId(e.target.value)}
+                  placeholder="Vendor ID (v1)"
+                  className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono"
+                />
+                <select
+                  value={reserveType}
+                  onChange={(e) => setReserveType(e.target.value as any)}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                >
+                  <option value="rolling">Rolling Reserve</option>
+                  <option value="fixed_hold">Fixed Hold</option>
+                  <option value="negative_liability">Refund Offset</option>
+                </select>
+                <input
+                  type="number"
+                  min={100}
+                  required
+                  value={reserveAmount}
+                  onChange={(e) => setReserveAmount(e.target.value)}
+                  placeholder="Amount (₦)"
+                  className="px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white font-mono"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  minLength={5}
+                  required
+                  value={reserveReason}
+                  onChange={(e) => setReserveReason(e.target.value)}
+                  placeholder="Audit reason (5+ chars)..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#EAE6F0] bg-white"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-lg bg-[#211B2B] text-white font-semibold"
+                >
+                  Apply Reserve
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="p-3.5 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-2 max-h-48 overflow-y-auto">
+            <div className="font-semibold text-[#211B2B]">Vendor Reserves ({reserves.length})</div>
+            {reserves.length === 0 ? (
+              <div className="text-[#716B7B]">No vendor reserves currently recorded.</div>
+            ) : (
+              reserves.map((r) => (
+                <div
+                  key={r.id}
+                  className="p-2 rounded-lg bg-white border border-[#EAE6F0] flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-semibold text-[#211B2B]">
+                      {r.vendorId} · {r.reserveType.replace(/_/g, ' ')} ({r.status})
+                    </div>
+                    <div className="text-[11px] text-[#716B7B]">
+                      Remaining {formatNaira(r.remainingNaira)} · {r.reason}
+                    </div>
+                  </div>
+                  {canApproveFinance && r.status === 'active' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleReleaseReserve(r.id)}
+                      className="px-2.5 py-1 rounded-lg bg-[#F5F0FF] text-[#30102F] font-semibold"
+                    >
+                      Release
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+
       <section className="bg-white rounded-xl border border-[#EAE6F0] overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#EAE6F0]">
-          <h3 className="text-sm font-semibold text-[#211B2B]">Paystack Webhook Delivery Log</h3>
+          <h3 className="text-sm font-semibold text-[#211B2B]">Bachs Webhook Delivery Log</h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left">

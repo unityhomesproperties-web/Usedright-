@@ -370,6 +370,11 @@ export const VendorGuidedProductWizard: React.FC<VendorGuidedProductWizardProps>
   const [preorderMeta, setPreorderMeta] = useState<Partial<PreorderListingMeta>>({
     sourcingStatus: 'not_yet_ordered',
     photoKind: 'supplier_reference',
+    estimatedDeliveryMin: 10,
+    estimatedDeliveryMax: 17,
+    estimatedDeliveryUnit: 'days',
+    estimatedDeliveryDaysMin: 10,
+    estimatedDeliveryDaysMax: 17,
     conditionExpectation: 'Verified prior to local dispatch under UrPlug 24-hour inspection window.',
     cancellationRules:
       'Eligible for cancellation/refund if vendor exceeds maximum delay limit or fails to source.',
@@ -1074,6 +1079,7 @@ export const VendorGuidedProductWizard: React.FC<VendorGuidedProductWizardProps>
       }
     }
 
+    let preorderMetaToSave: Partial<PreorderListingMeta> | null = null;
     if (availabilityType === 'preorder') {
       const metaCheck = validatePreorderListingMeta(preorderMeta);
       if (!metaCheck.valid) {
@@ -1081,6 +1087,7 @@ export const VendorGuidedProductWizard: React.FC<VendorGuidedProductWizardProps>
         setStage(1);
         return;
       }
+      preorderMetaToSave = metaCheck.normalizedMeta || preorderMeta;
     }
 
     setStageError(null);
@@ -1185,7 +1192,10 @@ export const VendorGuidedProductWizard: React.FC<VendorGuidedProductWizardProps>
         conditionType,
         availabilityType,
         categoryAttributes,
-        preorderMeta: availabilityType === 'preorder' ? (preorderMeta as Record<string, unknown>) : null,
+        preorderMeta:
+          availabilityType === 'preorder'
+            ? ((preorderMetaToSave || preorderMeta) as Record<string, unknown>)
+            : null,
         units: unitPayloads,
       });
 
@@ -1778,6 +1788,11 @@ export const VendorGuidedProductWizard: React.FC<VendorGuidedProductWizardProps>
                 canPublishPreorder={Boolean(vendorOperatingProfile?.canPublishPreorder)}
                 cannotPublishReason={vendorOperatingProfile?.cannotPublishReason}
                 priceNaira={Number(units[0]?.unitPriceNaira || 0)}
+                dispatchLocationLabel={
+                  vendor.state
+                    ? `${vendor.city ? `${vendor.city}, ` : ''}${vendor.state}`
+                    : undefined
+                }
                 meta={preorderMeta}
                 onChange={setPreorderMeta}
                 onAcceptAgreement={() => setShowVendorPreorderModal(true)}

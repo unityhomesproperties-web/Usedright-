@@ -2101,6 +2101,11 @@ export interface ReturnCaseDto {
     | 'wrong_item'
     | 'undisclosed_fault'
     | 'missing_items'
+    | 'spec_mismatch'
+    | 'wrong_size_or_dimensions'
+    | 'wrong_model_or_configuration'
+    | 'inaccurate_condition'
+    | 'preorder_delay_or_unfulfilled'
     | 'goodwill_change_of_mind';
   returnReason?: string;
   description: string;

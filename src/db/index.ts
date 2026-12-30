@@ -17,15 +17,19 @@ export const isDatabaseConfigured = (): boolean =>
 
 export const createPool = () => {
   if (!global._postgresPool) {
+    const dbUrl = String(process.env.DATABASE_URL || '');
+    const requiresSsl =
+      process.env.PGSSLMODE === 'disable'
+        ? false
+        : /neon\.tech/i.test(dbUrl) || /sslmode=require/i.test(dbUrl)
+        ? { rejectUnauthorized: true }
+        : process.env.NODE_ENV === 'production'
+        ? { rejectUnauthorized: false }
+        : false;
     global._postgresPool = process.env.DATABASE_URL && !process.env.SQL_HOST
       ? new Pool({
           connectionString: process.env.DATABASE_URL,
-          ssl:
-            process.env.PGSSLMODE === 'disable'
-              ? false
-              : process.env.NODE_ENV === 'production'
-              ? { rejectUnauthorized: false }
-              : false,
+          ssl: requiresSsl,
           max: 10,
           idleTimeoutMillis: 20000,
           connectionTimeoutMillis: 30000,

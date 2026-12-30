@@ -13,6 +13,12 @@ import { withDbTransaction } from './dbTransaction.ts';
 import { assertExternalNotificationAllowed, isDemoAccountEmail, resolveAppEnvironment } from './environment.ts';
 import { appendImmutableAuditLog } from './repository.ts';
 import { emitRealtimeEvent } from './realtimeHub.ts';
+import {
+  isEmailProviderConfigured,
+  isSmsProviderConfigured,
+  sendTransactionalEmail,
+  sendTransactionalSms,
+} from './notifications/emailSmsProvider.ts';
 
 export interface LagosDateParts {
   year: number;
@@ -107,19 +113,11 @@ export function renderBirthdayTemplate(
 }
 
 export function isEmailTransportConfigured(): boolean {
-  return Boolean(
-    String(process.env.SENDGRID_API_KEY || '').trim() ||
-      String(process.env.RESEND_API_KEY || '').trim() ||
-      String(process.env.SMTP_HOST || '').trim()
-  );
+  return isEmailProviderConfigured();
 }
 
 export function isSmsTransportConfigured(): boolean {
-  return Boolean(
-    String(process.env.TERMII_API_KEY || '').trim() ||
-      (String(process.env.TWILIO_ACCOUNT_SID || '').trim() &&
-        String(process.env.TWILIO_AUTH_TOKEN || '').trim())
-  );
+  return isSmsProviderConfigured();
 }
 
 async function sendEmailViaConfiguredProvider(params: {
@@ -127,133 +125,27 @@ async function sendEmailViaConfiguredProvider(params: {
   subject: string;
   text: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  const sendgridKey = String(process.env.SENDGRID_API_KEY || '').trim();
-  const resendKey = String(process.env.RESEND_API_KEY || '').trim();
-  const fromEmail = String(process.env.BIRTHDAY_FROM_EMAIL || process.env.MAIL_FROM || 'Support@urplug.app').trim();
-
-  try {
-    if (resendKey) {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [params.toEmail],
-          subject: params.subject,
-          text: params.text,
-        }),
-      });
-      if (!res.ok) {
-        return { ok: false, error: `Resend API error (${res.status}).` };
-      }
-      return { ok: true };
-    }
-    if (sendgridKey) {
-      const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sendgridKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          personalizations: [{ to: [{ email: params.toEmail }] }],
-          from: { email: fromEmail },
-          subject: params.subject,
-          content: [{ type: 'text/plain', value: params.text }],
-        }),
-      });
-      if (!res.ok) {
-        return { ok: false, error: `SendGrid API error (${res.status}).` };
-      }
-      return { ok: true };
-    }
-    if (String(process.env.SMTP_HOST || '').trim()) {
-      return {
-        ok: false,
-        error: 'Raw SMTP_HOST requires SENDGRID_API_KEY or RESEND_API_KEY HTTP API credentials in this runtime.',
-      };
-    }
-    return {
-      ok: false,
-      error: 'External email provider not configured (SENDGRID_API_KEY/RESEND_API_KEY missing).',
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Email dispatch request failed.',
-    };
-  }
+  const fromOverride = String(process.env.BIRTHDAY_FROM_EMAIL || '').trim() || undefined;
+  const result = await sendTransactionalEmail({
+    toEmail: params.toEmail,
+    subject: params.subject,
+    text: params.text,
+    fromOverride,
+    idempotencyKey: `bday-mail-${crypto.createHash('sha256').update(`${params.toEmail}:${params.subject}`).digest('hex').slice(0, 24)}`,
+  });
+  return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 
 async function sendSmsViaConfiguredProvider(params: {
   toPhone: string;
   text: string;
 }): Promise<{ ok: boolean; error?: string }> {
-  const cleanPhone = String(params.toPhone || '').trim();
-  if (!cleanPhone) {
-    return { ok: false, error: 'Recipient has no phone number on file.' };
-  }
-  const termiiKey = String(process.env.TERMII_API_KEY || '').trim();
-  const twilioSid = String(process.env.TWILIO_ACCOUNT_SID || '').trim();
-  const twilioToken = String(process.env.TWILIO_AUTH_TOKEN || '').trim();
-  const twilioFrom = String(process.env.TWILIO_FROM_NUMBER || '').trim();
-
-  try {
-    if (termiiKey) {
-      const senderId = String(process.env.TERMII_SENDER_ID || 'UrPlug').trim();
-      const res = await fetch('https://api.ng.termii.com/api/sms/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: cleanPhone,
-          from: senderId,
-          sms: params.text,
-          type: 'plain',
-          channel: 'generic',
-          api_key: termiiKey,
-        }),
-      });
-      if (!res.ok) {
-        return { ok: false, error: `Termii API error (${res.status}).` };
-      }
-      return { ok: true };
-    }
-    if (twilioSid && twilioToken && twilioFrom) {
-      const authHeader = Buffer.from(`${twilioSid}:${twilioToken}`, 'utf8').toString('base64');
-      const body = new URLSearchParams({
-        To: cleanPhone,
-        From: twilioFrom,
-        Body: params.text,
-      });
-      const res = await fetch(
-        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(twilioSid)}/Messages.json`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Basic ${authHeader}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: body.toString(),
-        }
-      );
-      if (!res.ok) {
-        return { ok: false, error: `Twilio API error (${res.status}).` };
-      }
-      return { ok: true };
-    }
-    return {
-      ok: false,
-      error: 'External SMS transport not configured (TERMII_API_KEY or TWILIO_* missing).',
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'SMS dispatch request failed.',
-    };
-  }
+  const result = await sendTransactionalSms({
+    toPhone: params.toPhone,
+    text: params.text,
+    channel: 'generic',
+  });
+  return result.ok ? { ok: true } : { ok: false, error: result.error };
 }
 
 const DEFAULT_BIRTHDAY_TEMPLATES = [

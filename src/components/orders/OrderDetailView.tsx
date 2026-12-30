@@ -1205,12 +1205,66 @@ export const OrderDetailView: React.FC<OrderDetailViewProps> = ({
                     </p>
                   )}
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-[#716B7B]">Fixed Delivery Fee</span>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-[#716B7B]">
+                    Nigerian Delivery Fee
+                    {order.deliveryFee > 0 && (
+                      <span
+                        data-testid="order-delivery-paid-badge"
+                        className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] text-[#238653] text-[10px] font-semibold"
+                      >
+                        Paid
+                      </span>
+                    )}
+                  </span>
                   <span className="tabular-nums">
-                    {order.deliveryFee === 0 ? 'Free (Pickup)' : formatNaira(order.deliveryFee)}
+                    {order.deliveryFee === 0 ? 'Free (Pickup / Waived)' : formatNaira(order.deliveryFee)}
                   </span>
                 </div>
+                {(order.fulfillmentType === 'preorder' || order.preorderStage) && (
+                  <div
+                    data-testid="order-preorder-snapshot-info"
+                    className="rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] px-3 py-2 text-[11px] text-[#30102F] space-y-1"
+                  >
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="text-[#574D66]">Sourcing country (order snapshot)</span>
+                      <span className="font-semibold">
+                        {String(
+                          (order as any)?.orderSnapshot?.sourcingCountry ||
+                            (order as any)?.sourcingCountry ||
+                            (order.listing as any)?.preorderMeta?.sourcingCountry ||
+                            'International'
+                        )}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <span className="text-[#574D66]">Original estimated delivery</span>
+                      <span className="font-semibold">
+                        {String(
+                          (order as any)?.orderSnapshot?.estimatedDeliveryLabel ||
+                            (order as any)?.estimatedDeliveryWindowSnapshot?.label ||
+                            order.estimatedDelivery ||
+                            'Confirmed at checkout'
+                        )}
+                      </span>
+                    </div>
+                    {((order as any)?.orderSnapshot?.dispatchLocationLabel ||
+                      (order as any)?.dispatchLocationLabel) && (
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span className="text-[#574D66]">Nigerian dispatch hub</span>
+                        <span className="font-semibold">
+                          {String(
+                            (order as any)?.orderSnapshot?.dispatchLocationLabel ||
+                              (order as any)?.dispatchLocationLabel
+                          )}
+                        </span>
+                      </div>
+                    )}
+                    <p className="text-[10px] text-[#5E3AB8] pt-0.5">
+                      Delivery paid once at checkout — no additional Nigerian delivery fee is due upon arrival in Nigeria.
+                    </p>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold text-[#211B2B]">
                   <span>Total Paid</span>
                   <span className="tabular-nums">{formatNaira(order.totalAmount)}</span>

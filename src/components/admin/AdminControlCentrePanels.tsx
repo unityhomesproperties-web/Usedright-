@@ -3010,7 +3010,7 @@ export const OrdersPanel: React.FC<{ onViewOrder: (orderId: string) => void }> =
               30-Day Return Escalations &amp; Resolution Queue ({returnCases.length})
             </h3>
             <p className="text-[11px] text-[#716B7B]">
-              Enforce 100% vendor return delivery for defective/inaccurate listings and 50%/50% delivery split on voluntary goodwill returns.
+              For every approved return, enforce 100% vendor return delivery (₦0 customer), tracked separately from original domestic delivery.
             </p>
           </div>
           {returnStatusMsg && (
@@ -3036,8 +3036,8 @@ export const OrdersPanel: React.FC<{ onViewOrder: (orderId: string) => void }> =
                     {rc.reason.replace(/_/g, ' ')} ·{' '}
                     <span className="text-[#716B7B]">
                       {rc.isVoluntaryGoodwill
-                        ? 'Goodwill (50%/50% split)'
-                        : 'Vendor Fault (100% vendor)'}
+                        ? 'Goodwill (100% vendor return delivery)'
+                        : 'Vendor Fault (100% vendor return delivery)'}
                     </span>
                   </div>
                   <span className="px-2 py-0.5 rounded bg-[#FAF9FC] border border-[#EAE6F0] capitalize font-medium">

@@ -61,9 +61,17 @@ export const MIN_VENDOR_FEE_NAIRA = 500; // ₦500 minimum vendor service fee pe
 export const MAX_VENDOR_FEE_NAIRA = 1800; // ₦1,800 strict cap per vendor sub-order
 export const VENDOR_FEE_CAP_NAIRA = 1800;
 export const MAX_COMBINED_FEE_RATE = 0.008; // 0.8% max combined nominal rate before clamps
-export const BUYER_FEE_RATE = 0.003; // 0.3% Service fee
-export const SELLER_FEE_RATE = 0.005; // 0.5% Vendor Service Fee
+export const BUYER_FEE_RATE = 0.003; // 0.3% Ready for Delivery customer Service fee
+export const SELLER_FEE_RATE = 0.005; // 0.5% Ready for Delivery Vendor Service Fee
 export const FEE_CONFIG_VERSION = '2026.4';
+// Pre-order fee schedule constants (applied strictly to preorder fulfilment lines)
+export const PREORDER_CUSTOMER_FEE_RATE = 0.015; // 1.5% Pre-order customer Service fee (preserved)
+export const MIN_PREORDER_CUSTOMER_FEE_NAIRA = 800; // ₦800 minimum
+export const MAX_PREORDER_CUSTOMER_FEE_NAIRA = 2000; // ₦2,000 maximum
+export const PREORDER_VENDOR_FEE_RATE = 0.005; // 0.5% Pre-order Vendor Service Fee
+export const MIN_PREORDER_VENDOR_FEE_NAIRA = 1500; // ₦1,500 minimum
+export const MAX_PREORDER_VENDOR_FEE_NAIRA = 3000; // ₦3,000 absolute maximum (never exceeded)
+export const PREORDER_FEE_CONFIG_VERSION = 'preorder-2026.2';
 export const DEFAULT_FIXED_DELIVERY_FEE = 3000; // ₦3,000 per vendor before checkout cap
 export const MAX_CHECKOUT_DELIVERY_FEE = 3500; // ₦3,500 hard checkout delivery cap for customers across entire checkout
 export const DEFAULT_NIN_THRESHOLD_NAIRA = 1_000_000; // ₦1,000,000 threshold requiring customer NIN verification
@@ -605,6 +613,8 @@ export interface VendorQuoteGroup {
   vendorFeeClampApplied: FeeClampApplied;
   vendorFeeMinNaira: number;
   vendorFeeCapNaira: number;
+  feeScheduleId?: 'r4d-vendor-fee' | 'preorder-vendor-fee';
+  feeScheduleVersion?: string;
   netVendorPayout: number;
   netVendorPayoutKobo: number;
   estimatedDeliveryWindow: string;
@@ -661,6 +671,16 @@ export function calculateMultiVendorCheckoutQuote(params: {
   vendors?: VendorStorefront[];
   starterPacks?: StarterPackDto[];
   feeConfig?: PlatformFeeConfig;
+  preorderFeeConfig?: {
+    version?: string;
+    active?: boolean;
+    customerFeeRate?: number;
+    customerFeeMinNaira?: number;
+    customerFeeMaxNaira?: number;
+    vendorFeeRate?: number;
+    vendorFeeMinNaira?: number;
+    vendorFeeMaxNaira?: number;
+  };
   deliveryConfig?: DeliveryConfig;
   referralDiscount?: number;
   vendorDiscountNaira?: number;
@@ -675,6 +695,7 @@ export function calculateMultiVendorCheckoutQuote(params: {
     vendors = [],
     starterPacks = [],
     feeConfig,
+    preorderFeeConfig,
     deliveryConfig,
     referralDiscount = 0,
     vendorDiscountNaira = 0,
@@ -947,6 +968,18 @@ export function calculateMultiVendorCheckoutQuote(params: {
     eligibleSubtotalNaira
   );
 
+  // Resolve Pre-order vendor & customer fee schedule (hard-clamped at absolute max ₦3,000 for preorder vendors)
+  const poVendorFeeRate = Math.max(0, preorderFeeConfig?.vendorFeeRate ?? PREORDER_VENDOR_FEE_RATE);
+  const poVendorFeeCapNaira = Math.min(
+    MAX_PREORDER_VENDOR_FEE_NAIRA,
+    Math.max(0, Math.round(preorderFeeConfig?.vendorFeeMaxNaira ?? MAX_PREORDER_VENDOR_FEE_NAIRA))
+  );
+  const poVendorFeeMinNaira = Math.min(
+    poVendorFeeCapNaira,
+    Math.max(0, Math.round(preorderFeeConfig?.vendorFeeMinNaira ?? MIN_PREORDER_VENDOR_FEE_NAIRA))
+  );
+  const poFeeVersion = preorderFeeConfig?.version || PREORDER_FEE_CONFIG_VERSION;
+
   let allocatedVendorDiscount = 0;
   for (let i = 0; i < vendorGroups.length; i++) {
     const group = vendorGroups[i];
@@ -960,13 +993,27 @@ export function calculateMultiVendorCheckoutQuote(params: {
     group.vendorEligibleSubtotal = Math.max(0, group.vendorSubtotal - groupDiscount);
     const vendorEligibleKobo = toKobo(group.vendorEligibleSubtotal);
     group.vendorEligibleSubtotalKobo = vendorEligibleKobo;
+
+    // Select authoritative fee schedule strictly by actual product fulfilment model (never hybrid account label)
+    const isPreorderGroup = group.fulfillmentType === 'preorder';
+    const effectiveRate = isPreorderGroup ? poVendorFeeRate : group.vendorFeeRate;
+    const effectiveMinNaira = isPreorderGroup ? poVendorFeeMinNaira : vendorFeeMinNaira;
+    const effectiveCapNaira = isPreorderGroup ? poVendorFeeCapNaira : vendorFeeCapNaira;
+    const maxAllowedRateForGroup = isPreorderGroup ? Math.max(0.05, poVendorFeeRate) : MAX_VENDOR_FEE_RATE;
+
     // Delivery fee & Bachs processing share excluded from platform fees; computed strictly in integer kobo
-    const vFeeBreakdown = calculateVendorServiceFeeKobo({
+    const vFeeBreakdown = calculateServiceFeeKoboBreakdown({
       eligibleSubtotalKobo: vendorEligibleKobo,
-      rate: group.vendorFeeRate,
-      minFeeKobo: toKobo(vendorFeeMinNaira),
-      maxFeeKobo: toKobo(vendorFeeCapNaira),
+      rate: effectiveRate,
+      maxAllowedRate: maxAllowedRateForGroup,
+      minFeeKobo: toKobo(effectiveMinNaira),
+      maxFeeKobo: toKobo(effectiveCapNaira),
     });
+    group.vendorFeeRate = effectiveRate;
+    group.vendorFeeMinNaira = effectiveMinNaira;
+    group.vendorFeeCapNaira = effectiveCapNaira;
+    group.feeScheduleId = isPreorderGroup ? 'preorder-vendor-fee' : 'r4d-vendor-fee';
+    group.feeScheduleVersion = isPreorderGroup ? poFeeVersion : (feeConfig?.version || FEE_CONFIG_VERSION);
     group.vendor_platform_service_fee = vFeeBreakdown.feeNaira;
     group.vendorFeeKobo = vFeeBreakdown.feeKobo;
     group.vendorFeeCalculatedBeforeClampKobo = vFeeBreakdown.calculatedBeforeClampKobo;
@@ -1011,28 +1058,90 @@ export function calculateMultiVendorCheckoutQuote(params: {
     }
   }
 
-  // Buyer Service Fee calculated strictly in integer kobo on eligible discounted product subtotal (delivery & processing excluded)
+  // Buyer Service Fee calculated strictly in integer kobo by fulfilment model (delivery & processing excluded)
+  const readyEligibleKobo = vendorGroups
+    .filter((g) => g.fulfillmentType !== 'preorder')
+    .reduce((sum, g) => sum + g.vendorEligibleSubtotalKobo, 0);
+  const preorderEligibleKobo = vendorGroups
+    .filter((g) => g.fulfillmentType === 'preorder')
+    .reduce((sum, g) => sum + g.vendorEligibleSubtotalKobo, 0);
   const eligibleSubtotalKobo = toKobo(eligibleSubtotalNaira);
-  const customerFeeBreakdown = calculateCustomerServiceFeeKobo({
-    eligibleSubtotalKobo,
-    rate: customerFeeRate,
-    minFeeKobo: toKobo(customerFeeMinNaira),
-    maxFeeKobo: toKobo(customerFeeCapNaira),
-  });
+
+  const poCustomerFeeRate = Math.max(0, preorderFeeConfig?.customerFeeRate ?? PREORDER_CUSTOMER_FEE_RATE);
+  const poCustomerFeeMaxNaira = Math.max(0, Math.round(preorderFeeConfig?.customerFeeMaxNaira ?? MAX_PREORDER_CUSTOMER_FEE_NAIRA));
+  const poCustomerFeeMinNaira = Math.min(
+    poCustomerFeeMaxNaira,
+    Math.max(0, Math.round(preorderFeeConfig?.customerFeeMinNaira ?? MIN_PREORDER_CUSTOMER_FEE_NAIRA))
+  );
+
+  const readyCustomerFeeBreakdown =
+    readyEligibleKobo > 0
+      ? calculateCustomerServiceFeeKobo({
+          eligibleSubtotalKobo: readyEligibleKobo,
+          rate: customerFeeRate,
+          minFeeKobo: toKobo(customerFeeMinNaira),
+          maxFeeKobo: toKobo(customerFeeCapNaira),
+        })
+      : {
+          feeKobo: 0,
+          feeNaira: 0,
+          calculatedBeforeClampKobo: 0,
+          clampApplied: 'none' as FeeClampApplied,
+        };
+
+  const preorderCustomerFeeBreakdown =
+    preorderEligibleKobo > 0
+      ? calculateServiceFeeKoboBreakdown({
+          eligibleSubtotalKobo: preorderEligibleKobo,
+          rate: poCustomerFeeRate,
+          maxAllowedRate: Math.max(0.05, poCustomerFeeRate),
+          minFeeKobo: toKobo(poCustomerFeeMinNaira),
+          maxFeeKobo: toKobo(poCustomerFeeMaxNaira),
+        })
+      : {
+          feeKobo: 0,
+          feeNaira: 0,
+          calculatedBeforeClampKobo: 0,
+          clampApplied: 'none' as FeeClampApplied,
+        };
+
+  const totalCustomerFeeKobo = readyCustomerFeeBreakdown.feeKobo + preorderCustomerFeeBreakdown.feeKobo;
+  const customerFeeBreakdown = {
+    feeKobo: totalCustomerFeeKobo,
+    feeNaira: fromKoboRound(totalCustomerFeeKobo),
+    calculatedBeforeClampKobo:
+      readyCustomerFeeBreakdown.calculatedBeforeClampKobo +
+      preorderCustomerFeeBreakdown.calculatedBeforeClampKobo,
+    clampApplied:
+      preorderEligibleKobo > 0 && readyEligibleKobo === 0
+        ? preorderCustomerFeeBreakdown.clampApplied
+        : readyCustomerFeeBreakdown.clampApplied,
+  };
   const customer_platform_service_fee = customerFeeBreakdown.feeNaira;
 
-  // Allocate proportional customer fee share per vendor group strictly matching rounded total
-  let allocatedCustomerFee = 0;
-  for (let i = 0; i < vendorGroups.length; i++) {
-    const group = vendorGroups[i];
-    if (i === vendorGroups.length - 1) {
-      group.customerFeeShare = Math.max(0, customer_platform_service_fee - allocatedCustomerFee);
-    } else if (eligibleSubtotalNaira > 0) {
-      const share = Math.round(
-        (group.vendorEligibleSubtotal / eligibleSubtotalNaira) * customer_platform_service_fee
-      );
-      group.customerFeeShare = share;
-      allocatedCustomerFee += share;
+  // Allocate customer fee share accurately per vendor group matching its fulfilment line schedule
+  const readyGroups = vendorGroups.filter((g) => g.fulfillmentType !== 'preorder');
+  const poGroups = vendorGroups.filter((g) => g.fulfillmentType === 'preorder');
+  let allocatedReadyCustFee = 0;
+  for (let i = 0; i < readyGroups.length; i++) {
+    const g = readyGroups[i];
+    if (i === readyGroups.length - 1) {
+      g.customerFeeShare = Math.max(0, readyCustomerFeeBreakdown.feeNaira - allocatedReadyCustFee);
+    } else if (readyEligibleKobo > 0) {
+      const share = Math.round((g.vendorEligibleSubtotalKobo / readyEligibleKobo) * readyCustomerFeeBreakdown.feeNaira);
+      g.customerFeeShare = share;
+      allocatedReadyCustFee += share;
+    }
+  }
+  let allocatedPoCustFee = 0;
+  for (let i = 0; i < poGroups.length; i++) {
+    const g = poGroups[i];
+    if (i === poGroups.length - 1) {
+      g.customerFeeShare = Math.max(0, preorderCustomerFeeBreakdown.feeNaira - allocatedPoCustFee);
+    } else if (preorderEligibleKobo > 0) {
+      const share = Math.round((g.vendorEligibleSubtotalKobo / preorderEligibleKobo) * preorderCustomerFeeBreakdown.feeNaira);
+      g.customerFeeShare = share;
+      allocatedPoCustFee += share;
     }
   }
 

@@ -407,6 +407,15 @@ export const PreorderTimelinePanel: React.FC<PreorderTimelinePanelProps> = ({
         )}
       </div>
 
+      <div
+        data-testid="preorder-one-payment-paid-banner"
+        className="rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-2 text-[11px] text-[#14532D] flex flex-wrap items-center justify-between gap-2"
+      >
+        <span className="font-semibold">
+          Nigerian delivery fee paid once at checkout — no second delivery payment on arrival in Nigeria.
+        </span>
+      </div>
+
       {/* Sibling shipments in same mixed checkout */}
       {siblings.length > 1 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white border border-[#EAE6F0] px-3 py-2 text-[11px]">

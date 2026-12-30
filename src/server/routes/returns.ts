@@ -116,8 +116,13 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
       reason: z.enum([
         'defective_or_damaged',
         'wrong_item',
+        'spec_mismatch',
+        'wrong_size_or_dimensions',
+        'wrong_model_or_configuration',
+        'inaccurate_condition',
         'undisclosed_fault',
         'missing_items',
+        'preorder_delay_or_unfulfilled',
         'goodwill_change_of_mind',
       ]),
       description: z.string().trim().min(10).max(2000),
@@ -201,10 +206,9 @@ returnsRouter.post('/returns', requireAuth(), async (req, res) => {
       MAX_RETURN_DELIVERY_COST_NAIRA,
       Math.max(0, Math.round(parsed.data.returnDeliveryCostNaira || 3000))
     );
-    const vendorDeliveryShareNaira = isVoluntaryGoodwill
-      ? Math.round(deliveryCost * 0.5)
-      : deliveryCost;
-    const buyerDeliveryShareNaira = Math.max(0, deliveryCost - vendorDeliveryShareNaira);
+    // UrPlug Return Delivery Policy: For EVERY approved return, the vendor pays 100% of return delivery; customer pays ₦0.
+    const vendorDeliveryShareNaira = deliveryCost;
+    const buyerDeliveryShareNaira = 0;
 
     const caseId = `ret-${Date.now()}-${crypto.randomInt(100, 999)}`;
     const caseNumber = `UR-RET-${Date.now().toString().slice(-6)}-${crypto.randomInt(10, 99)}`;
@@ -361,15 +365,14 @@ returnsRouter.post('/returns/:id/respond', requireAuth(), async (req, res) => {
       return;
     }
 
-    // Only platform staff may adjust return delivery cost; vendors cannot unilaterally shift delivery charges
+    // Only platform staff may adjust return delivery cost; vendors cannot unilaterally shift delivery charges.
+    // On every approved return, vendor bears 100% of return delivery fee and customer pays ₦0.
     const nextCost =
       isStaff && parsed.data.returnDeliveryCostNaira !== undefined
         ? Math.min(MAX_RETURN_DELIVERY_COST_NAIRA, Math.max(0, parsed.data.returnDeliveryCostNaira))
         : existing.returnDeliveryCostNaira;
-    const vendorShare = existing.isVoluntaryGoodwill
-      ? Math.round(nextCost * 0.5)
-      : nextCost;
-    const buyerShare = Math.max(0, nextCost - vendorShare);
+    const vendorShare = nextCost;
+    const buyerShare = 0;
 
     // Note: Never overwrite or delete buyer's evidenceFileIds
     const [updated] = await db
@@ -733,11 +736,30 @@ returnsRouter.post(
         }
       }
 
+      // Record separate vendor return-delivery liability (100% vendor responsibility, ₦0 customer charge)
+      if (
+        (parsed.data.status === 'approved' || parsed.data.status === 'refunded') &&
+        existing.status !== 'approved' &&
+        existing.status !== 'refunded' &&
+        Number(existing.returnDeliveryCostNaira || 0) > 0
+      ) {
+        const returnDeliveryFee = Math.round(existing.returnDeliveryCostNaira);
+        await recordNegativeLiabilityForRefund({
+          vendorId: existing.vendorId,
+          orderId: existing.orderId,
+          amountNaira: returnDeliveryFee,
+          reason: `Return delivery fee (100% vendor responsibility, separate from original domestic delivery) for ${existing.caseNumber}`,
+          actorUid: req.auth!.user.uid,
+        });
+      }
+
       const [updated] = await db
         .update(returnCases)
         .set({
           status: parsed.data.status,
           adminDecision: parsed.data.adminDecision,
+          vendorDeliveryShareNaira: Math.round(existing.returnDeliveryCostNaira || 0),
+          buyerDeliveryShareNaira: 0,
           refundAmountNaira: refundAmount,
           refundReference,
           updatedAt: new Date(),
@@ -752,7 +774,12 @@ returnsRouter.post(
         actorRole: 'admin',
         eventType: `admin_resolved_${parsed.data.status}`,
         message: parsed.data.adminDecision,
-        metadata: { refundAmountNaira: refundAmount, refundReference },
+        metadata: {
+          refundAmountNaira: refundAmount,
+          refundReference,
+          vendorDeliveryShareNaira: Math.round(existing.returnDeliveryCostNaira || 0),
+          buyerDeliveryShareNaira: 0,
+        },
       });
 
       await appendImmutableAuditLog({

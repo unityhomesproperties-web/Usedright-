@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Ban, Calendar } from 'lucide-react';
+import { CheckCircle2, Ban } from 'lucide-react';
 import { SculptedIconBadge } from '../common/SculptedIconBadge';
 import { NIGERIA_ALL_STATES } from '../../utils/nigerianStates';
 import { estimateDeliveryApi } from '../../utils/apiClient';
@@ -150,8 +150,13 @@ export const DeliveryCheckerCard: React.FC<DeliveryCheckerCardProps> = ({
           Unable to calculate delivery right now. Exact fee will be confirmed at checkout.
         </div>
       ) : !estimate.configured ? (
-        <div className="rounded-xl border border-[#EAE6F0] bg-white px-3 py-2 text-xs text-[#665E73]">
-          This vendor has not configured state-level delivery rates yet. Final fee will be confirmed before checkout.
+        <div
+          data-testid="delivery-unconfigured-notice"
+          className="rounded-xl border border-[#D0BCFC] bg-[#FAF8F4] px-3 py-2.5 text-xs text-[#30102F]"
+        >
+          {fulfillmentType === 'preorder'
+            ? 'This vendor has not configured a Nigerian dispatch location and delivery rates yet. No delivery fee is estimated until configured — checkout is paused to prevent surprise fees.'
+            : 'This vendor has not configured state-level delivery rates yet. Final fee will be confirmed before checkout.'}
         </div>
       ) : !estimate.available ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-900 flex items-start gap-2">
@@ -194,16 +199,15 @@ export const DeliveryCheckerCard: React.FC<DeliveryCheckerCardProps> = ({
             <div className="space-y-1 pt-1 border-t border-[#EAE6F0] text-[11px] text-[#24212B]">
               {sourcingCountry && (
                 <div>
-                  <strong className="text-[#5E3AB8]">Sourcing Origin:</strong> {sourcingCountry}{' '}
-                  <span className="text-[#716B7B]">→ Final dispatch from {estimate.dispatchLocationLabel}</span>
+                  <strong className="text-[#5E3AB8]">Sourcing Country:</strong> {sourcingCountry}{' '}
+                  <span className="text-[#716B7B]">
+                    → Last-mile Nigerian dispatch from {estimate.dispatchLocationLabel}
+                  </span>
                 </div>
               )}
-              {estimate.expectedDispatchLabel && (
-                <div className="flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[#5E3AB8] shrink-0" />
-                  <span>{estimate.expectedDispatchLabel}</span>
-                </div>
-              )}
+              <p className="text-[#574D66]">
+                Paid once at checkout — no second Nigerian delivery fee after arrival in Nigeria.
+              </p>
             </div>
           )}
 

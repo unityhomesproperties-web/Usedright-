@@ -918,6 +918,15 @@ authRouter.post('/contact-otp/send', requireAuth(), authRateLimit, async (req, r
     const channel: 'email' | 'phone' = req.body?.channel === 'email' ? 'email' : 'phone';
     const uid = req.auth!.user.uid;
 
+    const cooldownLimit = await checkPgRateLimit(`otp-cooldown:${uid}:${channel}`, 1, 60_000);
+    if (!cooldownLimit.allowed) {
+      res.setHeader('Retry-After', String(cooldownLimit.retryAfterSeconds));
+      res.status(429).json({
+        error: `Please wait ${cooldownLimit.retryAfterSeconds} seconds before requesting another verification code.`,
+      });
+      return;
+    }
+
     const sendLimit = await checkPgRateLimit(`otp-send:${uid}:${channel}`, 5, 10 * 60_000);
     if (!sendLimit.allowed) {
       res.setHeader('Retry-After', String(sendLimit.retryAfterSeconds));
@@ -975,12 +984,13 @@ authRouter.post('/contact-otp/send', requireAuth(), authRateLimit, async (req, r
               idempotencyKey: `otp-${uid}-${Math.floor(Date.now() / 60_000)}`,
             });
       if (!dispatch.ok) {
+        console.warn(`OTP dispatch failed via ${dispatch.provider}: ${dispatch.error || 'unknown'}`);
         res.status(502).json({
           ok: false,
           configured: true,
           deliveryState: dispatch.deliveryState,
           provider: dispatch.provider,
-          error: dispatch.error || `Failed to dispatch ${channel.toUpperCase()} OTP.`,
+          error: `Unable to dispatch ${channel.toUpperCase()} verification code right now. Please try again shortly.`,
         });
         return;
       }
@@ -1144,7 +1154,6 @@ authRouter.post('/forgot-password', authRateLimit, async (req, res) => {
     }
 
     const userRow = await getUserByEmail(email);
-    const emailProviderConfigured = Boolean(process.env.RESEND_API_KEY || process.env.SMTP_HOST);
     const demoAllowed = isDemoModeAllowed() && !isProductionEnvironment();
 
     if (!userRow || userRow.isSuspended || userRow.restrictionStatus === 'suspended') {

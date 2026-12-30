@@ -23,7 +23,7 @@ import {
 import type { CampaignDto } from '../../utils/apiClient';
 import { SmartImage } from '../common/SmartImage';
 import { formatCustomerConditionLabel } from '../../utils/deviceSpecs';
-import { formatPreorderSourcingLabel } from '../../utils/preorderEngine';
+import { formatEstimatedDeliveryWindow, formatPreorderSourcingLabel } from '../../utils/preorderEngine';
 import type { SameDayEstimateResult } from '../../utils/vendorAvailabilityEngine';
 import { VendorAvailabilityBadge } from '../common/VendorAvailabilityBadge';
 import { SculptedIconBadge } from '../common/SculptedIconBadge';
@@ -144,7 +144,7 @@ function resolveCampaignBadgeForListing(
   return 'PROMO DEAL';
 }
 
-export const ProductCard: React.FC<ProductCardProps> = ({
+export const ProductCard: React.FC<ProductCardProps> = React.memo(({
   listing,
   vendors,
   activeCampaigns,
@@ -244,6 +244,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                       src={bItem.image || displayImage}
                       alt={bItem.title}
                       category={bItem.category || listing.category}
+                      sizes="100px"
                       className="w-full h-full object-contain group-hover:scale-[1.03] transition-transform duration-200"
                     />
                   </div>
@@ -257,6 +258,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 src={displayImage}
                 alt={displayTitle}
                 category={listing.category}
+                sizes="(max-width: 639px) 46vw, (max-width: 1023px) 30vw, 240px"
                 className="w-full h-full object-contain mix-blend-multiply group-hover:scale-[1.03] transition-transform duration-200"
               />
             )}
@@ -407,17 +409,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           >
             <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
             <span className="truncate">
-              {deliveryQuote?.preorderSourcingLabel ||
+              {preorderMeta?.sourcingCountry
+                ? `${preorderMeta.sourcingCountry} · `
+                : ''}
+              {formatEstimatedDeliveryWindow(preorderMeta, { compact: true }) ||
+                deliveryQuote?.preorderSourcingLabel ||
                 formatPreorderSourcingLabel(
                   typeof preorderMeta?.sourcingStatus === 'string'
                     ? preorderMeta.sourcingStatus
                     : undefined,
                   { short: true }
                 )}
-              {(preorderMeta?.estimatedDeliveryDaysMin ?? preorderMeta?.sourcingDaysMin) &&
-              (preorderMeta?.estimatedDeliveryDaysMax ?? preorderMeta?.sourcingDaysMax)
-                ? ` · ${preorderMeta?.estimatedDeliveryDaysMin ?? preorderMeta?.sourcingDaysMin}–${preorderMeta?.estimatedDeliveryDaysMax ?? preorderMeta?.sourcingDaysMax}d`
-                : ''}
             </span>
           </div>
         )}
@@ -550,6 +552,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       </div>
     </article>
   );
-};
+});
+
+ProductCard.displayName = 'ProductCard';
 
 export default ProductCard;

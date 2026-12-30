@@ -2486,12 +2486,12 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
             </div>
 
             <div className="p-3.5 rounded-xl bg-[#F5F0FF] border border-[#D0BCFC] text-[#30102F] space-y-1">
-              <div className="font-semibold">Return Delivery Cost Sharing Rules</div>
+              <div className="font-semibold">Return Delivery Responsibility</div>
               <div>
-                • <strong>Vendor-Fault Returns</strong> (defective, wrong item, undisclosed fault, missing items): Vendor covers <strong>100%</strong> of return delivery cost.
+                For every approved return within 30 days of verified delivery (wrong product, spec mismatch, wrong size or model, inaccurate condition, missing items, defect, delayed/unfulfilled preorder, or approved goodwill return), the <strong>vendor pays 100%</strong> of the return delivery fee and the <strong>customer pays ₦0</strong>.
               </div>
-              <div>
-                • <strong>Voluntary Goodwill Returns</strong> (changed mind within 30 days): Delivery cost is shared <strong>50% vendor goodwill share / 50% buyer share</strong>.
+              <div className="text-[11px] text-[#574D66]">
+                Return delivery charges are tracked separately from your original Nigerian domestic delivery fee.
               </div>
             </div>
 
@@ -2535,11 +2535,16 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                       onChange={(e) => setReturnReason(e.target.value as ReturnCaseDto['reason'])}
                       className="w-full px-3 py-2.5 rounded-xl border border-[#EAE6F0] bg-white"
                     >
-                      <option value="defective_or_damaged">Defective or Damaged (100% Vendor Delivery)</option>
-                      <option value="undisclosed_fault">Undisclosed Fault (100% Vendor Delivery)</option>
-                      <option value="wrong_item">Wrong Item Received (100% Vendor Delivery)</option>
-                      <option value="missing_items">Missing Accessories/Items (100% Vendor Delivery)</option>
-                      <option value="goodwill_change_of_mind">Voluntary Goodwill Return (50% Vendor / 50% Buyer Delivery)</option>
+                      <option value="defective_or_damaged">Defective or Damaged (₦0 customer return delivery)</option>
+                      <option value="undisclosed_fault">Undisclosed Fault (₦0 customer return delivery)</option>
+                      <option value="wrong_item">Wrong Product Received (₦0 customer return delivery)</option>
+                      <option value="spec_mismatch">Spec Mismatch vs Listing (₦0 customer return delivery)</option>
+                      <option value="wrong_size_or_dimensions">Wrong Size or Dimensions (₦0 customer return delivery)</option>
+                      <option value="wrong_model_or_configuration">Wrong Model or Configuration (₦0 customer return delivery)</option>
+                      <option value="inaccurate_condition">Inaccurate Condition Grade (₦0 customer return delivery)</option>
+                      <option value="missing_items">Missing Accessories/Items (₦0 customer return delivery)</option>
+                      <option value="preorder_delay_or_unfulfilled">Pre-order Delayed or Unfulfilled (₦0 customer return delivery)</option>
+                      <option value="goodwill_change_of_mind">Voluntary Goodwill Return (Vendor covers 100% if approved)</option>
                     </select>
                   </div>
                 </div>
@@ -2583,9 +2588,7 @@ export const CustomerProfileView: React.FC<CustomerProfileViewProps> = ({
                     </div>
                     <p className="text-[#4A4356]">{rc.description}</p>
                     <div className="text-[11px] text-[#716B7B]">
-                      {rc.isVoluntaryGoodwill
-                        ? `Voluntary Goodwill Split: Vendor ${formatNaira(rc.vendorDeliveryShareNaira)} (50%) · Buyer ${formatNaira(rc.buyerDeliveryShareNaira)} (50%)`
-                        : `Vendor-Fault Coverage: Vendor covers 100% return delivery (${formatNaira(rc.vendorDeliveryShareNaira)})`}
+                      Return Delivery: Vendor covers 100% ({formatNaira(rc.vendorDeliveryShareNaira)}) · Customer pays ₦0 (tracked separately from original delivery fee)
                     </div>
                     {rc.vendorResponse && (
                       <div className="p-2.5 rounded-lg bg-white border border-[#EAE6F0] text-[#24212B]">

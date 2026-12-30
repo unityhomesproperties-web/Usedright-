@@ -423,6 +423,15 @@ paymentsFinanceRouter.post('/payments/initialize', requireAuth(), paymentRateLim
       });
       return;
     }
+    if (appliedDelivery.unconfiguredPreorderVendors.length > 0) {
+      res.status(409).json({
+        error: `Nigerian dispatch location and delivery pricing are not configured for: ${appliedDelivery.unconfiguredPreorderVendors.map((u) => u.vendorName).join(', ')}. Checkout cannot invent a delivery fee.`,
+        code: 'DELIVERY_NOT_CONFIGURED',
+        unconfiguredPreorderVendors: appliedDelivery.unconfiguredPreorderVendors,
+        quote: appliedDelivery.quote,
+      });
+      return;
+    }
     const effectiveQuote = appliedDelivery.quote;
     const deliveryDeltaNaira =
       Number(effectiveQuote.deliveryFeeTotal || 0) - Number(rawEffectiveQuote.deliveryFeeTotal || 0);
@@ -595,6 +604,10 @@ paymentsFinanceRouter.post('/payments/initialize', requireAuth(), paymentRateLim
       giftDetails,
       deliveryMethod,
       deliveryAddress: body.deliveryAddress,
+      destinationState: appliedDelivery.destinationState || requestedDestState || undefined,
+      destinationCity: requestedDestCity || undefined,
+      deliveryPricingMode: appliedDelivery.deliveryPricingMode,
+      deliveryQuoteSnapshot: effectiveQuote,
       cartItems: authoritativeCartItems,
       referralDiscount: 0,
       promoCode,
@@ -699,7 +712,7 @@ paymentsFinanceRouter.post('/payments/initialize', requireAuth(), paymentRateLim
         currency: 'NGN',
         status: 'initialized',
         message: 'Covered 100% by promotional credits and active campaigns. Ready for final order confirmation.',
-        quote,
+        quote: effectiveQuote,
         campaignEvaluation,
       });
       return;
@@ -721,10 +734,10 @@ paymentsFinanceRouter.post('/payments/initialize', requireAuth(), paymentRateLim
         buyerUid: buyerId,
         amount: payableAmountNaira,
         status: demoStatus,
-        estimatedBachsFeeNaira: Math.round(quote.estimatedProcessingFeeNaira ?? 0),
-        customerProcessingShareNaira: Math.round(quote.customerProcessingShareNaira ?? 0),
-        vendorProcessingShareNaira: Math.round(quote.vendorProcessingShareNaira ?? 0),
-        urplugProcessingShareNaira: Math.round(quote.urplugProcessingShareNaira ?? 0),
+        estimatedBachsFeeNaira: Math.round(effectiveQuote.estimatedProcessingFeeNaira ?? 0),
+        customerProcessingShareNaira: Math.round(effectiveQuote.customerProcessingShareNaira ?? 0),
+        vendorProcessingShareNaira: Math.round(effectiveQuote.vendorProcessingShareNaira ?? 0),
+        urplugProcessingShareNaira: Math.round(effectiveQuote.urplugProcessingShareNaira ?? 0),
         expectedPayerType,
         declaredPayerName,
         bachsCustomerName: buyerName,
@@ -741,7 +754,7 @@ paymentsFinanceRouter.post('/payments/initialize', requireAuth(), paymentRateLim
       currency: 'NGN',
       status: demoStatus,
       message,
-      quote,
+      quote: effectiveQuote,
       campaignEvaluation,
     });
   } catch (err) {
@@ -937,6 +950,8 @@ paymentsFinanceRouter.post('/payments/verify', requireAuth(), paymentRateLimit, 
       bachsProcessingFeeNaira: verifiedProcessingFeeNaira,
       isDemoTransaction: sessionRow.isDemoTransaction,
       deliveryAddress: p.deliveryAddress,
+      destinationState: p.destinationState || p.deliveryAddress?.state,
+      destinationCity: p.destinationCity || p.deliveryAddress?.city,
     });
 
     await savePaymentSession({

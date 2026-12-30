@@ -39,8 +39,20 @@ const DEFAULT_GEMINI_DESCRIPTION_MODEL = 'gemini-4-hydrogen';
 const VENDOR_HOURLY_AI_LIMIT = 15;
 const VENDOR_MONTHLY_AI_QUOTA = 250;
 
-// Short-lived in-memory cache of generated AI responses keyed by promptHash + modelId
-const responseCache = new Map<string, AiDescriptionResult>();
+const AI_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+// Bounded in-memory cache (24h TTL) + in-flight request deduplication keyed by promptHash + modelId
+const responseCache = new Map<string, { value: AiDescriptionResult; expiresAt: number }>();
+const inFlightRequests = new Map<
+  string,
+  Promise<{
+    ok: boolean;
+    statusCode: number;
+    result?: AiDescriptionResult;
+    error?: string;
+    code?: string;
+  }>
+>();
 
 /**
  * Strips potential PII, raw IMEIs/serials, emails, phone numbers, and street-level numbers
@@ -210,8 +222,8 @@ export async function generateGeminiProductDescription(
   const promptHash = computePromptHash(summary, modelId, input.mode);
   const cacheKey = `${promptHash}:${input.mode}:${modelId}`;
 
-  const cached = responseCache.get(cacheKey);
-  if (cached) {
+  const cachedEntry = responseCache.get(cacheKey);
+  if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
     const logId = `ailog-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
     await db
       .insert(aiDescriptionLogs)
@@ -235,11 +247,27 @@ export async function generateGeminiProductDescription(
       ok: true,
       statusCode: 200,
       result: {
-        ...cached,
+        ...cachedEntry.value,
         logId,
         cached: true,
       },
     };
+  }
+  if (cachedEntry && cachedEntry.expiresAt <= Date.now()) {
+    responseCache.delete(cacheKey);
+  }
+
+  // Deduplicate simultaneous double-clicks / concurrent identical calls
+  const existingFlight = inFlightRequests.get(cacheKey);
+  if (existingFlight) {
+    const shared = await existingFlight;
+    if (shared.ok && shared.result) {
+      return {
+        ...shared,
+        result: { ...shared.result, cached: true },
+      };
+    }
+    return shared;
   }
 
   // Enforce per-vendor hourly rate limit and monthly uncached quota
@@ -306,6 +334,13 @@ export async function generateGeminiProductDescription(
 
   const logId = `ailog-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
 
+  const executeGeminiCall = async (): Promise<{
+    ok: boolean;
+    statusCode: number;
+    result?: AiDescriptionResult;
+    error?: string;
+    code?: string;
+  }> => {
   try {
     const ai = new GoogleGenAI({
       apiKey,
@@ -416,7 +451,7 @@ export async function generateGeminiProductDescription(
       })
       .catch(() => {});
 
-    responseCache.set(cacheKey, result);
+    responseCache.set(cacheKey, { value: result, expiresAt: Date.now() + AI_CACHE_TTL_MS });
     if (responseCache.size > 200) {
       const oldestKey = responseCache.keys().next().value;
       if (oldestKey) responseCache.delete(oldestKey);
@@ -429,6 +464,7 @@ export async function generateGeminiProductDescription(
     };
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    console.warn(`Gemini description error (${modelId}):`, errMsg.slice(0, 180));
     await db
       .insert(aiDescriptionLogs)
       .values({
@@ -451,9 +487,16 @@ export async function generateGeminiProductDescription(
       ok: false,
       statusCode: 502,
       code: 'GEMINI_UPSTREAM_ERROR',
-      error: `Gemini description generation failed (${errMsg.slice(0, 140)}). Use the Instant Verified Template or write manually.`,
+      error: 'AI description helper is temporarily unavailable. Use the Instant Verified Template or write manually.',
     };
   }
+  };
+
+  const flightPromise = executeGeminiCall().finally(() => {
+    inFlightRequests.delete(cacheKey);
+  });
+  inFlightRequests.set(cacheKey, flightPromise);
+  return flightPromise;
 }
 
 export async function approveVendorAiDescriptionLog(params: {

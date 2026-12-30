@@ -486,10 +486,12 @@ export function fetchAuthoritativeQuote(params: {
       deliveryPricingMode?: string;
       destinationState?: string | null;
       unavailableDestinations?: Array<{ vendorId: string; vendorName: string; reason: string }>;
+      unconfiguredPreorderVendors?: Array<{ vendorId: string; vendorName: string; reason: string }>;
     };
     deliveryPricingMode?: string;
     destinationState?: string | null;
     unavailableDestinations?: Array<{ vendorId: string; vendorName: string; reason: string }>;
+    unconfiguredPreorderVendors?: Array<{ vendorId: string; vendorName: string; reason: string }>;
     campaignEvaluation?: CampaignCheckoutEvaluation;
     currency: 'NGN';
     authoritative: boolean;

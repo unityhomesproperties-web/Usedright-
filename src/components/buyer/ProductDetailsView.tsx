@@ -77,6 +77,7 @@ import { CategoryDetailsPanel } from './CategoryDetailsPanel';
 import { PreorderPolicyModal } from './PreorderPolicyModal';
 import { DeliveryCheckerCard } from './DeliveryCheckerCard';
 import {
+  formatEstimatedDeliveryWindow,
   PREORDER_SOURCING_STATUS_LABELS,
   type PreorderSourcingStatus,
 } from '../../utils/preorderEngine';
@@ -1492,10 +1493,9 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
             {isPreorderListing && (
               <div className="rounded-xl bg-[#F7F3FF] border border-[#D0BCFC] px-3 py-2 text-[11px] text-[#30102F] flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <span className="font-medium">
-                  Sourced: {preorderMeta?.sourcingCountry || preorderMeta?.sourcingRegion || 'International'}
-                  {(preorderMeta?.estimatedDeliveryDaysMin ?? preorderMeta?.sourcingDaysMin) &&
-                  (preorderMeta?.estimatedDeliveryDaysMax ?? preorderMeta?.sourcingDaysMax)
-                    ? ` · Est. ${preorderMeta?.estimatedDeliveryDaysMin ?? preorderMeta?.sourcingDaysMin}–${preorderMeta?.estimatedDeliveryDaysMax ?? preorderMeta?.sourcingDaysMax}d (estimate)`
+                  Sourcing country: {preorderMeta?.sourcingCountry || preorderMeta?.sourcingRegion || 'International'}
+                  {formatEstimatedDeliveryWindow(preorderMeta, { compact: true })
+                    ? ` · ${formatEstimatedDeliveryWindow(preorderMeta, { compact: true })}`
                     : ''}
                 </span>
                 <span className="text-[#5B37B7] font-semibold">
@@ -1537,7 +1537,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                   src={activeGallerySrc}
                   alt={`${activeTitle} - ${activeColorName}`}
                   category={listing.category}
-                  loading="eager"
+                  priority
+                  sizes="(max-width: 1023px) 95vw, 560px"
                   className={`w-full h-full object-contain bg-white p-3 transition-transform duration-300 ${
                     activeGallerySrc.includes('view=camera')
                       ? 'scale-[1.75] origin-[36%_24%]'
@@ -1629,7 +1630,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                       src={galleryImages[rawIdx]}
                       alt={`${activeTitle} thumbnail ${pos + 1}`}
                       category={listing.category}
-                      loading="eager"
+                      loading="lazy"
+                      sizes="80px"
                       className={`w-full h-full object-contain bg-white ${
                         galleryImages[rawIdx].includes('view=camera')
                           ? 'scale-[1.85] origin-[36%_24%]'
@@ -1843,10 +1845,7 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 font-semibold text-[#30102F]">
                         <Globe className="w-4 h-4 text-[#7E4EF2] shrink-0" aria-hidden="true" />
-                        <span>Sourced After Checkout</span>
-                        <span className="text-[#5B37B7]">
-                          · {preorderMeta?.sourcingCountry || preorderMeta?.sourcingRegion || 'International'}
-                        </span>
+                        <span>Pre-order Item · Sourced After Checkout</span>
                       </div>
                       <button
                         type="button"
@@ -1859,32 +1858,25 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                       <div className="rounded-xl bg-white/90 border border-[#D0BCFC]/70 px-2.5 py-2">
+                        <span className="text-[#716B7B] block">Sourcing country</span>
+                        <span className="font-semibold text-[#30102F]">
+                          {preorderMeta?.sourcingCountry || preorderMeta?.sourcingRegion || 'International'}
+                        </span>
+                      </div>
+
+                      <div className="rounded-xl bg-white/90 border border-[#D0BCFC]/70 px-2.5 py-2">
+                        <span className="text-[#716B7B] block">Estimated Delivery Window (Not Guaranteed)</span>
+                        <span className="font-semibold text-[#30102F] inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-[#7E4EF2] shrink-0" aria-hidden="true" />
+                          {formatEstimatedDeliveryWindow(preorderMeta) || 'Confirmed by vendor after checkout'}
+                        </span>
+                      </div>
+
+                      <div className="rounded-xl bg-white/90 border border-[#D0BCFC]/70 px-2.5 py-2">
                         <span className="text-[#716B7B] block">Sourcing Status</span>
                         <span className="font-semibold text-[#30102F]">
                           {PREORDER_SOURCING_STATUS_LABELS[preorderSourcingStatus] ||
                             preorderSourcingStatus.replace(/_/g, ' ')}
-                        </span>
-                      </div>
-
-                      <div className="rounded-xl bg-white/90 border border-[#D0BCFC]/70 px-2.5 py-2">
-                        <span className="text-[#716B7B] block">Estimated Delivery (Not Guaranteed)</span>
-                        <span className="font-semibold text-[#30102F] inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-[#7E4EF2] shrink-0" aria-hidden="true" />
-                          {(preorderMeta?.estimatedDeliveryDaysMin ?? preorderMeta?.sourcingDaysMin) &&
-                          (preorderMeta?.estimatedDeliveryDaysMax ?? preorderMeta?.sourcingDaysMax)
-                            ? `${preorderMeta?.estimatedDeliveryDaysMin ?? preorderMeta?.sourcingDaysMin}–${preorderMeta?.estimatedDeliveryDaysMax ?? preorderMeta?.sourcingDaysMax} business days (estimate)`
-                            : 'Confirmed by vendor after checkout'}
-                        </span>
-                      </div>
-
-                      <div className="rounded-xl bg-white/90 border border-[#D0BCFC]/70 px-2.5 py-2">
-                        <span className="text-[#716B7B] block">Photo Type</span>
-                        <span className="font-semibold text-[#30102F]">
-                          {preorderMeta?.photoKind === 'actual_unit'
-                            ? 'Actual Unit Photo'
-                            : preorderMeta?.photoKind === 'supplier_reference'
-                            ? 'Supplier Reference Image'
-                            : 'Representative Model Photo'}
                         </span>
                       </div>
 
@@ -1898,11 +1890,8 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                     </div>
 
                     <p className="text-[11px] text-[#4A4356] leading-relaxed">
-                      <strong>Delivery &amp; shipping:</strong> Upfront Nigeria delivery fee is calculated at checkout (capped where applicable).{' '}
-                      {preorderMeta?.customsIncluded === true || preorderMeta?.shippingIncluded === true
-                        ? 'Vendor notes international shipping/customs are included in the listed price.'
-                        : 'Confirm international freight & customs terms with the vendor before checkout if not stated below.'}{' '}
-                      Your 24-hour inspection window starts only after verified physical delivery in Nigeria.
+                      <strong>One-payment delivery:</strong> You pay the product price, applicable fees, and Nigerian last-mile delivery once at checkout. No additional Nigerian delivery fee is required when this item arrives in Nigeria.{' '}
+                      Your 24-hour inspection window starts strictly after verified physical delivery in Nigeria.
                     </p>
                   </div>
                 )}

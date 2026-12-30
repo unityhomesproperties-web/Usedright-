@@ -18,6 +18,7 @@ import {
   type ReplacedComponentEntry,
 } from '../../utils/categorySchemas';
 import {
+  formatEstimatedDeliveryWindow,
   PREORDER_SOURCING_STATUS_LABELS,
   type PreorderListingMeta,
 } from '../../utils/preorderEngine';
@@ -83,10 +84,10 @@ export const CategoryDetailsPanel: React.FC<CategoryDetailsPanelProps> = ({
             </p>
           )}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#716B7B]">
-            {preorderMeta?.estimatedDeliveryDaysMin && preorderMeta?.estimatedDeliveryDaysMax && (
-              <span className="inline-flex items-center gap-1">
+            {formatEstimatedDeliveryWindow(preorderMeta) && (
+              <span className="inline-flex items-center gap-1 text-[#30102F] font-medium">
                 <Clock className="w-3.5 h-3.5 text-[#5E3AB8]" />
-                Est. {preorderMeta.estimatedDeliveryDaysMin}–{preorderMeta.estimatedDeliveryDaysMax} days (estimate, not guaranteed)
+                {formatEstimatedDeliveryWindow(preorderMeta)} (estimate, not guaranteed)
               </span>
             )}
             {preorderMeta?.photoKind && preorderMeta.photoKind !== 'actual_unit' && (

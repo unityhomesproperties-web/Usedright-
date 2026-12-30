@@ -26,7 +26,7 @@ const LEGACY_INDEX_PATH = path.join(UPLOADS_ROOT_DIR, 'attachments-index.json');
 
 export interface ObjectStorageRuntimeConfig {
   enabled: boolean;
-  providerName: 'r2' | 's3' | 'gcs_s3_interop' | 'none';
+  providerName: 'r2' | 'none';
   bucket: string | null;
   endpoint: string | null;
   region: string;
@@ -38,53 +38,26 @@ export interface ObjectStorageRuntimeConfig {
 }
 
 export function resolveObjectStorageConfig(): ObjectStorageRuntimeConfig {
-  const r2Bucket = String(process.env.R2_BUCKET || '').trim();
-  const s3Bucket = String(process.env.S3_BUCKET || '').trim();
-  const gcsBucket = String(process.env.GCS_BUCKET || '').trim();
-  const bucket = r2Bucket || s3Bucket || gcsBucket || null;
-  const providerName: ObjectStorageRuntimeConfig['providerName'] = r2Bucket
-    ? 'r2'
-    : s3Bucket
-    ? 's3'
-    : gcsBucket
-    ? 'gcs_s3_interop'
-    : 'none';
-
-  const endpoint =
-    String(process.env.R2_ENDPOINT || process.env.S3_ENDPOINT || '').trim() || null;
-  const region =
-    String(
-      process.env.S3_REGION ||
-        process.env.AWS_REGION ||
-        (providerName === 'r2' ? 'auto' : 'us-east-1')
-    ).trim() || 'us-east-1';
-  const accessKey = String(
-    process.env.R2_ACCESS_KEY_ID ||
-      process.env.S3_ACCESS_KEY_ID ||
-      process.env.AWS_ACCESS_KEY_ID ||
-      ''
-  ).trim();
-  const secretKey = String(
-    process.env.R2_SECRET_ACCESS_KEY ||
-      process.env.S3_SECRET_ACCESS_KEY ||
-      process.env.AWS_SECRET_ACCESS_KEY ||
-      ''
-  ).trim();
-  const forcePathStyle =
-    String(process.env.S3_FORCE_PATH_STYLE || 'false').toLowerCase() === 'true';
+  const bucket = String(process.env.R2_BUCKET || '').trim() || null;
+  const providerName: ObjectStorageRuntimeConfig['providerName'] = bucket ? 'r2' : 'none';
+  const endpoint = String(process.env.R2_ENDPOINT || '').trim() || null;
+  const region = 'auto';
+  const accessKey = String(process.env.R2_ACCESS_KEY_ID || '').trim();
+  const secretKey = String(process.env.R2_SECRET_ACCESS_KEY || '').trim();
+  const forcePathStyle = false;
   const ttlRaw = Number(process.env.OBJECT_STORAGE_SIGNED_URL_TTL_SECONDS || 300);
   const signedUrlTtlSeconds =
     Number.isFinite(ttlRaw) && ttlRaw >= 30 ? Math.min(Math.round(ttlRaw), 3600) : 300;
 
   const missingVars: string[] = [];
   if (bucket) {
-    if (!accessKey) missingVars.push(providerName === 'r2' ? 'R2_ACCESS_KEY_ID' : 'S3_ACCESS_KEY_ID');
-    if (!secretKey) missingVars.push(providerName === 'r2' ? 'R2_SECRET_ACCESS_KEY' : 'S3_SECRET_ACCESS_KEY');
-    if (providerName === 'r2' && !endpoint) missingVars.push('R2_ENDPOINT');
+    if (!endpoint) missingVars.push('R2_ENDPOINT');
+    if (!accessKey) missingVars.push('R2_ACCESS_KEY_ID');
+    if (!secretKey) missingVars.push('R2_SECRET_ACCESS_KEY');
   }
 
   return {
-    enabled: Boolean(bucket && accessKey && secretKey && (providerName !== 'r2' || endpoint)),
+    enabled: Boolean(bucket && endpoint && accessKey && secretKey),
     providerName,
     bucket,
     endpoint,
@@ -101,29 +74,19 @@ let cachedS3Client: { key: string; client: S3Client } | null = null;
 
 function getS3Client(): { client: S3Client; config: ObjectStorageRuntimeConfig } | null {
   const config = resolveObjectStorageConfig();
-  if (!config.enabled || !config.bucket) return null;
+  if (!config.enabled || !config.bucket || !config.endpoint) return null;
 
-  const accessKeyId = String(
-    process.env.R2_ACCESS_KEY_ID ||
-      process.env.S3_ACCESS_KEY_ID ||
-      process.env.AWS_ACCESS_KEY_ID ||
-      ''
-  ).trim();
-  const secretAccessKey = String(
-    process.env.R2_SECRET_ACCESS_KEY ||
-      process.env.S3_SECRET_ACCESS_KEY ||
-      process.env.AWS_SECRET_ACCESS_KEY ||
-      ''
-  ).trim();
+  const accessKeyId = String(process.env.R2_ACCESS_KEY_ID || '').trim();
+  const secretAccessKey = String(process.env.R2_SECRET_ACCESS_KEY || '').trim();
 
-  const cacheKey = `${config.providerName}|${config.bucket}|${config.endpoint || ''}|${config.region}|${config.forcePathStyle}`;
+  const cacheKey = `${config.providerName}|${config.bucket}|${config.endpoint}|${config.region}`;
   if (cachedS3Client && cachedS3Client.key === cacheKey) {
     return { client: cachedS3Client.client, config };
   }
 
   const client = new S3Client({
     region: config.region,
-    ...(config.endpoint ? { endpoint: config.endpoint } : {}),
+    endpoint: config.endpoint,
     forcePathStyle: config.forcePathStyle,
     credentials: {
       accessKeyId,
@@ -141,9 +104,7 @@ export function isObjectStorageActive(): boolean {
 
 export function inspectUploadStorageConfig(): {
   provider:
-    | 's3_object_storage'
     | 'r2_object_storage'
-    | 'gcs_s3_interop'
     | 'local_persistent'
     | 'local_ephemeral_tmp'
     | 'object_storage_misconfigured';
@@ -153,7 +114,7 @@ export function inspectUploadStorageConfig(): {
   objectStorageActive: boolean;
   missingObjectStorageVars: string[];
   antivirusConfigured: boolean;
-  antivirusProvider: 'clamd_tcp' | 'http_endpoint' | 'none';
+  antivirusProvider: 'clamd_tcp' | 'none';
   signedUrlTtlSeconds: number;
   warning?: string;
 } {
@@ -163,20 +124,13 @@ export function inspectUploadStorageConfig(): {
   const bucketConfigured = Boolean(objCfg.bucket);
 
   let provider:
-    | 's3_object_storage'
     | 'r2_object_storage'
-    | 'gcs_s3_interop'
     | 'local_persistent'
     | 'local_ephemeral_tmp'
     | 'object_storage_misconfigured';
 
   if (objCfg.enabled) {
-    provider =
-      objCfg.providerName === 'r2'
-        ? 'r2_object_storage'
-        : objCfg.providerName === 'gcs_s3_interop'
-        ? 'gcs_s3_interop'
-        : 's3_object_storage';
+    provider = 'r2_object_storage';
   } else if (bucketConfigured) {
     provider = 'object_storage_misconfigured';
   } else if (customDirConfigured) {
@@ -188,9 +142,9 @@ export function inspectUploadStorageConfig(): {
   const persistentConfigured = objCfg.enabled || customDirConfigured;
   const warning =
     provider === 'object_storage_misconfigured'
-      ? `Object storage bucket is configured, but required credentials/endpoint are missing: ${objCfg.missingVars.join(', ')}.`
+      ? `Cloudflare R2 bucket is configured, but required credentials/endpoint are missing: ${objCfg.missingVars.join(', ')}.`
       : provider === 'local_ephemeral_tmp' && process.env.NODE_ENV === 'production'
-      ? 'URPLUG_UPLOADS_DIR and R2/S3 object storage are unset in production; ephemeral temporary storage is unsafe and blocked for production uploads.'
+      ? 'URPLUG_UPLOADS_DIR and Cloudflare R2 object storage are unset in production; ephemeral temporary storage is unsafe and blocked for production uploads.'
       : undefined;
 
   return {
@@ -209,7 +163,7 @@ export function inspectUploadStorageConfig(): {
 
 if (!resolveObjectStorageConfig().enabled && !process.env.URPLUG_UPLOADS_DIR && process.env.NODE_ENV === 'production') {
   console.warn(
-    '[UrPlug Storage Warning] Neither R2/S3 object storage nor URPLUG_UPLOADS_DIR is configured in production; uploads will fail closed.'
+    '[UrPlug Storage Warning] Neither Cloudflare R2 object storage nor URPLUG_UPLOADS_DIR is configured in production; uploads will fail closed.'
   );
 }
 

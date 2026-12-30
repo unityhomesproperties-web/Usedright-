@@ -240,7 +240,7 @@ export function runStagingPreflight(options?: {
           : 'BACHS_WEBHOOK_SECRET is missing (webhooks will fail closed with HTTP 503).',
       },
       {
-        name: 'R2_* / S3_* / GCS_BUCKET',
+        name: 'R2_* (Cloudflare R2)',
         category: 'storage',
         requiredFor: 'both',
         status: storage.objectStorageActive
@@ -266,13 +266,13 @@ export function runStagingPreflight(options?: {
           : 'Ephemeral storage production bypass is disabled.',
       },
       {
-        name: 'CLAMAV_HOST / AV_SCAN_ENDPOINT',
+        name: 'CLAMAV_HOST',
         category: 'antivirus',
         requiredFor: 'both',
         status: av.configured ? 'configured_unverified' : 'missing',
         detail: av.configured
           ? `Antivirus provider configured (${av.provider}); run live clean + EICAR test.`
-          : 'No real antivirus daemon/endpoint configured (mock tests do not satisfy staging).',
+          : 'No real ClamAV daemon configured (mock tests do not satisfy staging).',
       },
       {
         name: 'FIREBASE_PROJECT_ID / CLIENT_EMAIL / PRIVATE_KEY',
@@ -286,22 +286,22 @@ export function runStagingPreflight(options?: {
         detail: `credentialMode=${firebase.credentialMode}; projectId=${firebase.projectId ?? 'none'}.`,
       },
       {
-        name: 'RESEND_API_KEY / SENDGRID_API_KEY',
+        name: 'RESEND_API_KEY',
         category: 'notifications',
         requiredFor: 'both',
         status: notif.email.configured ? 'configured_unverified' : 'missing',
         detail: notif.email.configured
           ? `Email provider configured (${notif.email.activeProvider}); verify real inbox delivery.`
-          : 'No transactional email provider API key configured.',
+          : 'No transactional email provider API key configured (RESEND_API_KEY missing).',
       },
       {
-        name: 'TERMII_API_KEY / TWILIO_*',
+        name: 'TERMII_API_KEY',
         category: 'notifications',
         requiredFor: 'both',
         status: notif.sms.configured ? 'configured_unverified' : 'missing',
         detail: notif.sms.configured
           ? `SMS provider configured (${notif.sms.activeProvider}); verify real handset delivery.`
-          : 'No transactional SMS provider API key configured.',
+          : 'No transactional SMS provider API key configured (TERMII_API_KEY missing).',
       },
       {
         name: 'DIST_BUNDLE_SECRET_SCAN',

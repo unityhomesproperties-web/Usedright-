@@ -284,7 +284,7 @@ Reviews should reflect genuine customer experiences. Only customers who complete
 
 ## 16. Mandatory 30-Day Return Guarantee
 
-Eligible purchases delivered through UrPlug carry a mandatory minimum 30-day return window counted from verified delivery confirmation. Where a return is required because an item is defective, damaged in transit, incomplete, or materially different from its listing, return delivery costs follow UrPlug’s Returns and Refund Policy without shifting vendor fault onto the buyer. For approved voluntary goodwill returns where the vendor was not at fault, the vendor’s confirmed goodwill return arrangement covers 50% of return delivery unless otherwise stated.
+Eligible purchases delivered through UrPlug carry a mandatory minimum 30-day return window counted from verified customer physical delivery confirmation. For **every approved return**, the vendor is responsible for **100% of the return delivery fee** and the customer is charged **₦0** for return delivery. This covers wrong items, mismatched specifications, incorrect size/dimensions or model/configuration, materially inaccurate condition disclosures, missing advertised items/accessories, or defective devices. Change-of-mind requests for accurately described items are distinct from listing-mismatch claims and reviewed under the Returns and Refund Policy.
 
 ## 17. Vendor Warranties and Claims
 
@@ -526,8 +526,8 @@ UrPlug will not represent this arrangement as a regulated escrow service unless 
 
 Every vendor onboarded onto UrPlug must explicitly confirm compliance with UrPlug’s mandatory minimum **30-day customer return policy** and declare their additional hardware warranty period (**0, 3, 6, or 12 months**), covered scope, and clear exclusions before approval or publishing listings.
 
-- **Vendor-fault returns** (defective on arrival, wrong item, undisclosed hardware fault, missing promised components, or transit damage): vendor bears the return delivery and refund obligations under UrPlug’s Returns and Refund Policy.
-- **Approved voluntary goodwill returns** (where the vendor fulfilled accurately): vendor agrees to honour the mandatory 50% vendor contribution toward approved goodwill return delivery fees.
+- **Return delivery fee (100% vendor responsibility):** For **every approved return**, the vendor bears **100%** of the return delivery fee and the customer pays **₦0**. This includes incorrect products, specifications/size/dimensions/model mismatches, materially inaccurate condition descriptions, missing advertised accessories, and defective or damaged-on-arrival items.
+- **No surprise charges:** Vendors must maintain a valid Nigerian dispatch location and domestic delivery pricing before accepting orders. Customers complete **one payment at checkout** covering product price, applicable customer service fee, and Nigerian domestic delivery.
 - Vendors must respond promptly to return cases and warranty claims without tampering with buyer evidence or intimidating buyers.
 
 ## 11A. Starter Packs, Combo Deals, Accessory Compatibility and Customised Devices
@@ -742,15 +742,20 @@ export const DRAFT_RETURNS_POLICY_MARKDOWN = `> **DRAFT NOTICE — REQUIRES LEGA
 ## 1. Mandatory 30-Day Return Window
 Every verified vendor operating on UrPlug commits to UrPlug’s mandatory minimum **30-day return window** starting from the recorded **verified delivery date** of the order.
 
-## 2. Vendor-Fault Return Reasons (Full Buyer Protection)
-Where an order is defective on arrival, develops a non-disclosed hardware fault within the return window, is materially different from the listing description, is missing promised items/Starter Pack components, or arrives damaged in transit:
-- The customer may open a Return Case directly from **My Orders** with evidence photos/notes.
-- The vendor cannot alter or delete customer evidence.
-- Return delivery fees are borne by the vendor or handled without penalising the buyer, and verified refunds are credited back to the original payment flow or tracked refund ledger.
+## 2. Return Delivery Fee (100% Vendor Responsibility — ₦0 Customer Charge)
+For **every approved return**, the responsible vendor pays **100% of the return delivery fee** and the customer pays **₦0** at every stage. Return delivery fees are recorded separately from the original domestic checkout delivery fee.
 
-## 3. Voluntary / Goodwill Return Requests (50% Delivery Split)
-Where the delivered item accurately matched the listing disclosures and a customer requests a voluntary goodwill return within 30 days (subject to item return in unchanged physical condition with original accessories):
-- If the return is approved under goodwill terms, the vendor covers **50%** of the return delivery cost and the customer covers the remaining **50%** unless the vendor voluntarily waives it.
+Eligible approved return grounds include:
+- Incorrect product supplied, or wrong model / configuration delivered.
+- Product specifications, size, or dimensions do not match the listing.
+- Materially inaccurate condition description or undisclosed hardware defect.
+- Missing items or accessories advertised as included, or transit damage.
+- Pre-order failure to source or exceeded permitted delay window.
+
+The customer may open a Return Case directly from **My Orders** with clear photo/video evidence. The vendor cannot alter or delete customer evidence.
+
+## 3. Change-of-Mind vs Listing-Mismatch Requests
+A product that accurately matches every disclosed specification, size, and condition differs from a listing-mismatch or defective-item claim. Voluntary change-of-mind requests are reviewed fairly under UrPlug’s return workflow; mandatory statutory consumer rights under Nigerian law are never limited. Where any return is approved, the customer is not charged the return delivery fee.
 
 ## 4. Escalation and Admin Review
 If a vendor rejects a return request or fails to respond within SLA, the customer may escalate the Return Case to UrPlug’s Support & Disputes team for impartial review of order disclosures, handover logs, and buyer evidence.
@@ -849,7 +854,7 @@ export const CORE_LEGAL_DOCUMENT_SEEDS: Array<{
     slug: 'returns-and-refund-policy',
     title: 'UrPlug Returns and Refund Policy',
     description:
-      'Explains UrPlug’s mandatory 30-day return guarantee, vendor-fault vs 50% goodwill return delivery rules, and escalation review.',
+      'Explains UrPlug’s mandatory 30-day return guarantee, 100% vendor-paid return delivery on every approved return (₦0 customer share), preorder cancellations, and escalation review.',
     markdown: DRAFT_RETURNS_POLICY_MARKDOWN,
   },
   {
@@ -902,9 +907,11 @@ Preorder listings may display **Representative Model Photos** or **Supplier Refe
 - If a vendor fails to source the exact model/condition disclosed, or exceeds allowed extensions, you are entitled to request a **full cancellation and refund** or an explicit written substitution review in Transaction Chat.
 - No unapproved substitution is permitted.
 
-## 5. Fees & 24-Hour Post-Delivery Inspection Window
-- Live platform orders continue to use the currently active UrPlug fee schedule unless an updated fee policy is formally approved and published prior to checkout.
-- Your **24-hour inspection window** starts **strictly after verified physical delivery** using your one-time Delivery Verification PIN — never when you place or pay for the preorder.
+## 5. Single Checkout Payment, Delivery Window & 24-Hour Inspection
+- Every preorder listing records a **Sourcing Country** (where the item is sourced from, separate from Nigerian domestic dispatch) and an **Estimated Delivery Window** covering the entire period from order confirmation to delivery at your Nigerian address.
+- Your **Nigerian domestic delivery fee** is calculated up front using the vendor’s configured Nigerian dispatch location and delivery zones. You make **one complete checkout payment** — there is no surprise second domestic delivery payment when the item arrives in Nigeria.
+- Customer Pre-order Service Fee: **1.5%** (min **₦800**, max **₦2,000**, excluding delivery).
+- Your **24-hour inspection window** starts **strictly after verified customer physical delivery confirmation** using your one-time Delivery Verification PIN — never from vendor status updates or payment time.
 
 ## 6. Statutory Rights
 Nothing in this policy reduces your mandatory consumer protection rights under Nigerian law.`,
@@ -968,8 +975,107 @@ If you cannot deliver the exact model, specs, and condition ordered, you must no
 - Escalate any order hitting 2 vendor delay extensions to Operations review for buyer outreach or failure-to-source refund.
 - Never mark a refund Completed without payment processor confirmation or reconciled settlement record.
 
-## 3. Proposed Preorder Fee Schedule Governance
-- Any proposed preorder fee schedule (e.g., customer 1.5%, ₦800–₦2,000; vendor 0.5%, ₦1,000–₦3,000) MUST remain **INACTIVE** in \`platform_settings\` (\`preorder_fee_config\`) until explicitly approved through formal Maker-Checker governance and legal/commercial sign-off.`,
+## 3. Fee Schedule Governance (Ready for Delivery vs Pre-order)
+- **Ready for Delivery Vendor Fee (\`2026.4\`)**: **0.5%**, minimum **₦500**, maximum **₦1,800** per sub-order.
+- **Pre-order Vendor Fee (\`preorder-2026.2\`)**: **0.5%**, minimum **₦1,500**, maximum **₦3,000** (absolute hard cap **₦3,000**) per preorder sub-order.
+- **Customer Fees (Preserved)**: Ready for Delivery **0.3%** (**₦500–₦1,200**); Pre-order **1.5%** (**₦800–₦2,000**).
+- **Hybrid Vendors & Mixed Orders**: Fee schedule is selected strictly by the fulfilment model of each product/order line — never by the vendor’s hybrid account label.
+- **Historical Transactions**: Never recalculated; every order preserves its applied schedule ID, version, and fee snapshot.
+- Any modification to financial fee schedules requires authorised Super Admin access and Maker-Checker governance approval.
+- Bachs processing fees are recorded separately from UrPlug platform service fees and must never be conflated. Note that Bachs processing fees may not be returned on refunds.`,
+  },
+  {
+    id: 'legal-delivery-shipping-policy',
+    docType: 'policy',
+    slug: 'delivery-and-shipping-policy',
+    title: 'UrPlug Delivery and Shipping Policy',
+    description:
+      'Distinguishes international sourcing from Nigerian domestic last-mile delivery, single-payment checkout quotes, and vendor dispatch configuration requirements.',
+    markdown: `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**
+> Operating Entity: UrPlug Tech Ltd.
+> Effective Date: [INSERT EFFECTIVE DATE]
+
+# URPLUG DELIVERY AND SHIPPING POLICY
+
+## 1. International Sourcing vs Nigerian Domestic Last-Mile Delivery
+- **International Sourcing (Pre-order only):** For preorder products, the listed **Sourcing Country** identifies where the product is sourced internationally before arriving in Nigeria. It is never described as the domestic delivery origin.
+- **Nigerian Domestic Last-Mile Delivery:** All final deliveries within Nigeria are priced using UrPlug’s authoritative delivery engine based on the vendor’s configured Nigerian dispatch location, active delivery zones, destination state/city, and applicable shipping class rules.
+
+## 2. One Complete Checkout Payment
+Customers see product subtotal, applicable customer service fee, Nigerian domestic delivery fee, and final total payable **before** payment. There is **no second surprise domestic delivery payment** when a preorder reaches Nigeria. If a valid domestic delivery quote cannot be generated, checkout is blocked with a clear explanation rather than inventing a charge.
+
+## 3. Vendor Dispatch Readiness
+Both Ready for Delivery and Pre-order vendors must maintain a valid Nigerian dispatch location and active delivery configuration before accepting customer orders.`,
+  },
+  {
+    id: 'legal-cancellation-policy',
+    docType: 'policy',
+    slug: 'cancellation-policy',
+    title: 'UrPlug Cancellation Policy',
+    description:
+      'Covers Ready for Delivery and Pre-order cancellation rights, vendor failure-to-source, delay extensions, and refund processing rules.',
+    markdown: `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**
+> Operating Entity: UrPlug Tech Ltd.
+> Effective Date: [INSERT EFFECTIVE DATE]
+
+# URPLUG CANCELLATION POLICY
+
+## 1. Ready for Delivery Cancellations
+Orders may be requested for cancellation prior to dispatch. Once dispatched, cancellations follow the Returns and Refund Policy upon delivery.
+
+## 2. Pre-order Cancellations
+Customers may request full cancellation and refund if a vendor cannot source the exact product ordered, attempts an unapproved substitution, or exceeds the maximum permitted delay extensions (2 documented revisions).
+
+## 3. Refund Execution
+Refunds follow UrPlug’s financial approval controls (including Maker-Checker review above threshold) and are reconciled against the payment provider’s actual refund capability.`,
+  },
+  {
+    id: 'legal-dispute-resolution-policy',
+    docType: 'policy',
+    slug: 'dispute-resolution-policy',
+    title: 'UrPlug Dispute Resolution Policy',
+    description:
+      'Explains impartial evidence review, payout hold protections, escalation steps, and statutory regulatory remedies in Nigeria.',
+    markdown: `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**
+> Operating Entity: UrPlug Tech Ltd.
+> Effective Date: [INSERT EFFECTIVE DATE]
+
+# URPLUG DISPUTE RESOLUTION POLICY
+
+## 1. Evidence Preservation & Payout Holds
+Opening a return case or order dispute immediately freezes settlement release for the affected sub-order while preserving customer evidence immutably.
+
+## 2. Review & Escalation
+Customers and vendors communicate inside Order Chat. Unresolved disputes may be escalated to UrPlug’s Support & Disputes team for impartial review. Nothing in this policy prevents either party from approaching competent Nigerian courts or consumer-protection bodies (including FCCPC).`,
+  },
+  {
+    id: 'legal-payment-service-fee-policy',
+    docType: 'policy',
+    slug: 'payment-and-service-fee-policy',
+    title: 'UrPlug Payment and Service Fee Policy',
+    description:
+      'Details customer and vendor service fee schedules for Ready for Delivery vs Pre-order, hybrid line-item calculation, and separate Bachs processing fee accounting.',
+    markdown: `> **DRAFT NOTICE — REQUIRES LEGAL COUNSEL REVIEW BEFORE PUBLICATION**
+> Operating Entity: UrPlug Tech Ltd.
+> Effective Date: [INSERT EFFECTIVE DATE]
+
+# URPLUG PAYMENT AND SERVICE FEE POLICY
+
+## 1. Customer Service Fees
+- **Ready for Delivery:** 0.3%, minimum **₦500**, maximum **₦1,200** per checkout (excluding delivery).
+- **Pre-order:** 1.5%, minimum **₦800**, maximum **₦2,000** per checkout (excluding delivery).
+At checkout, UrPlug displays the exact Naira service fee and a plain-language explanation of what it covers.
+
+## 2. Vendor Service Fees
+- **Ready for Delivery (\`2026.4\`):** 0.5%, minimum **₦500**, maximum **₦1,800** per sub-order.
+- **Pre-order (\`preorder-2026.2\`):** 0.5%, minimum **₦1,500**, absolute maximum **₦3,000** per preorder sub-order.
+- **Hybrid Vendors:** Each order line/sub-order is assessed strictly according to its product’s fulfilment model (Ready for Delivery vs Pre-order).
+
+## 3. Separate Payment Processing Fees
+Third-party payment processing charges imposed by Bachs are accounted separately from UrPlug platform service fees. Bachs processing fees may not be returned on refunds and are reconciled separately in UrPlug’s financial ledger.
+
+## 4. Historical Order Protection
+Completed historical transactions retain the exact fee schedule version and monetary fee applied at the time of checkout and are never recalculated.`,
   },
 ];
 

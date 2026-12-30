@@ -455,14 +455,18 @@ productUpgradeRouter.put(
         customerFeeMinNaira: z.number().int().min(0).max(20_000),
         customerFeeMaxNaira: z.number().int().min(0).max(50_000),
         vendorFeeRate: z.number().finite().min(0).max(0.05),
-        vendorFeeMinNaira: z.number().int().min(0).max(20_000),
-        vendorFeeMaxNaira: z.number().int().min(0).max(50_000),
+        vendorFeeMinNaira: z.number().int().min(0).max(3_000),
+        vendorFeeMaxNaira: z.number().int().min(0).max(3_000),
         note: z.string().max(400).optional(),
         reason: z.string().min(5).max(300),
       });
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid preorder fee policy parameters.' });
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ||
+            'Invalid preorder fee policy parameters. Pre-order vendor fee cannot exceed the ₦3,000 absolute maximum.',
+        });
         return;
       }
       if (parsed.data.customerFeeMinNaira > parsed.data.customerFeeMaxNaira || parsed.data.vendorFeeMinNaira > parsed.data.vendorFeeMaxNaira) {
@@ -1006,6 +1010,9 @@ productUpgradeRouter.patch('/vendor/listings/:id/details', requireAuth(), async 
       if (!metaCheck.valid) {
         res.status(400).json({ error: metaCheck.errors.join(' '), errors: metaCheck.errors });
         return;
+      }
+      if (parsed.data.preorderMeta !== undefined && metaCheck.normalizedMeta) {
+        parsed.data.preorderMeta = metaCheck.normalizedMeta as Record<string, any>;
       }
     }
 

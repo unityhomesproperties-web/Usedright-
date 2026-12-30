@@ -279,6 +279,36 @@ export async function verifyNinWithProvider(params: {
     };
   }
 
+  // Cost guardrail: avoid re-calling paid NIN lookup providers when this account is already verified
+  const ninHashForCache = hashNinHmac(checked.normalized);
+  const [existingUserRow] = await db
+    .select({
+      ninStatus: users.ninStatus,
+      ninHash: users.ninHash,
+      ninLast4: users.ninLast4,
+      ninVerifiedName: users.ninVerifiedName,
+    })
+    .from(users)
+    .where(eq(users.uid, params.uid))
+    .limit(1);
+  if (
+    existingUserRow &&
+    existingUserRow.ninStatus === 'verified' &&
+    existingUserRow.ninHash === ninHashForCache
+  ) {
+    return {
+      ok: true,
+      statusCode: 200,
+      ninStatus: 'verified',
+      ninVerifiedName: existingUserRow.ninVerifiedName,
+      maskedIdentifier: maskNinLast4(existingUserRow.ninLast4 || checked.last4),
+      provider: 'cached_pg_record',
+      mode: 'cached',
+      duplicateFlagged: false,
+      message: 'This NIN is already verified on your account. No duplicate verification charge was incurred.',
+    };
+  }
+
   // Per-account retry throttle (max 6 NIN attempts in 60 minutes)
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
   const recentAttempts = await db
@@ -584,6 +614,21 @@ export async function createLivenessSession(params: {
       statusCode: 400,
       spoofDisclosure: LIVENESS_SPOOF_HONEST_DISCLOSURE,
       message: 'Accept the live camera liveness disclosure before starting capture.',
+    };
+  }
+
+  // Cost guardrail: avoid starting duplicate paid liveness sessions for already-passed accounts
+  const [existingLivenessUser] = await db
+    .select({ livenessStatus: users.livenessStatus })
+    .from(users)
+    .where(eq(users.uid, params.uid))
+    .limit(1);
+  if (existingLivenessUser?.livenessStatus === 'passed') {
+    return {
+      ok: true,
+      statusCode: 200,
+      spoofDisclosure: LIVENESS_SPOOF_HONEST_DISCLOSURE,
+      message: 'Your live facial verification is already complete. No new session is needed.',
     };
   }
 

@@ -15,6 +15,11 @@ import {
   type VendorDeliveryStateRuleDto,
 } from '../utils/deliveryPricingEngine.ts';
 import { matchCanonicalNigerianState } from '../utils/nigerianStates.ts';
+import { resolveCanonicalCountry } from '../utils/countries.ts';
+import {
+  normalizePreorderDeliveryWindow,
+  type PreorderDeliveryWindowSnapshot,
+} from '../utils/preorderEngine.ts';
 
 export function mapDeliveryProfileRowsToDto(
   profileRow: typeof vendorDeliveryProfiles.$inferSelect,
@@ -221,6 +226,7 @@ export function applyVendorManagedDeliveryToQuote(params: {
       deliveryPricingMode: deliveryMethod === 'physical_pickup' ? 'physical_pickup' : 'legacy_unselected_destination',
       destinationState: canonicalDest || null,
       unavailableDestinations: [] as Array<{ vendorId: string; vendorName: string; reason: string }>,
+      unconfiguredPreorderVendors: [] as Array<{ vendorId: string; vendorName: string; reason: string }>,
     };
   }
 
@@ -229,17 +235,63 @@ export function applyVendorManagedDeliveryToQuote(params: {
   let newActualDeliveryTotal = 0;
   let newDeliverySubsidyTotal = 0;
   const unavailableDestinations: Array<{ vendorId: string; vendorName: string; reason: string }> = [];
+  const unconfiguredPreorderVendors: Array<{ vendorId: string; vendorName: string; reason: string }> = [];
 
   const updatedGroups = (quote.vendorGroups || []).map((group: any) => {
     const profile = profilesMap[group.vendorId];
-    if (!profile || profile.status === 'draft') {
-      // Fall back to existing legacy rate on this group if vendor has no active profile yet
+    const isPreorderGroup = group.fulfillmentType === 'preorder';
+
+    // Extract canonical preorder sourcing country & single estimated delivery window
+    let preorderSourcingCountry: string | null = null;
+    let preorderSourcingCountryCode: string | null = null;
+    let preorderDeliveryWindowSnapshot: PreorderDeliveryWindowSnapshot | null = null;
+    if (isPreorderGroup) {
+      const firstListing = (group.items?.[0]?.listing || {}) as Record<string, unknown>;
+      const rawMeta = (firstListing.preorderMetaJson || firstListing.preorderMeta || null) as Record<string, any> | null;
+      if (rawMeta) {
+        const resolved = resolveCanonicalCountry({
+          code: rawMeta.sourcingCountryCode ? String(rawMeta.sourcingCountryCode) : null,
+          name: rawMeta.sourcingCountry ? String(rawMeta.sourcingCountry) : null,
+        });
+        preorderSourcingCountry = resolved?.name || (rawMeta.sourcingCountry ? String(rawMeta.sourcingCountry).trim() : null);
+        preorderSourcingCountryCode = resolved?.code || (rawMeta.sourcingCountryCode ? String(rawMeta.sourcingCountryCode).trim().toUpperCase() : null);
+        preorderDeliveryWindowSnapshot = normalizePreorderDeliveryWindow(rawMeta);
+      }
+    }
+
+    const hasValidNigerianDispatch = Boolean(
+      profile &&
+      profile.status !== 'draft' &&
+      matchCanonicalNigerianState(profile.dispatchState) &&
+      String(profile.dispatchCityOrLga || '').trim().length >= 2
+    );
+
+    if (!hasValidNigerianDispatch) {
+      if (isPreorderGroup) {
+        unconfiguredPreorderVendors.push({
+          vendorId: group.vendorId,
+          vendorName: group.vendorName,
+          reason: `${group.vendorName} has not configured a Nigerian dispatch location and delivery pricing profile yet. Checkout is paused so no estimated delivery fee is invented.`,
+        });
+      }
+      // Fall back to existing legacy rate on ready-stock groups without an active profile
       newDeliveryTotal += Number(group.vendorDeliveryFee || 0);
       newActualDeliveryTotal += Number(group.actualVendorDeliveryFee || group.vendorDeliveryFee || 0);
       newDeliverySubsidyTotal += Number(group.vendorDeliverySubsidy || 0);
       return {
         ...group,
-        deliveryPricingMode: 'legacy_default',
+        deliveryPricingMode: isPreorderGroup ? 'unconfigured_dispatch' : 'legacy_default',
+        ...(isPreorderGroup
+          ? {
+              deliveryAvailable: false,
+              deliveryUnavailableReason: `${group.vendorName} has not configured a Nigerian dispatch location yet.`,
+              sourcingCountry: preorderSourcingCountry,
+              sourcingCountryCode: preorderSourcingCountryCode,
+              estimatedDeliveryWindow:
+                preorderDeliveryWindowSnapshot?.label || group.estimatedDeliveryWindow,
+              estimatedDeliveryWindowSnapshot: preorderDeliveryWindowSnapshot,
+            }
+          : {}),
       };
     }
 
@@ -317,9 +369,16 @@ export function applyVendorManagedDeliveryToQuote(params: {
       vendorDeliveryFee: shipmentFee,
       actualVendorDeliveryFee: shipmentFee,
       vendorDeliverySubsidy: 0,
+      ...(isPreorderGroup
+        ? {
+            sourcingCountry: preorderSourcingCountry,
+            sourcingCountryCode: preorderSourcingCountryCode,
+            estimatedDeliveryWindowSnapshot: preorderDeliveryWindowSnapshot,
+          }
+        : {}),
       estimatedDeliveryWindow:
         group.fulfillmentType === 'preorder'
-          ? estimate.estimatedArrivalLabel || estimate.etaLabel
+          ? preorderDeliveryWindowSnapshot?.label || estimate.estimatedArrivalLabel || estimate.etaLabel
           : estimate.etaLabel,
       expectedDispatchLabel: estimate.expectedDispatchLabel || null,
       estimatedDeliveryStart:
@@ -332,10 +391,13 @@ export function applyVendorManagedDeliveryToQuote(params: {
 
   if (!appliedAnyVendorManaged) {
     return {
-      quote,
-      deliveryPricingMode: 'legacy_platform_capped',
+      quote: unconfiguredPreorderVendors.length > 0
+        ? { ...quote, vendorGroups: updatedGroups, unconfiguredPreorderVendors, hasBlockingIssues: true }
+        : quote,
+      deliveryPricingMode: unconfiguredPreorderVendors.length > 0 ? 'unconfigured_dispatch' : 'legacy_platform_capped',
       destinationState: canonicalDest,
       unavailableDestinations,
+      unconfiguredPreorderVendors,
     };
   }
 
@@ -368,7 +430,11 @@ export function applyVendorManagedDeliveryToQuote(params: {
     destinationCity: destinationCity || null,
     totalAmount: nextTotal,
     unavailableDestinations,
-    hasBlockingIssues: Boolean(quote.hasBlockingIssues) || unavailableDestinations.length > 0,
+    unconfiguredPreorderVendors,
+    hasBlockingIssues:
+      Boolean(quote.hasBlockingIssues) ||
+      unavailableDestinations.length > 0 ||
+      unconfiguredPreorderVendors.length > 0,
   };
 
   return {
@@ -376,5 +442,6 @@ export function applyVendorManagedDeliveryToQuote(params: {
     deliveryPricingMode: 'vendor_managed',
     destinationState: canonicalDest,
     unavailableDestinations,
+    unconfiguredPreorderVendors,
   };
 }

@@ -1909,7 +1909,7 @@ test('createOrderWarrantySnapshot supports 0/3/6/12 additional warranty months a
   assert.equal(snapZero.durationMonths, 0);
   assert.equal(snapZero.returnWindowDays, 30);
   assert.equal(snapZero.returnPolicy30DaySnapshot?.mandatory30DayReturn, true);
-  assert.equal(snapZero.returnPolicy30DaySnapshot?.voluntaryGoodwillVendorSharePercent, 50);
+  assert.equal(snapZero.returnPolicy30DaySnapshot?.voluntaryGoodwillVendorSharePercent, 100);
 
   const snapSix = createOrderWarrantySnapshot({
     orderId: 'ord-w-6',

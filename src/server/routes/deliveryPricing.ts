@@ -51,7 +51,8 @@ import {
   writeVendorDeliveryAuditLog,
 } from '../deliveryPricingService.ts';
 import { calculateBuyerServiceCharge } from '../../utils/marketplace.ts';
-import { formatPreorderSourcingLabel } from '../../utils/preorderEngine.ts';
+import { formatPreorderSourcingLabel, normalizePreorderDeliveryWindow } from '../../utils/preorderEngine.ts';
+import { resolveCanonicalCountry } from '../../utils/countries.ts';
 import { loadVendorOperationsBatch } from '../vendorAvailabilityService.ts';
 import { evaluateSameDayEligibility } from '../../utils/vendorAvailabilityEngine.ts';
 
@@ -782,12 +783,24 @@ deliveryPricingRouter.post('/products/compare', optionalAuth(), async (req, res)
         typeof listing.originalPrice === 'number' && listing.originalPrice > Number(listing.price || 0)
           ? Math.round(listing.originalPrice)
           : null;
+      const resolvedSourcingCountry =
+        fType === 'preorder'
+          ? resolveCanonicalCountry({
+              code: pMeta?.sourcingCountryCode ? String(pMeta.sourcingCountryCode) : null,
+              name: pMeta?.sourcingCountry ? String(pMeta.sourcingCountry) : null,
+            })
+          : null;
+      const preorderWindow =
+        fType === 'preorder' ? normalizePreorderDeliveryWindow(pMeta) : null;
       extrasByListing[listing.id] = {
         sameDayEstimate,
         vendorAvailability: availability,
         vendorOperatingModel: vendor?.operatingModel || null,
         preorderSourcingStatus: sourcingStatus,
         preorderSourcingLabel: sourcingStatus ? formatPreorderSourcingLabel(sourcingStatus, { short: true }) : null,
+        sourcingCountryCode: resolvedSourcingCountry?.code || null,
+        estimatedDeliveryWindow: preorderWindow,
+        estimatedDeliveryWindowLabel: preorderWindow?.label || null,
         photoKind: fType === 'preorder' ? pMeta?.photoKind || 'representative_model' : 'actual_unit',
         expectedDispatchLabel: fType === 'preorder' ? estimate.expectedDispatchLabel : null,
         originalPriceNaira,
@@ -829,7 +842,10 @@ deliveryPricingRouter.post('/products/compare', optionalAuth(), async (req, res)
           ? attrs.accessoriesIncluded
           : [],
         fulfillmentType: fType,
-        sourcingCountry: fType === 'preorder' ? pMeta?.sourcingCountry || null : null,
+        sourcingCountry:
+          fType === 'preorder'
+            ? resolvedSourcingCountry?.name || pMeta?.sourcingCountry || null
+            : null,
         productPriceNaira: Math.round(Number(listing.price || 0)),
         vendorId: listing.sellerId,
         vendorName: vendor?.name || listing.sellerName || 'Verified Vendor',
@@ -953,6 +969,16 @@ deliveryPricingRouter.post('/delivery/quotes/batch', optionalAuth(), async (req,
           ? null
           : productPrice + estimate.totalDeliveryFeeNaira + serviceFee;
 
+      const resolvedBatchCountry =
+        fType === 'preorder'
+          ? resolveCanonicalCountry({
+              code: pMeta?.sourcingCountryCode ? String(pMeta.sourcingCountryCode) : null,
+              name: pMeta?.sourcingCountry ? String(pMeta.sourcingCountry) : null,
+            })
+          : null;
+      const batchPreorderWindow =
+        fType === 'preorder' ? normalizePreorderDeliveryWindow(pMeta) : null;
+
       quotesByListingId[listing.id] = {
         listingId: listing.id,
         vendorId: listing.sellerId,
@@ -970,6 +996,13 @@ deliveryPricingRouter.post('/delivery/quotes/batch', optionalAuth(), async (req,
         preorderSourcingLabel: sourcingStatus
           ? formatPreorderSourcingLabel(sourcingStatus, { short: true })
           : null,
+        sourcingCountry:
+          fType === 'preorder'
+            ? resolvedBatchCountry?.name || pMeta?.sourcingCountry || null
+            : null,
+        sourcingCountryCode: resolvedBatchCountry?.code || null,
+        estimatedDeliveryWindow: batchPreorderWindow,
+        estimatedDeliveryWindowLabel: batchPreorderWindow?.label || null,
         estimatedServiceFeeNaira: serviceFee,
         estimatedDeliveredTotalNaira: totalDeliveredNaira,
         authoritative: isConfigured,

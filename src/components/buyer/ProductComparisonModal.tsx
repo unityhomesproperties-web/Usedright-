@@ -398,8 +398,13 @@ export const ProductComparisonModal: React.FC<ProductComparisonModalProps> = ({
                           {r.fulfillmentType === 'preorder' ? 'Pre-order' : 'Ready for Delivery'}
                         </span>
                         {r.fulfillmentType === 'preorder' ? (
-                          <div className="text-[10px] text-[#574D66] mt-1">
-                            Sourced from: {r.sourcingCountry || 'Not provided'}
+                          <div className="text-[10px] text-[#574D66] mt-1 space-y-0.5">
+                            <div>Sourcing country: {r.sourcingCountry || 'Not provided'}</div>
+                            {(r as any).estimatedDeliveryWindowLabel && (
+                              <div className="font-medium text-[#30102F]">
+                                {(r as any).estimatedDeliveryWindowLabel}
+                              </div>
+                            )}
                           </div>
                         ) : r.stockQuantity != null ? (
                           <div className="text-[10px] text-[#574D66] mt-1 tabular-nums">

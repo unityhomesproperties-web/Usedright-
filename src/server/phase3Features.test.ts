@@ -364,7 +364,7 @@ test('Phase 3 End-to-End Integration Suite: Starter Packs, Compatibility, Promo 
     assert.ok(releasedRows.every((r) => r.status === 'released'));
   });
 
-  await t.test('4. Mandatory 30-day return case splits delivery 100% vendor on fault vs 50/50 on goodwill change of mind', async () => {
+  await t.test('4. Mandatory 30-day return case assigns 100% vendor return delivery and ₦0 customer share on approved returns', async () => {
     const deliveredOrderId = createdOrderIds[0];
     assert.ok(deliveredOrderId, 'Expected created order from test 1');
     const existingRows = await db.select().from(ordersTable).where(eq(ordersTable.id, deliveredOrderId)).limit(1);
@@ -407,7 +407,7 @@ test('Phase 3 End-to-End Integration Suite: Starter Packs, Compatibility, Promo 
     });
     assert.equal(dupReturnRes.status, 409);
 
-    // Close the first return case so we can verify goodwill 50/50 split on the order
+    // Close the first return case so we can verify goodwill return also assigns 100% vendor / ₦0 customer delivery
     const closeFaultRes = await apiJson(baseUrl, `/api/admin/returns/${faultRes.data.returnCase.id}/resolve`, {
       method: 'POST',
       token: admin.token,
@@ -431,15 +431,15 @@ test('Phase 3 End-to-End Integration Suite: Starter Packs, Compatibility, Promo 
     assert.equal(goodwillRes.status, 201, JSON.stringify(goodwillRes.data));
     createdReturnIds.push(goodwillRes.data.returnCase.id);
     assert.equal(goodwillRes.data.returnCase.isVoluntaryGoodwill, true);
-    assert.equal(goodwillRes.data.returnCase.vendorDeliveryShareNaira, 2000);
-    assert.equal(goodwillRes.data.returnCase.buyerDeliveryShareNaira, 2000);
+    assert.equal(goodwillRes.data.returnCase.vendorDeliveryShareNaira, 4000);
+    assert.equal(goodwillRes.data.returnCase.buyerDeliveryShareNaira, 0);
   });
 
   await t.test('5. Legal Documents CMS seeds all 7 documents, blocks unresolved [INSERT ...] placeholders with 422, and persists acceptance', async () => {
     const docsRes = await apiJson(baseUrl, '/api/legal/documents');
     assert.equal(docsRes.status, 200);
     const docs: any[] = docsRes.data.documents;
-    assert.equal(docs.length, 7);
+    assert.ok(docs.length >= 11, `Expected at least 11 seeded legal docs, got ${docs.length}`);
     const slugs = new Set(docs.map((d) => d.slug));
     for (const expectedSlug of [
       'customer-terms-and-conditions',
@@ -449,6 +449,10 @@ test('Phase 3 End-to-End Integration Suite: Starter Packs, Compatibility, Promo 
       'returns-and-refund-policy',
       'warranty-policy',
       'customised-devices-policy',
+      'delivery-and-shipping-policy',
+      'cancellation-policy',
+      'dispute-resolution-policy',
+      'payment-and-service-fee-policy',
     ]) {
       assert.ok(slugs.has(expectedSlug), `Missing legal doc slug: ${expectedSlug}`);
     }

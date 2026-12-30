@@ -1,6 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Category } from '../../types/marketplace';
+import {
+  getMountedCarouselSlideIndices,
+  resolveOptimizedLocalImage,
+} from '../../utils/imageOptimization';
 
 interface HeroSlide {
   id: string;
@@ -65,7 +69,7 @@ const SWIPE_NAV_THRESHOLD_PX = 40;
 const DRAG_CLICK_CANCEL_PX = 10;
 const AUTO_SLIDE_INTERVAL_MS = 5000;
 
-export const HeroCarousel: React.FC<HeroCarouselProps> = ({
+export const HeroCarousel: React.FC<HeroCarouselProps> = memo(({
   onExploreDevices,
   onSelectCategory,
   onShopPreorders,
@@ -74,6 +78,8 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
 }) => {
   const slides = HERO_SLIDES;
   const [activeIndex, setActiveIndex] = useState(0);
+  const [preloadNextEnabled, setPreloadNextEnabled] = useState(false);
+  const [mountedIndices, setMountedIndices] = useState<Set<number>>(() => new Set([0]));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [isDocumentHidden, setIsDocumentHidden] = useState(false);
@@ -81,6 +87,44 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   const dragStartX = useRef<number | null>(null);
   const dragStartY = useRef<number | null>(null);
   const dragMovedRef = useRef(false);
+
+  // Defer preloading Slide 2 until after initial paint so Slide 1 gets full bandwidth for LCP
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    const enablePreload = () => {
+      if (!cancelled) setPreloadNextEnabled(true);
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(enablePreload, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(enablePreload, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    setMountedIndices((prev) => {
+      const next = getMountedCarouselSlideIndices({
+        totalSlides: slides.length,
+        activeIndex,
+        preloadNext: preloadNextEnabled,
+        previouslyMounted: prev,
+      });
+      if (next.size === prev.size) return prev;
+      return next;
+    });
+  }, [activeIndex, preloadNextEnabled, slides.length]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -249,6 +293,8 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
         >
           {slides.map((slide, idx) => {
             const isActive = idx === activeIndex;
+            const shouldMountImage = mountedIndices.has(idx);
+            const optimized = resolveOptimizedLocalImage(slide.image);
             return (
               <div
                 key={slide.id}
@@ -282,13 +328,33 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
                 >
                   <div className="w-full aspect-[3/4] sm:aspect-auto sm:h-[490px] md:h-[530px] lg:h-[570px] xl:h-[610px] sm:py-4 sm:px-6 flex items-center justify-center overflow-hidden">
                     <div className="w-full h-full sm:w-auto sm:max-w-full sm:aspect-[3/4] sm:rounded-3xl sm:overflow-hidden sm:shadow-[0_14px_40px_rgba(36,33,43,0.10)] sm:ring-1 sm:ring-[#24212B]/[0.06] bg-white">
-                      <img
-                        src={slide.image}
-                        alt={slide.imageAlt}
-                        loading="eager"
-                        draggable={false}
-                        className="w-full h-full object-cover sm:object-contain object-center pointer-events-none select-none"
-                      />
+                      {shouldMountImage ? (
+                        <picture className="contents">
+                          {optimized && (
+                            <source
+                              type="image/webp"
+                              srcSet={optimized.webpSrcSet}
+                              sizes={optimized.defaultSizes || '(max-width: 639px) 100vw, 460px'}
+                            />
+                          )}
+                          <img
+                            src={slide.image}
+                            alt={slide.imageAlt}
+                            width={600}
+                            height={800}
+                            loading={isActive ? 'eager' : 'lazy'}
+                            decoding={idx === 0 && isActive ? 'sync' : 'async'}
+                            fetchPriority={idx === 0 && isActive ? 'high' : 'low'}
+                            draggable={false}
+                            className="w-full h-full object-cover sm:object-contain object-center pointer-events-none select-none"
+                          />
+                        </picture>
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          className={`w-full h-full ${slide.backdropClass}`}
+                        />
+                      )}
                     </div>
                   </div>
                 </a>
@@ -382,6 +448,8 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
       </div>
     </section>
   );
-};
+});
+
+HeroCarousel.displayName = 'HeroCarousel';
 
 export default HeroCarousel;

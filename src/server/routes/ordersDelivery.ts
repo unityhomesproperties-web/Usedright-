@@ -517,6 +517,7 @@ ordersDeliveryRouter.post('/checkout/quote', optionalAuth(), async (req, res) =>
       deliveryPricingMode: appliedDelivery.deliveryPricingMode,
       destinationState: appliedDelivery.destinationState,
       unavailableDestinations: appliedDelivery.unavailableDestinations,
+      unconfiguredPreorderVendors: appliedDelivery.unconfiguredPreorderVendors,
       campaignEvaluation,
       currency: 'NGN',
       authoritative: true,

@@ -1510,7 +1510,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             className="mt-0.5 accent-[#A981FF] shrink-0"
                           />
                           <span>
-                            I confirm our store accepts UrPlug’s mandatory 30-day return policy (vendor pays 100% return delivery for vendor-fault cases; 50% vendor goodwill share on non-fault goodwill returns).
+                            I confirm our store accepts UrPlug’s mandatory 30-day return policy (vendor pays 100% of return delivery on every approved return; customer pays ₦0).
                           </span>
                         </label>
 

@@ -76,9 +76,14 @@ export const ListingExtendedEditModal: React.FC<ListingExtendedEditModalProps> =
       st === 'archived' ? 'archived' : st === 'paused' ? 'paused' : st === 'draft' ? 'draft' : 'active'
     );
     setCategoryAttributes((listing.categoryAttributes as Record<string, unknown>) || {});
-    setPreorderMeta((listing.preorderMeta as Partial<PreorderListingMeta>) || {
+    const existingMeta = (listing.preorderMeta as Partial<PreorderListingMeta> | undefined) || {};
+    setPreorderMeta({
       sourcingStatus: 'not_yet_ordered',
       photoKind: 'supplier_reference',
+      estimatedDeliveryUnit: 'days',
+      estimatedDeliveryMin: existingMeta.estimatedDeliveryMin ?? existingMeta.estimatedDeliveryDaysMin ?? 10,
+      estimatedDeliveryMax: existingMeta.estimatedDeliveryMax ?? existingMeta.estimatedDeliveryDaysMax ?? 17,
+      ...existingMeta,
     });
     setReason('');
     setError(null);
@@ -153,12 +158,14 @@ export const ListingExtendedEditModal: React.FC<ListingExtendedEditModalProps> =
       setError(catCheck.errors.join(' '));
       return;
     }
+    let preorderMetaToSave: Partial<PreorderListingMeta> | null = null;
     if (availabilityType === 'preorder') {
       const metaCheck = validatePreorderListingMeta(preorderMeta);
       if (!metaCheck.valid) {
         setError(metaCheck.errors.join(' '));
         return;
       }
+      preorderMetaToSave = metaCheck.normalizedMeta || preorderMeta;
     }
     setSaving(true);
     try {
@@ -179,7 +186,7 @@ export const ListingExtendedEditModal: React.FC<ListingExtendedEditModalProps> =
           availabilityType,
           listingStatus,
           categoryAttributes,
-          preorderMeta: availabilityType === 'preorder' ? preorderMeta : null,
+          preorderMeta: availabilityType === 'preorder' ? preorderMetaToSave : null,
           reason: reason.trim() || 'Vendor listing update',
         }),
       });
@@ -387,6 +394,7 @@ export const ListingExtendedEditModal: React.FC<ListingExtendedEditModalProps> =
                 canPublishPreorder={Boolean(operatingProfile?.canPublishPreorder)}
                 cannotPublishReason={operatingProfile?.cannotPublishReason}
                 priceNaira={Number(priceNaira || 0)}
+                dispatchLocationLabel={listing.sellerState || undefined}
                 meta={preorderMeta}
                 onChange={setPreorderMeta}
                 onAcceptAgreement={() => setShowPreorderPolicy(true)}

@@ -2783,6 +2783,9 @@ vendorsCatalogueRouter.post('/vendor/listings/guided', requireAuth(), async (req
         });
         return;
       }
+      if (metaCheck.normalizedMeta) {
+        (data as any).preorderMeta = metaCheck.normalizedMeta;
+      }
     }
 
     // Validate category-specific structured attributes (gaming games/mods, camera kit/shutter, laptop CPU/RAM, etc.)

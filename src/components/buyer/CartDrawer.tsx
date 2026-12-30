@@ -41,7 +41,7 @@ import {
 } from '../common/UrPlug3DIcons';
 import { usePreferredDeliveryLocation } from '../../hooks/usePreferredDeliveryLocation';
 import { NIGERIA_ALL_STATES } from '../../utils/nigerianStates';
-import { formatPreorderSourcingLabel } from '../../utils/preorderEngine';
+import { formatEstimatedDeliveryWindow, formatPreorderSourcingLabel } from '../../utils/preorderEngine';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -379,8 +379,25 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         Shipment {group.shipmentNumber || 1} ·{' '}
                         {isPreorderGroup ? `PRE-ORDER | ${sourcingLabel}` : 'READY FOR DELIVERY'}
                       </span>
-                      <span className="text-[#716B7B] truncate max-w-full">{group.estimatedDeliveryWindow}</span>
+                      <span className="text-[#716B7B] truncate max-w-full">
+                        {isPreorderGroup
+                          ? formatEstimatedDeliveryWindow(firstMeta) || group.estimatedDeliveryWindow
+                          : group.estimatedDeliveryWindow}
+                      </span>
                     </div>
+                    {isPreorderGroup && (
+                      <div className="text-[10px] text-[#574D66] flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                        <span>
+                          Sourcing country:{' '}
+                          <strong className="text-[#30102F]">
+                            {String(firstMeta?.sourcingCountry || firstMeta?.sourcingRegion || 'International')}
+                          </strong>
+                        </span>
+                        <span className="text-[#5E3AB8] font-medium">
+                          One-payment delivery at checkout
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                 <div className="p-3 space-y-3">

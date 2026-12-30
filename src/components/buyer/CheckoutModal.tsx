@@ -69,7 +69,7 @@ import { createInitialMarketplaceState } from '../../data/marketplaceCatalog';
 import { toSimpleEnglish } from '../../utils/simpleEnglish';
 import { filterActualDisclosedIssues } from '../../utils/deviceCondition';
 import { NIGERIA_ALL_STATES } from '../../utils/nigerianStates';
-import { formatPreorderSourcingLabel } from '../../utils/preorderEngine';
+import { formatEstimatedDeliveryWindow, formatPreorderSourcingLabel } from '../../utils/preorderEngine';
 import { usePreferredDeliveryLocation } from '../../hooks/usePreferredDeliveryLocation';
 import {
   CampaignCheckoutEvaluation,
@@ -287,6 +287,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     deliveryFeeTotal?: number;
     totalAmount?: number;
     unavailableDestinations: Array<{ vendorId: string; vendorName: string; reason: string }>;
+    unconfiguredPreorderVendors?: Array<{ vendorId: string; vendorName: string; reason: string }>;
   } | null>(null);
 
   const [completedResult, setCompletedResult] = useState<{
@@ -395,6 +396,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             totalAmount: q.totalAmount,
             unavailableDestinations:
               authRes.data.unavailableDestinations || q.unavailableDestinations || [],
+            unconfiguredPreorderVendors:
+              authRes.data.unconfiguredPreorderVendors || q.unconfiguredPreorderVendors || [],
           });
         } else {
           setServerQuoteState(null);
@@ -418,6 +421,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       ? []
       : serverQuoteState?.unavailableDestinations || [];
   const hasUnavailableDestination = unavailableDestinations.length > 0;
+  const unconfiguredPreorderVendors =
+    deliveryMethod === 'physical_pickup'
+      ? []
+      : serverQuoteState?.unconfiguredPreorderVendors || [];
+  const hasUnconfiguredPreorderDispatch = unconfiguredPreorderVendors.length > 0;
   const isVendorManagedDelivery =
     deliveryMethod !== 'physical_pickup' &&
     serverQuoteState?.deliveryPricingMode === 'vendor_managed' &&
@@ -557,6 +565,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         `Delivery is unavailable to ${stateName} for ${unavailableDestinations
           .map((d) => d.vendorName)
           .join(', ')}. Choose another state or switch to In-Store Pickup.`
+      );
+      return;
+    }
+
+    if (hasUnconfiguredPreorderDispatch) {
+      setPaymentError(
+        `Nigerian dispatch location and delivery pricing are not configured for ${unconfiguredPreorderVendors
+          .map((d) => d.vendorName)
+          .join(', ')}. Checkout cannot invent a delivery fee.`
       );
       return;
     }
@@ -1322,6 +1339,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         {(() => {
                           const firstId = group.items[0]?.listing?.id;
                           const bq = firstId ? checkoutBatchQuotes[firstId] : null;
+                          const meta = (group.items[0]?.listing as any)?.preorderMeta;
+                          if (isPreorderGroup) {
+                            return (
+                              bq?.estimatedDeliveryWindowLabel ||
+                              formatEstimatedDeliveryWindow(meta) ||
+                              bq?.deliveryEstimate?.estimatedArrivalLabel ||
+                              group.estimatedDeliveryWindow
+                            );
+                          }
                           return (
                             bq?.deliveryEstimate?.estimatedArrivalLabel ||
                             bq?.deliveryEstimate?.etaLabel ||
@@ -1330,6 +1356,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         })()}
                       </span>
                     </div>
+                    {isPreorderGroup && (
+                      <div className="text-[10px] text-[#574D66] flex flex-wrap items-center justify-between gap-1 pt-0.5">
+                        <span>
+                          Sourcing country:{' '}
+                          <strong className="text-[#30102F]">
+                            {(() => {
+                              const firstId = group.items[0]?.listing?.id;
+                              const bq = firstId ? checkoutBatchQuotes[firstId] : null;
+                              const meta = (group.items[0]?.listing as any)?.preorderMeta;
+                              return (
+                                bq?.sourcingCountry ||
+                                meta?.sourcingCountry ||
+                                meta?.sourcingRegion ||
+                                'International'
+                              );
+                            })()}
+                          </strong>
+                        </span>
+                        <span className="text-[#5E3AB8] font-medium">
+                          Paid once at checkout · No second delivery fee in Nigeria
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {group.items.map((item) => {
@@ -2218,16 +2267,33 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             )}
 
+            {hasUnconfiguredPreorderDispatch && (
+              <div
+                data-testid="checkout-unconfigured-dispatch-banner"
+                role="alert"
+                className="p-3 rounded-xl bg-[#FAF8F4] border border-[#D0BCFC] text-xs text-[#30102F] space-y-1"
+              >
+                <div className="font-semibold">
+                  Nigerian Dispatch Location Required Before Checkout
+                </div>
+                <p className="text-[11px] leading-relaxed text-[#574D66]">
+                  {unconfiguredPreorderVendors.map((d) => d.reason).join(' · ')}
+                </p>
+              </div>
+            )}
+
             <div className="space-y-2">
               <button
                 type="submit"
-                disabled={isSubmitting || hasUnavailableDestination}
+                disabled={isSubmitting || hasUnavailableDestination || hasUnconfiguredPreorderDispatch}
                 data-testid="checkout-submit-payment"
                 className="w-full py-3 px-4 rounded-xl bg-[#A981FF] hover:bg-[#B796FE] disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center justify-center gap-2 min-h-[48px] tabular-nums"
               >
                 <Lock className="w-4 h-4" />
                 {isSubmitting
                   ? 'Verifying Payment...'
+                  : hasUnconfiguredPreorderDispatch
+                  ? 'Delivery Rate Not Configured'
                   : hasUnavailableDestination
                   ? `Delivery Unavailable to ${stateName}`
                   : isGuestSession

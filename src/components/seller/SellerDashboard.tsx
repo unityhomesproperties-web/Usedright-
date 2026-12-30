@@ -4784,7 +4784,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   Mandatory 30-Day Returns &amp; Delivery Cost Queue ({vendorReturns.length})
                 </h3>
                 <p className="text-[11px] text-[#716B7B]">
-                  Defective, wrong, missing, or undisclosed-fault returns carry 100% vendor return delivery responsibility. Voluntary goodwill change-of-mind returns split delivery 50% vendor / 50% buyer.
+                  For every approved return (including mismatch, defect, preorder delay, or goodwill approvals), the vendor pays 100% of return delivery and the customer pays ₦0. Return delivery is tracked separately from the original domestic delivery fee.
                 </p>
               </div>
               <button
@@ -4824,10 +4824,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                     </div>
                     <p className="text-[#4A4356]">{ret.description}</p>
                     <div className="text-[11px] text-[#716B7B]">
-                      {ret.isVoluntaryGoodwill
-                        ? 'Voluntary Goodwill Return · 50% / 50% delivery split'
-                        : 'Vendor-Responsible Return · 100% vendor delivery share'}{' '}
-                      · Refund: {formatNaira(ret.refundAmountNaira)}
+                      100% vendor return delivery (₦0 customer) · Refund: {formatNaira(ret.refundAmountNaira)}
                     </div>
                     {['requested', 'vendor_responded'].includes(ret.status) && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -6599,7 +6596,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                   Mandatory 30-Day Return Policy &amp; Vendor Hardware Warranty
                 </h3>
                 <p className="text-[#716B7B] mt-0.5">
-                  Every UrPlug listing includes the mandatory 30-day eligible return policy. Vendors pay return delivery for vendor faults/inaccurate listings; voluntary goodwill change-of-mind returns split delivery 50%/50%.
+                  Every UrPlug listing includes the mandatory 30-day eligible return policy. For every approved return, the vendor pays 100% of return delivery and the customer pays ₦0.
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-lg bg-[#E9F7EF] border border-[#B7E4C7] text-[#238653] font-semibold">
@@ -7607,7 +7604,7 @@ export const SellerDashboard: React.FC<SellerDashboardProps> = ({
                         <div className="flex flex-wrap gap-1.5">
                           {urls.map((u, idx) => (
                             <div key={`${col}-${idx}`} className="relative">
-                              <img src={u} alt={`${col} ${idx + 1}`} className="w-9 h-9 rounded object-cover border border-[#EAE6F0]" />
+                              <SmartImage src={u} alt={`${col} ${idx + 1}`} className="w-9 h-9 rounded object-cover border border-[#EAE6F0]" />
                               <button
                                 type="button"
                                 aria-label={`Remove ${col} photo ${idx + 1}`}

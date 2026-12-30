@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
-import http from 'node:http';
 import { test } from 'node:test';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/index.ts';
@@ -121,11 +120,9 @@ test('Phase 2.2 Infrastructure: Storage guards, ClamAV INSTREAM fail-closed scan
     R2_ENDPOINT: process.env.R2_ENDPOINT,
     R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
     R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
-    S3_BUCKET: process.env.S3_BUCKET,
     URPLUG_UPLOADS_DIR: process.env.URPLUG_UPLOADS_DIR,
     CLAMAV_HOST: process.env.CLAMAV_HOST,
     CLAMAV_PORT: process.env.CLAMAV_PORT,
-    AV_SCAN_ENDPOINT: process.env.AV_SCAN_ENDPOINT,
   };
 
   t.after(async () => {
@@ -144,7 +141,6 @@ test('Phase 2.2 Infrastructure: Storage guards, ClamAV INSTREAM fail-closed scan
 
   await t.test('1. Storage config detection, production fail-closed guard & orphaned 404 honesty', async () => {
     delete process.env.R2_BUCKET;
-    delete process.env.S3_BUCKET;
     delete process.env.URPLUG_UPLOADS_DIR;
 
     const localInfo = inspectUploadStorageConfig();
@@ -358,14 +354,16 @@ test('Phase 2.2 Infrastructure: Storage guards, ClamAV INSTREAM fail-closed scan
     }
   });
 
-  await t.test('3. Notification provider, Firebase Admin config & HTTP AV endpoint check', async () => {
+  await t.test('3. Notification provider, Firebase Admin config & unconfigured ClamAV fail-closed check', async () => {
     assert.equal(normalizePhoneNumberForSms('0803 123 4567'), '2348031234567');
     assert.equal(normalizePhoneNumberForSms('+2348099998888'), '2348099998888');
     assert.equal(normalizePhoneNumberForSms('bad'), null);
 
     const nInfo = inspectNotificationProviders();
     assert.equal(nInfo.email.configured, false);
+    assert.equal(nInfo.email.activeProvider, 'none');
     assert.equal(nInfo.sms.configured, false);
+    assert.equal(nInfo.sms.activeProvider, 'none');
 
     const eRes = await sendTransactionalEmail({
       toEmail: 'test@example.com',
@@ -384,29 +382,17 @@ test('Phase 2.2 Infrastructure: Storage guards, ClamAV INSTREAM fail-closed scan
     assert.equal(fbInfo.projectId, 'qualified-factor-4kpm1');
     assert.equal(fbInfo.serviceAccountConfigured, false);
 
-    // Quick HTTP AV endpoint mock test
-    const httpAv = http.createServer((req, res) => {
-      req.resume();
-      req.on('end', () => {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ status: 'clean' }));
-      });
+    // Consolidated ClamAV-only fail-closed check: unconfigured never reports 'clean'
+    delete process.env.CLAMAV_HOST;
+    assert.equal(inspectAntivirusConfig().provider, 'none');
+    assert.equal(inspectAntivirusConfig().configured, false);
+    const unscanned = await scanBufferForMalware({
+      buffer: TINY_VALID_PNG,
+      fileName: 'unscanned.png',
+      mimeType: 'image/png',
     });
-    await new Promise<void>((r) => httpAv.listen(0, '127.0.0.1', () => r()));
-    const addr = httpAv.address() as net.AddressInfo;
-    try {
-      delete process.env.CLAMAV_HOST;
-      process.env.AV_SCAN_ENDPOINT = `http://127.0.0.1:${addr.port}/scan`;
-      const httpScan = await scanBufferForMalware({
-        buffer: TINY_VALID_PNG,
-        fileName: 'http-clean.png',
-        mimeType: 'image/png',
-      });
-      assert.equal(httpScan.status, 'clean');
-      assert.equal(httpScan.provider, 'http_endpoint');
-    } finally {
-      await new Promise<void>((r) => httpAv.close(() => r()));
-    }
+    assert.equal(unscanned.status, 'unscanned');
+    assert.equal(unscanned.provider, 'none');
   });
 
   await t.test('4. Archived Phase 3 test listings hidden from customers & preserved for owner/admin', async () => {

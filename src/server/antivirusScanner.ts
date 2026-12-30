@@ -8,16 +8,15 @@ export type AvScanVerdict = 'clean' | 'infected' | 'quarantined' | 'failed' | 'p
 
 export interface AntivirusConfigInfo {
   configured: boolean;
-  provider: 'clamd_tcp' | 'http_endpoint' | 'none';
+  provider: 'clamd_tcp' | 'none';
   host?: string;
   port?: number;
-  endpointHost?: string;
   timeoutMs: number;
 }
 
 export interface AntivirusScanResult {
   status: AvScanVerdict;
-  provider: 'clamd_tcp' | 'http_endpoint' | 'none';
+  provider: 'clamd_tcp' | 'none';
   threatName?: string;
   error?: string;
   scannedAt: string;
@@ -40,8 +39,8 @@ function resolveScanTimeoutMs(override?: number): number {
 export function inspectAntivirusConfig(): AntivirusConfigInfo {
   const clamHost = String(process.env.CLAMAV_HOST || '').trim();
   const clamPortRaw = Number(process.env.CLAMAV_PORT || 3310);
-  const clamPort = Number.isInteger(clamPortRaw) && clamPortRaw > 0 && clamPortRaw <= 65535 ? clamPortRaw : 3310;
-  const httpEndpoint = String(process.env.AV_SCAN_ENDPOINT || '').trim();
+  const clamPort =
+    Number.isInteger(clamPortRaw) && clamPortRaw > 0 && clamPortRaw <= 65535 ? clamPortRaw : 3310;
   const timeoutMs = resolveScanTimeoutMs();
 
   if (clamHost) {
@@ -53,23 +52,6 @@ export function inspectAntivirusConfig(): AntivirusConfigInfo {
       timeoutMs,
     };
   }
-  if (httpEndpoint) {
-    let endpointHost: string | undefined;
-    try {
-      const parsed = new URL(httpEndpoint);
-      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        endpointHost = parsed.host;
-      }
-    } catch {
-      endpointHost = undefined;
-    }
-    return {
-      configured: Boolean(endpointHost),
-      provider: endpointHost ? 'http_endpoint' : 'none',
-      endpointHost,
-      timeoutMs,
-    };
-  }
   return {
     configured: false,
     provider: 'none',
@@ -78,7 +60,7 @@ export function inspectAntivirusConfig(): AntivirusConfigInfo {
 }
 
 /**
- * Scans a buffer via ClamAV `clamd` TCP `zINSTREAM\0` protocol.
+ * Scans a buffer via ClamAV `clamd` TCP `zINSTREAM\0` protocol (single authoritative fail-closed scanner).
  * Protocol: send `zINSTREAM\0`, chunks of `<uint32BE len><bytes>`, terminate with `<uint32BE 0>`.
  * Response examples:
  * - `stream: OK`
@@ -95,7 +77,12 @@ function scanViaClamdTcp(params: {
     const chunks: Buffer[] = [];
     const socket = new net.Socket();
 
-    const finish = (res: { verdict: 'clean' | 'infected' | 'failed'; threatName?: string; error?: string; retryable: boolean }) => {
+    const finish = (res: {
+      verdict: 'clean' | 'infected' | 'failed';
+      threatName?: string;
+      error?: string;
+      retryable: boolean;
+    }) => {
       if (settled) return;
       settled = true;
       socket.removeAllListeners();
@@ -145,7 +132,11 @@ function scanViaClamdTcp(params: {
             retryable: false,
           });
         } else {
-          finish({ verdict: 'failed', error: 'ClamAV closed connection before returning a valid verdict.', retryable: true });
+          finish({
+            verdict: 'failed',
+            error: 'ClamAV closed connection before returning a valid verdict.',
+            retryable: true,
+          });
         }
       }
     });
@@ -174,83 +165,9 @@ function scanViaClamdTcp(params: {
   });
 }
 
-async function scanViaHttpEndpoint(params: {
-  buffer: Buffer;
-  fileName: string;
-  mimeType: string;
-  endpoint: string;
-  timeoutMs: number;
-}): Promise<{ verdict: 'clean' | 'infected' | 'failed'; threatName?: string; error?: string; retryable: boolean }> {
-  let parsed: URL;
-  try {
-    parsed = new URL(params.endpoint);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return { verdict: 'failed', error: 'AV_SCAN_ENDPOINT must use http:// or https://.', retryable: false };
-    }
-  } catch {
-    return { verdict: 'failed', error: 'AV_SCAN_ENDPOINT is not a valid URL.', retryable: false };
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs);
-  const apiKey = String(process.env.AV_SCAN_API_KEY || '').trim();
-
-  try {
-    const res = await fetch(parsed.toString(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      },
-      body: JSON.stringify({
-        fileName: params.fileName,
-        mimeType: params.mimeType,
-        sizeBytes: params.buffer.length,
-        contentBase64: params.buffer.toString('base64'),
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      return {
-        verdict: 'failed',
-        error: `AV HTTP scanner returned HTTP ${res.status}.`,
-        retryable: res.status >= 500 || res.status === 429,
-      };
-    }
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    const rawStatus = String(json.status || json.verdict || '').toLowerCase();
-    if (json.clean === true || rawStatus === 'clean' || rawStatus === 'ok') {
-      return { verdict: 'clean', retryable: false };
-    }
-    if (json.infected === true || rawStatus === 'infected' || rawStatus === 'quarantined' || rawStatus === 'malicious') {
-      return {
-        verdict: 'infected',
-        threatName: String(json.threatName || json.signature || 'ThreatDetected'),
-        retryable: false,
-      };
-    }
-    return {
-      verdict: 'failed',
-      error: 'AV HTTP scanner returned an ambiguous or unrecognized verdict (fail-closed).',
-      retryable: true,
-    };
-  } catch (err: any) {
-    const isAbort = err?.name === 'AbortError';
-    return {
-      verdict: 'failed',
-      error: isAbort
-        ? `AV HTTP scan timed out after ${params.timeoutMs}ms.`
-        : `AV HTTP scan request failed: ${err?.message || String(err)}`,
-      retryable: true,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Fail-closed antivirus scan dispatcher.
- * Never marks a file 'clean' unless a configured scanner explicitly verifies it.
+ * Never marks a file 'clean' unless ClamAV explicitly verifies it.
  */
 export async function scanBufferForMalware(params: {
   buffer: Buffer;
@@ -263,37 +180,28 @@ export async function scanBufferForMalware(params: {
   const cfg = inspectAntivirusConfig();
   const timeoutMs = resolveScanTimeoutMs(params.timeoutMsOverride);
 
-  if (!cfg.configured || cfg.provider === 'none') {
+  if (!cfg.configured || cfg.provider !== 'clamd_tcp' || !cfg.host || !cfg.port) {
     return {
       status: 'unscanned',
       provider: 'none',
       scannedAt,
       durationMs: Date.now() - startedAt,
       retryable: true,
-      error: 'No antivirus scanner configured (CLAMAV_HOST or AV_SCAN_ENDPOINT unset).',
+      error: 'No antivirus scanner configured (CLAMAV_HOST unset).',
     };
   }
 
-  const outcome =
-    cfg.provider === 'clamd_tcp' && cfg.host && cfg.port
-      ? await scanViaClamdTcp({
-          buffer: params.buffer,
-          host: cfg.host,
-          port: cfg.port,
-          timeoutMs,
-        })
-      : await scanViaHttpEndpoint({
-          buffer: params.buffer,
-          fileName: params.fileName,
-          mimeType: params.mimeType,
-          endpoint: String(process.env.AV_SCAN_ENDPOINT || '').trim(),
-          timeoutMs,
-        });
+  const outcome = await scanViaClamdTcp({
+    buffer: params.buffer,
+    host: cfg.host,
+    port: cfg.port,
+    timeoutMs,
+  });
 
   if (outcome.verdict === 'clean') {
     return {
       status: 'clean',
-      provider: cfg.provider,
+      provider: 'clamd_tcp',
       scannedAt,
       durationMs: Date.now() - startedAt,
       retryable: false,
@@ -302,7 +210,7 @@ export async function scanBufferForMalware(params: {
   if (outcome.verdict === 'infected') {
     return {
       status: 'quarantined',
-      provider: cfg.provider,
+      provider: 'clamd_tcp',
       threatName: outcome.threatName,
       scannedAt,
       durationMs: Date.now() - startedAt,
@@ -311,7 +219,7 @@ export async function scanBufferForMalware(params: {
   }
   return {
     status: 'failed',
-    provider: cfg.provider,
+    provider: 'clamd_tcp',
     error: outcome.error,
     scannedAt,
     durationMs: Date.now() - startedAt,
@@ -334,7 +242,7 @@ export async function scanAndPersistFileAttachment(params: {
     timeoutMsOverride: params.timeoutMsOverride,
   });
 
-  // Fail-closed: only persist 'clean' when explicitly verified by a real scanner
+  // Fail-closed: only persist 'clean' when explicitly verified by ClamAV
   const persistedStatus = result.status === 'infected' ? 'quarantined' : result.status;
 
   await db

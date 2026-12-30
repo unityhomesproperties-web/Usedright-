@@ -16,8 +16,8 @@ export const VENDOR_REGISTRATION_DECLARATIONS: string[] = [
   'I understand that delivery is my responsibility when I choose to arrange my own dispatcher.',
   'I will provide valid delivery and tracking information where available.',
   'I will cooperate with customer complaints and dispute investigations.',
-  'I will follow UrPlug’s returns, refunds, replacement and warranty policies.',
-  'I understand the Vendor Platform Service Fee of 0.5% (min ₦500, capped at ₦1,800 per vendor sub-order).',
+  'I will follow UrPlug’s returns, refunds, replacement and warranty policies, including paying 100% of return delivery costs on every approved return.',
+  'I understand the Vendor Platform Service Fee: 0.5% (min ₦500, capped at ₦1,800) for Ready for Delivery sub-orders, and 0.5% (min ₦1,500, capped at ₦3,000) for Pre-order sub-orders. Hybrid vendors are billed per product fulfilment model.',
   'I understand that UrPlug may use platform fee revenue to cover legitimate operating expenses, including necessary staff salaries, technology, support, administration and marketplace maintenance.',
   'I will not manipulate reviews, submit fake orders, engage in fraud or mislead customers.',
   'I will protect my account and keep my login credentials secure.',
@@ -155,7 +155,8 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '3. Vendor Platform Service Fee & Revenue Allocation',
         paragraphs: [
-          'Successful sales are subject to the Vendor Platform Service Fee (0.5%, minimum ₦500 and capped at ₦1,800 per vendor sub-order, excluding delivery charges), or a lower rate configured for your storefront.',
+          'Successful sales are subject to the applicable Vendor Platform Service Fee (delivery charges excluded): Ready for Delivery sub-orders at 0.5% (min ₦500, max ₦1,800); Pre-order sub-orders at 0.5% (min ₦1,500, absolute max ₦3,000). Hybrid vendors are assessed strictly per order line fulfilment model.',
+          'For every approved return (including mismatch, defect, or goodwill approvals), the vendor pays 100% of the return delivery cost and the customer pays ₦0.',
           PLATFORM_FEE_REVENUE_DISCLOSURE,
         ],
       },
@@ -262,17 +263,18 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     relatedSlugs: ['replacement-policy', 'complaints-and-dispute-resolution-policy', 'customer-platform-service-fee-policy'],
     sections: [
       {
-        heading: '1. Qualifying Issues',
+        heading: '1. Qualifying Issues & Return Delivery Responsibility',
         paragraphs: [
-          'Customers may submit evidence-backed return or refund claims for: wrong model/storage/colour/grade delivered, undisclosed hardware defects, unapproved substitutions, SIM locks not listed before purchase, missing advertised accessories, or non-delivery.',
+          'Customers may submit evidence-backed return or refund claims within 30 days of verified delivery for: wrong product, spec mismatch, incorrect size/dimensions, wrong model or configuration, inaccurate condition, missing accessories/items, defective or damaged items, unapproved substitutions, or delayed/unfulfilled preorders.',
+          'For every approved return, the vendor pays 100% of the return delivery fee and the customer pays ₦0. Return delivery charges are tracked separately from the original Nigerian domestic delivery fee.',
           'Limitations clearly disclosed in writing prior to checkout do not automatically qualify as undisclosed defects unless statutory consumer protections apply.',
         ],
       },
       {
         heading: '2. Refund Accounting & Fee Proration',
         paragraphs: [
-          'Cancelled or unfulfilled orders do not attract retained completed-sale platform fees. Full refunds adjust applicable Service Fees and Vendor Platform Service Fees proportionally; partial refunds adjust platform fees pro rata.',
-          'Refunds are only recorded as Completed once confirmed by the payment processor or settlement reconciliation workflow.',
+          'Cancelled or unfulfilled orders do not attract retained completed-sale platform fees. Full refunds adjust applicable Service Fees and Vendor Platform Service Fees proportionally; partial refunds adjust platform fees pro rata. Third-party payment processing fees imposed by Bachs are recorded separately and may not be returned on refunds.',
+          'Refunds are only recorded as Completed once confirmed by the payment processor or settlement reconciliation workflow, and high-value refunds follow Maker-Checker approval.',
         ],
       },
     ],
@@ -334,10 +336,10 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
         ],
       },
       {
-        heading: '2. Fixed Delivery Fees & In-Store Pickup',
+        heading: '2. One-Payment Nigerian Delivery & Pre-order Sourcing',
         paragraphs: [
-          'UrPlug applies a transparent admin-configured Fixed Delivery Fee (default ₦3,000) per distinct vendor sub-order—even if multiple items are bought from the same vendor—and ₦0 when In-Store Pickup is selected.',
-          'Delivery charges are always excluded from Service Fee and Vendor Platform Service Fee calculations.',
+          'Customers pay one complete total at checkout covering product subtotal, applicable service fee, and Nigerian domestic delivery fee calculated from the vendor’s configured Nigerian dispatch location and destination rules. Checkout is blocked if no valid domestic quote is available.',
+          'For Pre-order items, the listed Sourcing Country indicates international sourcing origin only—not domestic dispatch origin. There is no surprise second domestic delivery fee when a preorder reaches Nigeria. Delivery charges are always excluded from Service Fee and Vendor Platform Service Fee calculations.',
         ],
       },
     ],
@@ -385,7 +387,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '2. Transparency & Protection Rules',
         paragraphs: [
-          'The exact Service fee in Naira is displayed transparently on your cart and checkout summary before you authorize payment.',
+          'The exact Service fee in Naira is displayed transparently on your cart and checkout summary before you authorize payment: Ready for Delivery items apply 0.3% (min ₦500, max ₦1,200); Pre-order items apply 1.5% (min ₦800, max ₦2,000), calculated on eligible post-discount product subtotal (excluding delivery).',
           'Each order stores an immutable fee snapshot at checkout so historical receipts never change if platform pricing rules are updated later.',
           'This fee is NOT an insurance premium or fiduciary trust charge.',
         ],
@@ -401,7 +403,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
     slug: 'vendor-platform-service-fee-policy',
     title: 'Vendor Platform Service Fee Policy',
     category: 'Fees & Payments',
-    summary: 'Plain-English explanation of the Vendor Platform Service Fee (0.5% standard rate, minimum ₦500 and maximum ₦1,800 per vendor sub-order, excluding delivery).',
+    summary: 'Plain-English explanation of the Vendor Platform Service Fee: Ready for Delivery 0.5% (₦500–₦1,800) and Pre-order 0.5% (₦1,500–₦3,000 cap).',
     relatedSlugs: ['customer-platform-service-fee-policy', 'vendor-agreement', 'payments-and-settlement-policy'],
     requiresVendorReacceptance: true,
     sections: [
@@ -410,15 +412,16 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
         paragraphs: [
           'The Vendor Platform Service Fee is a charge for the marketplace services provided by UrPlug to support your selling activities.',
           'These services contribute to marketplace access, product listing, customer reach, order management, transaction records, platform maintenance, vendor support and marketplace administration.',
-          'The fee is calculated separately per vendor sub-order on the eligible post-discount merchandise value of a successful sale.',
+          'The fee is calculated separately per vendor sub-order on the eligible post-discount merchandise value of a successful sale (delivery fees excluded).',
         ],
       },
       {
-        heading: '2. Rate Limits, Minimum & Cap Snapshots',
+        heading: '2. Separate Fee Schedules (Ready for Delivery vs Pre-order)',
         paragraphs: [
-          'UrPlug’s Vendor Platform Service Fee is 0.5% of eligible merchandise value per vendor sub-order, subject to a minimum of ₦500 and a maximum cap of ₦1,800 per vendor sub-order. Delivery fees are always excluded.',
-          'If a single customer checkout spans multiple vendors, each vendor sub-order is calculated separately (0.5%, min ₦500, max ₦1,800 per vendor sub-order).',
-          'Super Admin governance controls may configure promotional or vendor-specific rates within approved bounds, and every order stores an immutable fee snapshot at creation so historical orders are never retroactively changed.',
+          'Ready for Delivery Vendor Fee (schedule 2026.4): 0.5% of eligible merchandise value per sub-order, minimum ₦500 and maximum ₦1,800.',
+          'Pre-order Vendor Fee (schedule preorder-2026.2): 0.5% of eligible merchandise value per preorder sub-order, minimum ₦1,500 and absolute maximum ₦3,000.',
+          'Hybrid vendors are charged strictly per product/order line fulfilment model—never based on their account label. Every order stores the schedule ID, version, and immutable fee snapshot at checkout so historical completed transactions are never recalculated.',
+          'Third-party Bachs payment processing fees are separate from UrPlug platform service fees and may not be returned on refunds.',
         ],
       },
       {
@@ -606,7 +609,7 @@ export const INITIAL_POLICIES: PolicyDocument[] = [
       {
         heading: '1. Platform Responsibilities',
         paragraphs: [
-          'UrPlug commits to enforcing its published Service fee rules, Vendor Platform Service Fee bounds (0.5%, min ₦500 and max ₦1,800 per vendor sub-order), and the ₦3,500 checkout delivery cap, preserving immutable historical order and fee snapshots, maintaining transparent audit logs, and reviewing disputes impartially.',
+          'UrPlug commits to enforcing its published Service fee rules (Ready for Delivery: Customer 0.3% ₦500–₦1,200, Vendor 0.5% ₦500–₦1,800; Pre-order: Customer 1.5% ₦800–₦2,000, Vendor 0.5% ₦1,500–₦3,000), single-payment Nigerian delivery quotes, and 100% vendor-paid return delivery on approved returns, while preserving immutable historical order and fee snapshots.',
         ],
       },
       {

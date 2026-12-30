@@ -246,8 +246,8 @@ export function createOrderWarrantySnapshot(params: {
     returnPolicy30DaySnapshot: {
       mandatory30DayReturn: true,
       returnWindowDays: 30,
-      vendorFaultDeliveryRule: 'Vendor bears return delivery cost for vendor-responsible/inaccurate-listing returns.',
-      voluntaryGoodwillVendorSharePercent: 50,
+      vendorFaultDeliveryRule: 'Vendor bears 100% of return delivery costs for every approved return; customer pays ₦0.',
+      voluntaryGoodwillVendorSharePercent: 100,
       confirmedAt: vendor?.returnPolicyConfirmedAt ?? null,
     },
     warrantyClaimProcessSnapshot:
@@ -267,24 +267,26 @@ export interface ReturnPolicy30DayDetails {
 
 export const RETURN_POLICY_30_DAY_DETAILS: ReturnPolicy30DayDetails = {
   summary:
-    'Eligible for return within 30 days of verified physical delivery or collection across all UrPlug orders.',
+    'Eligible for return within 30 days of verified physical delivery or collection across all UrPlug orders. Vendors cover 100% of return delivery fees on every approved return.',
   eligibleSituations: [
     'Device arrived damaged or with an undisclosed hardware fault',
-    'Wrong model, storage capacity, colour, or condition grade delivered',
-    'Active iCloud/Google/MDM lock or missing advertised accessories',
-    'Voluntary goodwill return on eligible unmodified devices (return delivery cost split 50/50)',
+    'Wrong product, model, configuration, size, dimensions, storage, colour, or condition grade delivered',
+    'Specifications do not match the listing or items/accessories are missing',
+    'Active iCloud/Google/MDM lock or materially inaccurate condition disclosure',
+    'Pre-order could not be sourced or missed its permitted delivery window',
   ],
   returnConditions: [
     'Device must match the recorded IMEI/serial number and physical state at delivery',
     'Include all accessories and free gifts supplied in the order',
     'Remove all customer accounts (iCloud/Google) and screen passcodes before return handover',
+    'Customer change-of-mind requests for accurately described items are reviewed separately from listing-mismatch claims',
   ],
   howToRequest:
     'Go to My Orders, select your delivered order, tap Request Return or message inside Order Chat within 30 days of delivery, and attach clear photo or video evidence.',
   reviewAndResolution:
-    'The vendor reviews requests within 48 hours. Vendor-fault or inaccurate-listing returns qualify for 100% vendor-paid return delivery and a full refund upon inspection.',
+    'The vendor reviews requests within 48 hours. For every approved return, the vendor is responsible for 100% of the return delivery fee and the customer pays ₦0.',
   inspectionVsReturnNote:
-    'Separate from the 24-hour inspection window: the 24-hour window holds payment before vendor payout so you can check the device on arrival; the 30-day return policy governs eligible post-delivery returns.',
+    'Separate from the 24-hour inspection window: the 24-hour window begins only upon verified physical receipt confirmation so you can check the device on arrival; the 30-day return policy governs eligible post-delivery returns.',
 };
 
 export interface ListingWarrantyDisplay {

@@ -133,6 +133,12 @@ import {
 import { computeStarterPackAvailableStock } from '../utils/taxonomyAndCompatibility.ts';
 import { createInitialMarketplaceState } from '../data/marketplaceCatalog.ts';
 import { getBrandConfig } from './brandConfig.ts';
+import {
+  applyVendorManagedDeliveryToQuote,
+  loadVendorDeliveryProfilesMap,
+} from './deliveryPricingService.ts';
+import { resolveCanonicalCountry } from '../utils/countries.ts';
+import { normalizePreorderDeliveryWindow } from '../utils/preorderEngine.ts';
 
 export class HttpDomainError extends Error {
   status: number;
@@ -1656,6 +1662,8 @@ export async function executeAtomicCheckoutTx(params: {
     state: string;
     landmark?: string;
   };
+  destinationState?: string;
+  destinationCity?: string;
 }): Promise<{
   parentOrder: ParentOrderRecord;
   childOrders: Order[];
@@ -2223,24 +2231,77 @@ export async function executeAtomicCheckoutTx(params: {
       applyPromoCredits: params.applyPromoCredits,
     });
 
+    const rawEffectiveQuote = campaignEval.recalculatedQuote || baseQuoteForCampaigns;
+    const requestedDestState = String(
+      params.destinationState || params.deliveryAddress?.state || ''
+    ).trim();
+    const requestedDestCity = String(
+      params.destinationCity || params.deliveryAddress?.city || ''
+    ).trim();
+    const vendorIdsInCart = Array.from(
+      new Set((rawEffectiveQuote.vendorGroups || []).map((g: any) => String(g.vendorId)))
+    );
+    const deliveryProfilesMap =
+      params.deliveryMethod === 'usedright_delivery' && requestedDestState
+        ? await loadVendorDeliveryProfilesMap(vendorIdsInCart as string[])
+        : {};
+    const appliedDelivery = applyVendorManagedDeliveryToQuote({
+      quote: rawEffectiveQuote,
+      destinationState: requestedDestState || null,
+      destinationCity: requestedDestCity || null,
+      deliveryMethod: params.deliveryMethod,
+      profilesMap: deliveryProfilesMap,
+    });
     if (
-      params.expectedPayableNaira !== undefined &&
-      campaignEval.finalPayableNaira > params.expectedPayableNaira
+      params.deliveryMethod === 'usedright_delivery' &&
+      appliedDelivery.unavailableDestinations.length > 0
     ) {
       throw new HttpDomainError(
         409,
-        'Active campaign or promotional credit changed before payment confirmation; paid amount does not cover checkout total.'
+        `Delivery unavailable to ${appliedDelivery.destinationState || requestedDestState} for: ${appliedDelivery.unavailableDestinations.map((u) => u.vendorName).join(', ')}.`
+      );
+    }
+    if (
+      params.deliveryMethod === 'usedright_delivery' &&
+      appliedDelivery.unconfiguredPreorderVendors.length > 0
+    ) {
+      throw new HttpDomainError(
+        409,
+        `Nigerian dispatch location and delivery pricing are not configured for: ${appliedDelivery.unconfiguredPreorderVendors.map((u) => u.vendorName).join(', ')}.`
+      );
+    }
+    const effectiveQuote = appliedDelivery.quote;
+    const deliveryDeltaNaira =
+      Number(effectiveQuote.deliveryFeeTotal || 0) - Number(rawEffectiveQuote.deliveryFeeTotal || 0);
+    const authoritativePayableNaira = Math.max(
+      0,
+      Math.round(campaignEval.finalPayableNaira + deliveryDeltaNaira)
+    );
+
+    if (
+      params.expectedPayableNaira !== undefined &&
+      authoritativePayableNaira > params.expectedPayableNaira
+    ) {
+      throw new HttpDomainError(
+        409,
+        'Active campaign, delivery fee, or promotional credit changed before payment confirmation; paid amount does not cover checkout total.'
       );
     }
 
-    // 3b. Build multi-vendor order records using post-discount recalculated integer-kobo fee quote
+    // 3b. Build multi-vendor order records using authoritative delivery + post-discount fee quote
     const result = createMultiVendorOrdersFromCheckout(effectiveState, {
       ...params,
       customerVerifiedLegalNameSnapshot:
         params.customerVerifiedLegalNameSnapshot ?? undefined,
       starterPacks: hydratedStarterPacks,
-      precomputedQuote: campaignEval.recalculatedQuote || baseQuoteForCampaigns,
+      precomputedQuote: effectiveQuote,
     });
+
+    // Index authoritative delivery metadata per vendor/fulfillmentType for immutable order snapshots
+    const quoteGroupByKey = new Map<string, any>();
+    for (const grp of effectiveQuote.vendorGroups || []) {
+      quoteGroupByKey.set(`${grp.vendorId}::${grp.fulfillmentType || 'ready_stock'}`, grp);
+    }
 
     // 3c. Atomically lock combo component / free gift inventory items not already in cartItems
     for (const compReq of campaignEval.comboInventoryRequirements) {
@@ -2275,10 +2336,10 @@ export async function executeAtomicCheckoutTx(params: {
         .where(eq(listings.id, compReq.listingId));
     }
 
-    // 3d. Apply campaign totals to ParentOrder & vendor-funded-only deductions to ChildOrder/PaymentHold
+    // 3d. Apply campaign + authoritative delivery totals to ParentOrder & vendor-funded-only deductions to ChildOrder/PaymentHold
     result.parentOrder = {
       ...result.parentOrder,
-      totalPaid: campaignEval.finalPayableNaira,
+      totalPaid: authoritativePayableNaira,
       ...(campaignEval.campaignDiscountTotal > 0 ? { campaignDiscountTotal: campaignEval.campaignDiscountTotal } : {}),
       ...(campaignEval.freeDeliverySavingsTotal > 0 ? { freeDeliverySavingsTotal: campaignEval.freeDeliverySavingsTotal } : {}),
       ...(campaignEval.promoCreditsAppliedNaira > 0 ? { promoCreditsAppliedNaira: campaignEval.promoCreditsAppliedNaira } : {}),
@@ -2525,6 +2586,35 @@ export async function executeAtomicCheckoutTx(params: {
       const holdProcessingFee = Math.round(parentGatewayFeeTotal * childShareWeight);
       const threePartySplit = allocateThreePartyBachsFee(holdProcessingFee, activeParentSplit);
 
+      const fGroupId = `fg-${securedOrder.id}`;
+      const fType = securedOrder.fulfillmentType === 'preorder' ? 'preorder' : 'ready_stock';
+      const quoteGrp =
+        quoteGroupByKey.get(`${vendorId}::${fType}`) ||
+        quoteGroupByKey.get(`${vendorId}::ready_stock`) ||
+        null;
+      const rawPreorderMeta = ((securedOrder.listing as any)?.preorderMetaJson ||
+        (securedOrder.listing as any)?.preorderMeta ||
+        null) as Record<string, any> | null;
+      const resolvedSnapshotCountry =
+        fType === 'preorder'
+          ? resolveCanonicalCountry({
+              code:
+                quoteGrp?.sourcingCountryCode ||
+                (rawPreorderMeta?.sourcingCountryCode
+                  ? String(rawPreorderMeta.sourcingCountryCode)
+                  : null),
+              name:
+                quoteGrp?.sourcingCountry ||
+                (rawPreorderMeta?.sourcingCountry
+                  ? String(rawPreorderMeta.sourcingCountry)
+                  : null),
+            })
+          : null;
+      const snapshotDeliveryWindow =
+        fType === 'preorder'
+          ? quoteGrp?.estimatedDeliveryWindowSnapshot ||
+            normalizePreorderDeliveryWindow(rawPreorderMeta)
+          : null;
       const immutableOrderSnapshot: Record<string, unknown> = {
         capturedAt: new Date().toISOString(),
         listingId: securedOrder.listing.id,
@@ -2541,6 +2631,8 @@ export async function executeAtomicCheckoutTx(params: {
         itemPrice: Math.round(securedOrder.itemPrice),
         eligibleSubtotalNaira: Math.round(securedOrder.eligibleSubtotalNaira ?? securedOrder.itemPrice),
         deliveryFee: Math.round(securedOrder.deliveryFee ?? 0),
+        deliveryFeePaid: true,
+        deliveryIncludedInSinglePayment: true,
         customerFee: Math.round(
           securedOrder.customer_platform_service_fee ?? securedOrder.buyerServiceCharge ?? 0
         ),
@@ -2549,10 +2641,33 @@ export async function executeAtomicCheckoutTx(params: {
         warrantyDays: securedOrder.listing.warrantyDays,
         allocatedUnitIds: allocatedIds,
         feeConfigVersion: securedOrder.feeConfigVersion || result.parentOrder.feeConfigVersion,
+        dispatchLocationLabel: quoteGrp?.dispatchLocationLabel || null,
+        destinationState:
+          quoteGrp?.destinationState ||
+          appliedDelivery.destinationState ||
+          requestedDestState ||
+          null,
+        destinationCity: requestedDestCity || null,
+        deliveryPricingMode: quoteGrp?.deliveryPricingMode || appliedDelivery.deliveryPricingMode,
+        deliveryProfileVersion: quoteGrp?.deliveryProfileVersion ?? null,
+        ...(fType === 'preorder'
+          ? {
+              sourcingCountry:
+                resolvedSnapshotCountry?.name ||
+                quoteGrp?.sourcingCountry ||
+                rawPreorderMeta?.sourcingCountry ||
+                null,
+              sourcingCountryCode:
+                resolvedSnapshotCountry?.code ||
+                quoteGrp?.sourcingCountryCode ||
+                rawPreorderMeta?.sourcingCountryCode ||
+                null,
+              estimatedDeliveryWindow: snapshotDeliveryWindow,
+              estimatedDeliveryLabel:
+                snapshotDeliveryWindow?.label || securedOrder.estimatedDelivery || null,
+            }
+          : {}),
       };
-
-      const fGroupId = `fg-${securedOrder.id}`;
-      const fType = securedOrder.fulfillmentType === 'preorder' ? 'preorder' : 'ready_stock';
       const estStart = securedOrder.estimatedDeliveryStart
         ? new Date(securedOrder.estimatedDeliveryStart)
         : null;
@@ -2679,6 +2794,29 @@ export async function executeAtomicCheckoutTx(params: {
           ...safeOrderPayload,
           fulfillmentGroupId: fGroupId,
           fulfillmentType: fType,
+          orderSnapshot: {
+            ...immutableOrderSnapshot,
+            fulfillmentType: fType,
+            fulfillmentGroupId: fGroupId,
+          },
+          ...(fType === 'preorder'
+            ? {
+                sourcingCountry:
+                  resolvedSnapshotCountry?.name ||
+                  quoteGrp?.sourcingCountry ||
+                  rawPreorderMeta?.sourcingCountry ||
+                  null,
+                sourcingCountryCode:
+                  resolvedSnapshotCountry?.code ||
+                  quoteGrp?.sourcingCountryCode ||
+                  rawPreorderMeta?.sourcingCountryCode ||
+                  null,
+                estimatedDeliveryWindowSnapshot: snapshotDeliveryWindow,
+              }
+            : {}),
+          dispatchLocationLabel: quoteGrp?.dispatchLocationLabel || null,
+          deliveryFeePaid: true,
+          deliveryIncludedInSinglePayment: true,
         } as unknown as Record<string, unknown>,
       });
 
@@ -2738,7 +2876,41 @@ export async function executeAtomicCheckoutTx(params: {
 
       const vendorAcctId = vendorClearingAccountId(vendorId);
       const captureAmt = Math.round(securedOrder.totalAmount);
+      const deliveryAllocAmt = Math.max(0, Math.round(securedOrder.deliveryFee ?? 0));
+      const hasSeparateDeliveryAlloc = deliveryAllocAmt > 0 && deliveryAllocAmt < captureAmt;
+      const productProceedsAmt = hasSeparateDeliveryAlloc
+        ? captureAmt - deliveryAllocAmt
+        : captureAmt;
       if (captureAmt > 0) {
+        const captureCreditLines = hasSeparateDeliveryAlloc
+          ? [
+              {
+                id: `le-ord-${securedOrder.id}`,
+                accountId: vendorAcctId,
+                entryType: 'credit' as const,
+                category: 'order_capture',
+                amountNaira: productProceedsAmt,
+                description: `Product proceeds captured for ${securedOrder.orderNumber}`,
+              },
+              {
+                id: `le-ord-del-${securedOrder.id}`,
+                accountId: vendorAcctId,
+                entryType: 'credit' as const,
+                category: 'delivery_fee_allocation',
+                amountNaira: deliveryAllocAmt,
+                description: `Nigerian last-mile delivery fee allocation (paid once at checkout) for ${securedOrder.orderNumber}`,
+              },
+            ]
+          : [
+              {
+                id: `le-ord-${securedOrder.id}`,
+                accountId: vendorAcctId,
+                entryType: 'credit' as const,
+                category: 'order_capture',
+                amountNaira: captureAmt,
+                description: `Order payment captured for ${securedOrder.orderNumber}`,
+              },
+            ];
         await postBalancedJournalTx(tx, {
           journalId: `jrn-ord-${securedOrder.id}`,
           transactionRef: params.paymentProviderRef,
@@ -2751,6 +2923,11 @@ export async function executeAtomicCheckoutTx(params: {
             vendorId,
             customerFee: securedOrder.customer_platform_service_fee ?? 0,
             vendorFee: securedOrder.vendor_platform_service_fee ?? 0,
+            productProceedsNaira: productProceedsAmt,
+            deliveryFeeAllocationNaira: hasSeparateDeliveryAlloc ? deliveryAllocAmt : 0,
+            deliveryFeeRecipient: securedOrder.deliveryProvider || 'vendor_managed',
+            deliveryFeePaid: true,
+            singlePaymentCheckout: true,
           },
           lines: [
             {
@@ -2761,14 +2938,7 @@ export async function executeAtomicCheckoutTx(params: {
               amountNaira: captureAmt,
               description: `Gateway clearing debit for ${securedOrder.orderNumber}`,
             },
-            {
-              id: `le-ord-${securedOrder.id}`,
-              accountId: vendorAcctId,
-              entryType: 'credit',
-              category: 'order_capture',
-              amountNaira: captureAmt,
-              description: `Order payment captured for ${securedOrder.orderNumber}`,
-            },
+            ...captureCreditLines,
           ],
         });
       }

@@ -11,6 +11,7 @@ import {
   formatCustomerConditionLabel,
 } from './deviceSpecs';
 import {
+  normalizePreorderDeliveryWindow,
   PREORDER_SOURCING_STATUS_LABELS,
   type PreorderPhotoKind,
   type PreorderSourcingStatus,
@@ -415,14 +416,16 @@ export function getQuickViewFulfilmentInfo(
     const isNotYetInspected = sourcingStatus !== 'arrived_vendor_warehouse';
     const sourcingCountry = cleanText(meta.sourcingCountry || meta.sourcingRegion);
 
-    const minDays = Number(meta.estimatedDeliveryDaysMin ?? meta.sourcingDaysMin);
-    const maxDays = Number(meta.estimatedDeliveryDaysMax ?? meta.sourcingDaysMax);
-    const deliveryEstimateLabel =
-      Number.isFinite(minDays) && Number.isFinite(maxDays) && minDays > 0 && maxDays >= minDays
-        ? `Est. ${Math.round(minDays)}–${Math.round(maxDays)} days`
-        : Number.isFinite(minDays) && minDays > 0
-        ? `Est. ${Math.round(minDays)}+ days`
-        : null;
+    const normalizedWin = normalizePreorderDeliveryWindow(meta);
+    const deliveryEstimateLabel = normalizedWin
+      ? `Est. ${normalizedWin.min === normalizedWin.max ? normalizedWin.min : `${normalizedWin.min}–${normalizedWin.max}`} ${
+          normalizedWin.min === 1 && normalizedWin.max === 1
+            ? normalizedWin.unit === 'weeks'
+              ? 'week'
+              : 'day'
+            : normalizedWin.unit
+        }`
+      : null;
 
     const rawPhotoKind = cleanText(meta.photoKind);
     const { kind: photoKind, label: photoKindLabel } = formatPhotoKindLabel(

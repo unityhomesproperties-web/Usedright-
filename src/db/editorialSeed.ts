@@ -123,7 +123,7 @@ interface SeedArticleInput {
   citations: Array<{ label: string; url: string }>;
 }
 
-const ARTICLES_SEED: SeedArticleInput[] = [
+export const ARTICLES_SEED: SeedArticleInput[] = [
   {
     id: 'art-iphone-region-codes',
     slug: 'iphone-region-codes-explained-lla-ba-zpa-cha-nigeria',
@@ -701,17 +701,23 @@ const ARTICLES_SEED: SeedArticleInput[] = [
       <p>Every storefront carrying the UrPlug Verified badge has completed identity and business documentation checks (including CAC registration verification and representative identity screening). Verification confirms who is operating the store—it does not mean UrPlug physically handles every item before dispatch, which is why unit condition disclosures and your 24-hour inspection window remain essential.</p>
       <h2>Transparent, Itemized Fees—No Hidden Multipliers</h2>
       <ul>
-        <li><strong>Customer Service Fee:</strong> A single transparent Service fee is applied once per parent checkout order based on your post-discount eligible merchandise subtotal, supporting buyer protection, order tracking, and verification workflows. Delivery fees are always excluded.</li>
-        <li><strong>Vendor Platform Service Fee:</strong> Merchants pay <strong>0.5%</strong> of eligible product value per vendor sub-order (<strong>₦500 minimum</strong>, strictly capped at <strong>₦1,800 maximum</strong> per vendor sub-order).</li>
-        <li><strong>Checkout Delivery Cap:</strong> Even when ordering from multiple stores, customer delivery charges are capped at <strong>₦3,500</strong> per checkout.</li>
+        <li><strong>Customer Service Fee:</strong> Ready for Delivery orders apply <strong>0.3%</strong> (<strong>₦500 min, ₦1,200 max</strong>); Pre-order orders apply <strong>1.5%</strong> (<strong>₦800 min, ₦2,000 max</strong>), calculated on eligible post-discount merchandise subtotal (delivery excluded).</li>
+        <li><strong>Vendor Platform Service Fee (Ready for Delivery — 2026.4):</strong> <strong>0.5%</strong> of eligible product value per sub-order (<strong>₦500 minimum</strong>, capped at <strong>₦1,800 maximum</strong>).</li>
+        <li><strong>Vendor Platform Service Fee (Pre-order — preorder-2026.2):</strong> <strong>0.5%</strong> of eligible product value per preorder sub-order (<strong>₦1,500 minimum</strong>, absolute maximum <strong>₦3,000</strong>).</li>
+        <li><strong>Hybrid Vendors:</strong> Fee schedules follow the fulfilment model of each product line—never the vendor’s account label.</li>
+        <li><strong>One Complete Checkout Payment:</strong> Nigerian domestic delivery is calculated once from the vendor’s Nigerian dispatch hub and shown before you pay—no surprise second delivery fee.</li>
       </ul>
       <h2>Warranty and 30-Day Return Eligibility</h2>
-      <p>Listings display the exact vendor hardware warranty duration (0, 3, 6, or 12 months—for example, 3 months where offered by the merchant) alongside UrPlug’s mandatory 30-day eligible return commitment for undisclosed faults or mismatched deliveries.</p>
+      <p>Listings display the exact vendor hardware warranty duration (0, 3, 6, or 12 months) alongside UrPlug’s mandatory 30-day eligible return commitment. For every approved return, the vendor pays <strong>100%</strong> of return delivery and the customer pays <strong>₦0</strong>.</p>
     `,
     faqs: [
       {
-        question: 'If I buy from two different vendors in one cart, do I pay multiple customer Service fees?',
-        answer: 'No. Your Service fee is calculated once across your entire checkout order, and the ₦3,500 delivery cap also applies once per checkout.',
+        question: 'If I buy both a Ready for Delivery item and a Pre-order item, which vendor fee applies?',
+        answer: 'Each product line is priced strictly by its own fulfilment model: Ready for Delivery uses 0.5% (₦500–₦1,800) and Pre-order uses 0.5% (₦1,500–₦3,000).',
+      },
+      {
+        question: 'Are Bachs payment processing fees the same as UrPlug service fees?',
+        answer: 'No. Third-party payment processing fees are tracked separately from UrPlug platform service fees and may not be returned on refunds.',
       },
     ],
     citations: [
@@ -807,21 +813,377 @@ const ARTICLES_SEED: SeedArticleInput[] = [
     publishedDaysAgo: 0,
     rawHtml: `
       <h2>Ready Stock vs Preorder Sourcing</h2>
-      <p><strong>Ready Stock</strong> items are physically held in Nigeria for prompt dispatch. <strong>Preorder</strong> listings are sourced from approved local or international suppliers and clearly state whether the unit is <em>not yet ordered</em>, <em>already ordered</em>, <em>in international transit</em>, or <em>clearing customs</em>.</p>
-      <h2>12-Step Milestone Tracking & Evidence</h2>
+      <p><strong>Ready for Delivery</strong> items are physically held in Nigeria for prompt dispatch. <strong>Pre-order</strong> listings are sourced from approved international partners and clearly display the <strong>Sourcing Country</strong>, <strong>overall estimated delivery window</strong>, and current sourcing status (<em>not yet ordered</em>, <em>already ordered</em>, <em>in international transit</em>, or <em>clearing customs</em>).</p>
+      <h2>One Complete Payment at Checkout</h2>
+      <p>You pay the product price, applicable customer service fee (1.5%, ₦800–₦2,000 for Pre-order), and Nigerian domestic delivery fee once at checkout. Vendors cannot request a surprise second domestic delivery fee after the item arrives in Nigeria.</p>
+      <h2>12-Step Milestone Tracking &amp; Evidence</h2>
       <p>Preorder-enabled vendors must record evidence-backed milestones (supplier purchase confirmation, international transit tracking, hub arrival, and actual-unit QC photos before domestic dispatch). Delivery windows are honest estimates rather than absolute guarantees.</p>
-      <h2>When Your 24-Hour Inspection Starts</h2>
-      <p>Just like Ready Stock orders, your <strong>24-hour inspection window begins strictly after verified physical delivery in Nigeria</strong> using your one-time Delivery Verification PIN — never when you place or pay for the preorder.</p>
+      <h2>24-Hour Inspection &amp; ₦0 Customer Return Delivery</h2>
+      <p>Your <strong>24-hour inspection window begins strictly after verified physical delivery in Nigeria</strong> using your one-time Delivery Verification PIN — never when you place or pay for the preorder. For every approved return within 30 days, the vendor pays 100% of return delivery and you pay ₦0.</p>
     `,
     faqs: [
       {
-        question: 'Can a vendor change an order with unlimited delays?',
+        question: 'Can a vendor delay an order indefinitely?',
         answer: 'No. Vendors are limited to 2 documented delay extensions before Operations review or cancellation/refund eligibility is triggered.',
       },
     ],
     citations: [
       { label: 'UrPlug Customer Preorder Policy', url: '/policies/customer-preorder-policy' },
     ],
+  },
+  {
+    id: 'art-ready-for-delivery-vs-preorder',
+    slug: 'ready-for-delivery-vs-preorder-which-should-you-buy',
+    title: 'Ready for Delivery vs Pre-order: Which Option Fits Your Purchase?',
+    subtitle: 'Comparing dispatch speed, sourcing transparency, service fees, and timelines across both UrPlug fulfilment models.',
+    excerpt: 'Know when to choose in-stock Nigerian devices versus international pre-order sourcing before you check out.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Ready for Delivery vs Pre-order comparison guide',
+    seoTitle: 'Ready for Delivery vs Pre-order on UrPlug | Buyer Guide',
+    metaDescription: 'Compare dispatch timing, sourcing disclosures, customer fees, and return protection between Ready for Delivery and Pre-order items on UrPlug.',
+    tags: ['Ready for Delivery', 'Preorder', 'Comparison', 'Buyer Guide'],
+    relatedCategorySlugs: ['phones', 'laptops', 'gaming'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Speed vs Selection</h2>
+      <p><strong>Ready for Delivery</strong> products are already in Nigeria and ready for local or interstate dispatch. <strong>Pre-order</strong> listings let you request specific configurations sourced outside Nigeria, with an overall estimated delivery window disclosed up front.</p>
+      <h2>How Fees Compare</h2>
+      <ul>
+        <li><strong>Ready for Delivery Customer Fee:</strong> 0.3% (₦500 min, ₦1,200 max).</li>
+        <li><strong>Pre-order Customer Fee:</strong> 1.5% (₦800 min, ₦2,000 max).</li>
+      </ul>
+      <p>In both models, you pay once at checkout and your 24-hour inspection timer starts only after verified physical delivery in Nigeria.</p>
+    `,
+    faqs: [],
+    citations: [{ label: 'UrPlug Policies', url: '/policies/customer-terms-and-conditions' }],
+  },
+  {
+    id: 'art-how-to-buy-preorder-safely',
+    slug: 'how-to-buy-a-preorder-gadget-safely-on-urplug',
+    title: 'How to Buy a Pre-order Gadget Safely on UrPlug',
+    subtitle: 'A step-by-step checklist from checking the Sourcing Country to entering your Delivery Verification PIN.',
+    excerpt: 'Follow these practical checks before paying for a pre-order phone, laptop, tablet, or camera.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'How to buy pre-order gadgets safely',
+    seoTitle: 'How to Buy Pre-order Gadgets Safely | UrPlug',
+    metaDescription: 'Step-by-step checklist for safely buying pre-order electronics in Nigeria with transparent checkout totals and verified receipt protection.',
+    tags: ['Preorder', 'Safety', 'Checklist'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Before You Pay</h2>
+      <ul>
+        <li>Check the <strong>Sourcing Country</strong> and the overall <strong>Estimated Delivery Window</strong>.</li>
+        <li>Review the expected condition grade, image type label (Actual Unit vs Representative), and delay disclosure.</li>
+        <li>Confirm the full checkout total includes product subtotal, service fee, and Nigerian domestic delivery fee.</li>
+      </ul>
+      <h2>After You Pay</h2>
+      <p>Track sourcing updates and actual-unit QC photos inside Order Details. Never share your Delivery Verification PIN until the package is physically in your hands.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-what-sourcing-country-means',
+    slug: 'what-sourcing-country-means-for-preorder-electronics',
+    title: 'What “Sourcing Country” Means on Pre-order Listings',
+    subtitle: 'Why international sourcing origin is kept separate from Nigerian domestic dispatch locations.',
+    excerpt: 'Understand what China, USA, UK, Japan, UAE, and other sourcing countries mean—and how Nigerian last-mile delivery works.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Sourcing country explained',
+    seoTitle: 'What Sourcing Country Means on UrPlug Pre-orders',
+    metaDescription: 'Learn why Sourcing Country identifies where a pre-order originates internationally and stays separate from your Nigerian domestic dispatch quote.',
+    tags: ['Sourcing Country', 'Preorder', 'Nigeria'],
+    relatedCategorySlugs: ['phones', 'laptops', 'cameras'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Two Distinct Locations</h2>
+      <p><strong>Sourcing Country</strong> tells you where the vendor sources the device internationally before bringing it to Nigeria. It is <strong>not</strong> your Nigerian domestic shipping origin.</p>
+      <h2>How Domestic Delivery Is Calculated</h2>
+      <p>Once the device clears arrival in Nigeria, final last-mile delivery is dispatched from the vendor’s configured Nigerian dispatch location—priced once up front at checkout.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-estimated-delivery-window-guide',
+    slug: 'understanding-estimated-delivery-windows-for-preorders',
+    title: 'Understanding Estimated Delivery Windows for Pre-orders',
+    subtitle: 'One clear overall window instead of confusing split sourcing and shipping clocks.',
+    excerpt: 'Learn how to read estimated delivery windows in days or weeks and what happens if freight or customs causes a delay.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Estimated delivery windows guide',
+    seoTitle: 'Pre-order Estimated Delivery Windows Explained | UrPlug',
+    metaDescription: 'Understand how overall estimated delivery windows work on UrPlug pre-orders and your protections when delays occur.',
+    tags: ['Delivery Window', 'Preorder', 'Timelines'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>One Honest Overall Estimate</h2>
+      <p>Every pre-order displays a single overall estimated delivery window (e.g., 10–17 days or 2–3 weeks) covering the wait from order placement to delivery in Nigeria. It is an estimate—not an absolute guarantee—because international transit and customs clearance can vary.</p>
+      <h2>Delay Limits</h2>
+      <p>Vendors can submit up to 2 documented delay revisions before UrPlug Operations reviews the order for resolution or cancellation/refund eligibility.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-nigerian-domestic-delivery-fees-explained',
+    slug: 'how-nigerian-domestic-delivery-fees-work-at-checkout',
+    title: 'How Nigerian Domestic Delivery Fees Work at Checkout',
+    subtitle: 'Same-state and interstate quotes powered by verified vendor dispatch hubs.',
+    excerpt: 'See how domestic delivery is calculated before payment—and why checkout stops if a vendor has not configured delivery rules.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Nigerian domestic delivery fees guide',
+    seoTitle: 'How Nigerian Delivery Fees Work on UrPlug',
+    metaDescription: 'Understand vendor dispatch hubs, delivery zones, one-payment checkout protection, and why checkout blocks unquoted destinations.',
+    tags: ['Delivery', 'Nigeria', 'Checkout'],
+    relatedCategorySlugs: ['phones', 'laptops', 'accessories'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Single Checkout Quote</h2>
+      <p>UrPlug calculates Nigerian domestic delivery from the vendor’s configured Nigerian dispatch location, active zone/distance rules, and your delivery address. If a valid quote cannot be calculated, checkout is paused with a clear message instead of charging a guess.</p>
+      <h2>No Surprise Second Fee</h2>
+      <p>For pre-orders, international freight and customs are built into the listed price. You pay Nigerian domestic last-mile delivery once at checkout.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-full-cost-before-payment',
+    slug: 'understanding-your-full-cost-before-paying-on-urplug',
+    title: 'Understanding Your Full Cost Before You Pay',
+    subtitle: 'Every Naira explained: product subtotal, customer service fee, delivery fee, and payment total.',
+    excerpt: 'A quick breakdown of the four line items shown at checkout so there are zero hidden charges.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Full checkout cost breakdown',
+    seoTitle: 'Full Checkout Cost Breakdown | UrPlug',
+    metaDescription: 'See every fee included in your UrPlug checkout total before paying, including service fees, domestic delivery, and receipt snapshots.',
+    tags: ['Fees', 'Transparency', 'Checkout'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>What Appears Before Payment</h2>
+      <ul>
+        <li><strong>Product Subtotal:</strong> Exact item price(s) at checkout.</li>
+        <li><strong>Service Fee:</strong> Ready for Delivery 0.3% (₦500–₦1,200) or Pre-order 1.5% (₦800–₦2,000), calculated excluding delivery.</li>
+        <li><strong>Nigerian Domestic Delivery Fee:</strong> Calculated from the vendor’s Nigerian dispatch hub (or ₦0 for In-Store Pickup).</li>
+      </ul>
+      <p>Once you pay, UrPlug saves an immutable snapshot so historical receipts never change when future fee schedules are updated.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-return-policy-mismatch-guide',
+    slug: 'returns-for-wrong-product-spec-mismatch-or-condition-issues',
+    title: 'Returns for Wrong Product, Spec Mismatch, or Condition Issues',
+    subtitle: 'What qualifies for an eligible 30-day return when the delivered device does not match the listing.',
+    excerpt: 'From wrong storage capacity to inaccurate cosmetic grade or missing accessories, here is how to file an evidence-backed return.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Returns for spec mismatch or wrong product',
+    seoTitle: 'Returns for Wrong Item or Spec Mismatch | UrPlug',
+    metaDescription: 'Learn which mismatch, size, model, condition, defect, and preorder delay reasons qualify under UrPlug’s 30-day return policy.',
+    tags: ['Returns', 'Refunds', 'Buyer Protection'],
+    relatedCategorySlugs: ['phones', 'laptops', 'accessories'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Eligible Return Reasons</h2>
+      <p>You can submit an evidence-backed return within 30 days of verified delivery for: wrong product, specification mismatch, incorrect size or dimensions, wrong model or configuration, inaccurate condition grade, missing items/accessories, defective or damaged hardware, or delayed/unfulfilled pre-orders.</p>
+      <h2>Inspection &amp; Payout Hold</h2>
+      <p>Opening a return pauses vendor settlement release immediately while your photos and order snapshot are reviewed.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-who-pays-return-delivery',
+    slug: 'who-pays-for-return-delivery-on-urplug',
+    title: 'Who Pays for Return Delivery on UrPlug?',
+    subtitle: 'One simple rule: for every approved return, the vendor pays 100% and the customer pays ₦0.',
+    excerpt: 'No complicated splits—learn how return delivery costs work and how they stay separate from original delivery charges.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Who pays return delivery on UrPlug',
+    seoTitle: 'Who Pays Return Delivery on UrPlug? | Returns Guide',
+    metaDescription: 'For every approved return on UrPlug, the vendor pays 100% of return delivery and the customer pays ₦0.',
+    tags: ['Returns', 'Delivery', 'Policy'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>₦0 Customer Return Delivery on Approved Returns</h2>
+      <p>Whenever a return is approved on UrPlug—including wrong item, spec mismatch, wrong size/model, inaccurate condition, defect, missing items, unfulfilled pre-order, or an approved goodwill return—the <strong>vendor pays 100% of the return delivery fee</strong> and the <strong>customer pays ₦0</strong>.</p>
+      <h2>Tracked Separately</h2>
+      <p>Return delivery charges are recorded separately from the original Nigerian domestic delivery fee paid at checkout for full accounting clarity.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-condition-grades-and-warranties',
+    slug: 'understanding-device-condition-grades-and-warranties',
+    title: 'Understanding Device Condition Grades and Warranties',
+    subtitle: 'Keeping cosmetic appearance strictly separate from hardware functionality and warranty length.',
+    excerpt: 'How Excellent, Very Good, and Good grades work alongside battery disclosures and vendor hardware warranties.',
+    categoryId: 'ecat-smartphones',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Device condition grades and warranties',
+    seoTitle: 'Condition Grades & Warranties Explained | UrPlug',
+    metaDescription: 'Understand UrPlug cosmetic grades (Excellent, Very Good, Good), defect alerts, and vendor warranty coverage before buying.',
+    tags: ['Condition Grades', 'Warranty', 'Foreign-Used'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Cosmetic Appearance vs Functional Status</h2>
+      <p>UrPlug separates physical appearance (<strong>Excellent / Grade A</strong>, <strong>Very Good / Grade B</strong>, <strong>Good / Grade C</strong>) from functional checks (Working, Not working, Not tested). Any known limitation is called out directly on the listing.</p>
+      <h2>Vendor Warranties</h2>
+      <p>Every listing displays its vendor hardware warranty period starting on verified delivery date. Warranties never waive your mandatory Nigerian consumer rights.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-track-and-manage-preorder',
+    slug: 'how-to-track-and-manage-your-preorder',
+    title: 'How to Track and Manage Your Pre-order',
+    subtitle: 'From supplier confirmation and international transit to Nigerian hub QC photos and final handover.',
+    excerpt: 'Follow every stage of your pre-order in real time and communicate inside Transaction Chat.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'How to track your pre-order',
+    seoTitle: 'How to Track & Manage Your Pre-order | UrPlug',
+    metaDescription: 'Track pre-order milestones, review actual-unit QC photos, message your vendor safely, and confirm delivery with your PIN.',
+    tags: ['Order Tracking', 'Preorder', 'Support'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Inside Your Order Details</h2>
+      <p>Open <strong>Orders</strong> in your profile to view timestamped sourcing updates, courier tracking details, actual-unit QC photos, and Order Chat. Keep all communication and receipts on UrPlug so your order stays protected.</p>
+      <h2>Final Handover</h2>
+      <p>Share your one-time Delivery Verification PIN only after receiving your parcel. That action starts your 24-hour inspection period.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-vendor-guide-to-preorders',
+    slug: 'vendor-guide-to-selling-preorders-on-urplug',
+    title: 'Vendor Guide to Selling Pre-orders on UrPlug',
+    subtitle: 'Approval requirements, honest sourcing disclosures, one-payment pricing, and milestone evidence.',
+    excerpt: 'What Nigerian and international vendors must configure before listing pre-order electronics on UrPlug.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Vendor guide to selling pre-orders',
+    seoTitle: 'Vendor Guide to Pre-orders | UrPlug Seller Docs',
+    metaDescription: 'Learn vendor eligibility, sourcing country selection, estimated delivery windows, and QC evidence rules for UrPlug pre-orders.',
+    tags: ['Vendors', 'Preorder', 'Onboarding'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Getting Enabled</h2>
+      <p>Set your operating model to <strong>Preorder Sourcing</strong> or <strong>Hybrid</strong>, accept the Vendor Preorder Agreement, and receive Admin enablement before publishing pre-order listings.</p>
+      <h2>Listing Requirements</h2>
+      <ul>
+        <li>Select the accurate <strong>Sourcing Country</strong> (kept separate from your Nigerian dispatch location).</li>
+        <li>Set one realistic overall <strong>Estimated Delivery Window</strong> (days or weeks).</li>
+        <li>Build international sourcing, freight, and customs into your listed price—never charge a second domestic delivery fee after arrival.</li>
+      </ul>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-vendor-service-fees-explained',
+    slug: 'vendor-service-fees-ready-for-delivery-vs-preorder',
+    title: 'Vendor Service Fees Explained: Ready for Delivery vs Pre-order',
+    subtitle: 'Exact rates, minimums, hard caps, and how hybrid vendors are charged per product line.',
+    excerpt: 'Understand UrPlug’s two separate vendor fee schedules and how third-party Bachs processing fees are accounted separately.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Vendor service fees explained',
+    seoTitle: 'UrPlug Vendor Service Fees: R4D vs Pre-order',
+    metaDescription: 'Compare UrPlug Vendor Service Fees: Ready for Delivery 0.5% (₦500–₦1,800) and Pre-order 0.5% (₦1,500–₦3,000 cap).',
+    tags: ['Vendors', 'Service Fees', 'Pricing'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Two Separate Schedules</h2>
+      <ul>
+        <li><strong>Ready for Delivery (2026.4):</strong> 0.5%, minimum <strong>₦500</strong>, maximum <strong>₦1,800</strong> per sub-order.</li>
+        <li><strong>Pre-order (preorder-2026.2):</strong> 0.5%, minimum <strong>₦1,500</strong>, absolute maximum <strong>₦3,000</strong> per preorder sub-order.</li>
+      </ul>
+      <h2>Hybrid Vendors &amp; Historical Orders</h2>
+      <p>Hybrid storefronts are billed strictly by each order line’s fulfilment model. Completed historical transactions keep their original applied fee schedule snapshot and are never recalculated. Bachs payment processing fees are tracked separately.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-vendor-configure-nigerian-dispatch',
+    slug: 'how-vendors-configure-nigerian-dispatch-for-preorders',
+    title: 'How Vendors Configure Nigerian Dispatch for Pre-order & Ready Stock',
+    subtitle: 'Setting up your dispatch hub, destination zones, and shipping rules so buyers can check out smoothly.',
+    excerpt: 'Avoid blocked checkouts by maintaining an accurate Nigerian dispatch location and active domestic delivery pricing.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Configure Nigerian dispatch location',
+    seoTitle: 'Configure Nigerian Dispatch Location | UrPlug Vendors',
+    metaDescription: 'Set up your Nigerian dispatch hub and domestic delivery zones on UrPlug so customers receive accurate one-payment quotes.',
+    tags: ['Vendors', 'Delivery', 'Setup'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Why Dispatch Configuration Is Mandatory</h2>
+      <p>UrPlug prices final Nigerian last-mile delivery from your configured Nigerian dispatch location—even for pre-orders sourced abroad. If a customer’s state or area lacks an active quote rule, checkout is blocked rather than charging an inaccurate fee.</p>
+      <h2>Checklist</h2>
+      <p>Open <strong>Vendor Dashboard → Delivery &amp; Pickup</strong>, verify your Nigerian dispatch state/LGA, confirm active zones/fees, and test sample destinations before publishing listings.</p>
+    `,
+    faqs: [],
+    citations: [],
+  },
+  {
+    id: 'art-delayed-or-unfulfilled-preorders',
+    slug: 'what-happens-if-a-preorder-is-delayed-or-unfulfilled',
+    title: 'What Happens If a Pre-order Is Delayed or Cannot Be Fulfilled?',
+    subtitle: 'Extension limits, failure-to-source rules, refunds, and 100% vendor-paid return delivery.',
+    excerpt: 'Clear rules protecting buyers when international sourcing delays occur or an item cannot be supplied as advertised.',
+    categoryId: 'ecat-protection',
+    featuredImage: '/assets/urplug-icon-192.png',
+    featuredImageAlt: 'Delayed or unfulfilled pre-orders guide',
+    seoTitle: 'Delayed or Unfulfilled Pre-orders | UrPlug Policy',
+    metaDescription: 'Learn what happens when a pre-order passes two vendor delay extensions or cannot be fulfilled as specified.',
+    tags: ['Preorder', 'Delays', 'Refunds'],
+    relatedCategorySlugs: ['phones', 'laptops'],
+    relatedListingIds: [],
+    publishedDaysAgo: 0,
+    rawHtml: `
+      <h2>Extension Limit</h2>
+      <p>Pre-order vendors may submit up to <strong>2 documented delay extensions</strong> with honest reasons and updated delivery estimates. Further delays trigger UrPlug Operations review and buyer cancellation/refund eligibility.</p>
+      <h2>Failure to Source &amp; Approved Returns</h2>
+      <p>If a vendor cannot supply the exact product, spec, and condition ordered, unapproved substitutions are prohibited. Refunds go through UrPlug approval controls, and approved returns carry <strong>100% vendor-paid return delivery</strong> (₦0 customer).</p>
+    `,
+    faqs: [],
+    citations: [],
   },
 ];
 
@@ -874,7 +1236,8 @@ export async function ensureEditorialSeeded(): Promise<void> {
         existingRow.updatedByUid === 'system' &&
         (existingRow.featuredImage !== item.featuredImage ||
           Boolean(existingRow.isFeatured) !== Boolean(item.isFeatured) ||
-          item.id === 'art-verified-vendors-and-fees-explained');
+          item.id === 'art-verified-vendors-and-fees-explained' ||
+          item.id === 'art-understanding-urplug-preorders');
       if (needsSystemSync) {
         await db
           .update(articles)

@@ -101,22 +101,29 @@ test('search abbreviation expansion resolves common Nigerian buyer queries', () 
   assert.ok(r3.expandedTerms.some((t) => t.includes('macbook pro m2')));
 });
 
-test('preorder fee policy stays inactive and enforces bounds accurately in preview', () => {
+test('preorder fee policy enforces approved ₦1,500–₦3,000 vendor bounds and keeps draft preview inactive', () => {
   assert.equal(PROPOSED_PREORDER_FEE_CONFIG.active, false);
   assert.equal(PROPOSED_PREORDER_FEE_CONFIG.approvalStatus, 'pending_approval');
 
   const low = estimatePreorderProposedFees(20_000);
-  assert.equal(low.isInactivePreview, true);
+  assert.equal(low.isInactivePreview, false);
   assert.equal(low.customerFeeNaira, 800);
-  assert.equal(low.vendorFeeNaira, 1000);
+  assert.equal(low.vendorFeeNaira, 1500);
 
   const mid = estimatePreorderProposedFees(100_000);
+  assert.equal(mid.isInactivePreview, false);
   assert.equal(mid.customerFeeNaira, 1500);
-  assert.equal(mid.vendorFeeNaira, 1000);
+  assert.equal(mid.vendorFeeNaira, 1500);
 
   const high = estimatePreorderProposedFees(1_000_000);
+  assert.equal(high.isInactivePreview, false);
   assert.equal(high.customerFeeNaira, 2000);
   assert.equal(high.vendorFeeNaira, 3000);
+
+  const draftPreview = estimatePreorderProposedFees(20_000, PROPOSED_PREORDER_FEE_CONFIG);
+  assert.equal(draftPreview.isInactivePreview, true);
+  assert.equal(draftPreview.customerFeeNaira, 800);
+  assert.equal(draftPreview.vendorFeeNaira, 1500);
 });
 
 test('preorder permission, milestone evidence, delay limits, and mixed cart separation', () => {

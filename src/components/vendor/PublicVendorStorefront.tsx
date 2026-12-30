@@ -635,7 +635,7 @@ export const PublicVendorStorefront: React.FC<PublicVendorStorefrontProps> = ({
             <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-1">
               <span className="font-semibold text-[#211B2B] block">30-Day Returns</span>
               <span className="text-[#4A4356] block">
-                Mandatory 30-day return window from verified delivery. Vendor covers return delivery on faults and 50% on voluntary goodwill returns.
+                Mandatory 30-day return window from verified delivery. For every approved return, the vendor covers 100% of return delivery (₦0 customer).
               </span>
             </div>
             <div className="p-3 rounded-xl bg-[#FAF9FC] border border-[#EAE6F0] space-y-1">

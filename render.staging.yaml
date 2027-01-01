@@ -14,7 +14,7 @@ services:
     runtime: docker
     plan: starter
     region: frankfurt
-    branch: staging
+    branch: staging-infrastructure
     healthCheckPath: /api/health/ready
     autoDeploy: true
     # Keep isolated staging upload disk until staging Cloudflare R2 + ClamAV are verified end-to-end.

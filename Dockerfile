@@ -20,11 +20,13 @@ RUN npm ci --omit=dev && npm install --no-save tsx
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.ts ./server.ts
 COPY --from=builder /app/src ./src
+COPY --from=builder /app/drizzle ./drizzle
+COPY --from=builder /app/scripts ./scripts
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/index.html ./index.html
 COPY --from=builder /app/tsconfig.json ./tsconfig.json
 
-RUN mkdir -p /var/data/urplug-uploads && chown -R node:node /var/data/urplug-uploads /app
+RUN mkdir -p /var/data/urplug-uploads /var/data/urplug-uploads-staging && chown -R node:node /var/data/urplug-uploads /var/data/urplug-uploads-staging /app
 USER node
 
 EXPOSE 3000

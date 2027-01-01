@@ -81,7 +81,9 @@ function getNinSecretKey(): string {
 }
 
 function getNinAesKey(): Buffer {
-  const raw = String(process.env.NIN_ENCRYPTION_KEY || '').trim() || getNinSecretKey();
+  const raw =
+    String(process.env.NIN_ENCRYPTION_KEY || process.env.NIN_ENCRYPTION_SECRET || '').trim() ||
+    getNinSecretKey();
   return crypto.createHash('sha256').update(`urplug-nin-aes:${raw}`).digest();
 }
 

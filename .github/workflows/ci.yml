@@ -2,9 +2,9 @@ name: UrPlug CI
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main, staging, staging-infrastructure]
   pull_request:
-    branches: [main, staging]
+    branches: [main, staging, staging-infrastructure]
 
 permissions:
   contents: read

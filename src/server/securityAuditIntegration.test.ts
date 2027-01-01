@@ -477,46 +477,72 @@ test('End-to-End Security & Production-Readiness HTTP Audit Suite', async (t) =>
     });
     assert.equal(oldSelfie.status, 410);
 
-    // Liveness single-use nonce anti-replay test using demo buyer
+    // Liveness single-use nonce anti-replay test using demo buyer (snapshot & restore shared state)
     const demoBuyer = await demoLogin(baseUrl, 'customer@usedright.demo');
-    const sessRes = await apiJson(baseUrl, '/api/verification/liveness/session', {
-      method: 'POST',
-      token: demoBuyer.token,
-      body: { subjectRole: 'customer', consentAccepted: true },
-    });
-    assert.equal(sessRes.status, 201);
-    const nonce = sessRes.data.nonceToken;
+    const [priorDemoUser] = await db
+      .select({ livenessStatus: usersTable.livenessStatus })
+      .from(usersTable)
+      .where(eq(usersTable.uid, demoBuyer.user.uid))
+      .limit(1);
+    try {
+      await db
+        .update(usersTable)
+        .set({ livenessStatus: 'not_started' })
+        .where(eq(usersTable.uid, demoBuyer.user.uid));
 
-    const comp1 = await apiJson(baseUrl, '/api/verification/liveness/complete', {
-      method: 'POST',
-      token: demoBuyer.token,
-      body: {
-        nonceToken: nonce,
-        captureSource: 'live_camera',
-        imageBase64: TINY_PNG_BASE64,
-        mimeType: 'image/png',
-        subjectRole: 'customer',
-        blinkDetected: true,
-        headTurnCompleted: true,
-        saveAsProfileAvatar: false,
-      },
-    });
-    assert.equal(comp1.status, 200);
+      const sessRes = await apiJson(baseUrl, '/api/verification/liveness/session', {
+        method: 'POST',
+        token: demoBuyer.token,
+        body: { subjectRole: 'customer', consentAccepted: true },
+      });
+      assert.equal(sessRes.status, 201);
+      const nonce = sessRes.data.nonceToken;
 
-    const replay = await apiJson(baseUrl, '/api/verification/liveness/complete', {
-      method: 'POST',
-      token: demoBuyer.token,
-      body: {
-        nonceToken: nonce,
-        captureSource: 'live_camera',
-        imageBase64: TINY_PNG_BASE64,
-        mimeType: 'image/png',
-        subjectRole: 'customer',
-        blinkDetected: true,
-        headTurnCompleted: true,
-      },
-    });
-    assert.equal(replay.status, 400);
+      const comp1 = await apiJson(baseUrl, '/api/verification/liveness/complete', {
+        method: 'POST',
+        token: demoBuyer.token,
+        body: {
+          nonceToken: nonce,
+          captureSource: 'live_camera',
+          imageBase64: TINY_PNG_BASE64,
+          mimeType: 'image/png',
+          subjectRole: 'customer',
+          blinkDetected: true,
+          headTurnCompleted: true,
+          saveAsProfileAvatar: false,
+        },
+      });
+      assert.equal(comp1.status, 200);
+
+      // Cost guardrail: calling /session when already passed returns 200 without creating a new session
+      const alreadyPassedRes = await apiJson(baseUrl, '/api/verification/liveness/session', {
+        method: 'POST',
+        token: demoBuyer.token,
+        body: { subjectRole: 'customer', consentAccepted: true },
+      });
+      assert.equal(alreadyPassedRes.status, 200);
+      assert.equal(alreadyPassedRes.data.nonceToken, undefined);
+
+      const replay = await apiJson(baseUrl, '/api/verification/liveness/complete', {
+        method: 'POST',
+        token: demoBuyer.token,
+        body: {
+          nonceToken: nonce,
+          captureSource: 'live_camera',
+          imageBase64: TINY_PNG_BASE64,
+          mimeType: 'image/png',
+          subjectRole: 'customer',
+          blinkDetected: true,
+          headTurnCompleted: true,
+        },
+      });
+      assert.equal(replay.status, 400);
+    } finally {
+      await db
+        .update(usersTable)
+        .set({ livenessStatus: priorDemoUser?.livenessStatus ?? 'not_started' })
+        .where(eq(usersTable.uid, demoBuyer.user.uid));
+    }
 
     // Duplicate NIN hash detection test
     const dupNin = `99${String(crypto.randomInt(100000000, 999999999))}`;

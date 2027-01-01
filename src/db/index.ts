@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { resolveDatabaseConnectionConfig } from './connectionConfig.ts';
 import * as schema from './schema.ts';
 
 declare global {
@@ -17,36 +18,29 @@ export const isDatabaseConfigured = (): boolean =>
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const dbUrl = String(process.env.DATABASE_URL || '');
-    const requiresSsl =
-      process.env.PGSSLMODE === 'disable'
-        ? false
-        : /neon\.tech/i.test(dbUrl) || /sslmode=require/i.test(dbUrl)
-        ? { rejectUnauthorized: true }
-        : process.env.NODE_ENV === 'production'
-        ? { rejectUnauthorized: false }
-        : false;
-    global._postgresPool = process.env.DATABASE_URL && !process.env.SQL_HOST
-      ? new Pool({
-          connectionString: process.env.DATABASE_URL,
-          ssl: requiresSsl,
-          max: 10,
-          idleTimeoutMillis: 20000,
-          connectionTimeoutMillis: 30000,
-          keepAlive: true,
-          keepAliveInitialDelayMillis: 10000,
-        })
-      : new Pool({
-          host: process.env.SQL_HOST,
-          user: process.env.SQL_USER,
-          password: process.env.SQL_PASSWORD,
-          database: process.env.SQL_DB_NAME,
-          max: 10,
-          idleTimeoutMillis: 20000,
-          connectionTimeoutMillis: 30000,
-          keepAlive: true,
-          keepAliveInitialDelayMillis: 10000,
-        });
+    const resolved = resolveDatabaseConnectionConfig(process.env);
+    global._postgresPool =
+      resolved.mode === 'database_url'
+        ? new Pool({
+            connectionString: resolved.connectionString,
+            ssl: resolved.ssl,
+            max: 10,
+            idleTimeoutMillis: 20000,
+            connectionTimeoutMillis: 30000,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
+          })
+        : new Pool({
+            host: resolved.host,
+            user: resolved.user,
+            password: resolved.password,
+            database: resolved.database,
+            max: 10,
+            idleTimeoutMillis: 20000,
+            connectionTimeoutMillis: 30000,
+            keepAlive: true,
+            keepAliveInitialDelayMillis: 10000,
+          });
 
     global._postgresPool.on('error', (err) => {
       console.warn('Idle SQL pool client recycled after connection notice:', err?.message || err);

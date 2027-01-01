@@ -1,0 +1,114 @@
+# Render blueprint for UrPlug ISOLATED STAGING backend
+#
+# Architecture:
+#   Staging Frontend: Vercel (https://staging.urplug.app — Vercel Deployment Protection ON)
+#   Staging Backend:  Render (https://api-staging.urplug.app — separate service from production)
+#   Staging Database: Neon PostgreSQL STAGING BRANCH (never production DATABASE_URL)
+#   Staging Storage:  Cloudflare R2 STAGING BUCKET (never production R2_BUCKET)
+#   Payments:         Bachs SANDBOX ONLY (sk_sandbox_* — sk_live_* is blocked in staging)
+#
+# IMPORTANT: Do NOT set SQL_HOST on Render. Use DATABASE_URL with ?sslmode=require.
+services:
+  - type: web
+    name: urplug-marketplace-staging
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    branch: staging
+    healthCheckPath: /api/health/ready
+    autoDeploy: true
+    # Keep isolated staging upload disk until staging Cloudflare R2 + ClamAV are verified end-to-end.
+    disk:
+      name: urplug-uploads-staging
+      mountPath: /var/data/urplug-uploads-staging
+      sizeGB: 2
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: staging
+      - key: PORT
+        value: "3000"
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: URPLUG_UPLOADS_DIR
+        value: /var/data/urplug-uploads-staging
+      - key: ALLOW_DEMO_MODE
+        value: "false"
+      - key: ALLOW_EPHEMERAL_STORAGE_IN_PROD
+        value: "false"
+      # Staging frontend is protected externally via Vercel Deployment Protection / Cloudflare Access.
+      - key: MAINTENANCE_MODE
+        value: "false"
+      # Enforce explicit DATABASE_URL-only mode (fails closed if SQL_HOST is ever set).
+      - key: DB_PROVIDER
+        value: neon
+      # Isolated Neon PostgreSQL STAGING BRANCH connection string (MUST include ?sslmode=require).
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSLMODE
+        value: require
+      # Strictly isolated staging origins (NEVER include https://urplug.app here).
+      - key: APP_URL
+        value: https://staging.urplug.app
+      - key: ALLOWED_ORIGINS
+        value: https://staging.urplug.app
+      - key: ALLOWED_WS_ORIGINS
+        value: https://staging.urplug.app
+      # Dedicated staging cryptographic secrets (independent from production).
+      - key: OTP_HMAC_SECRET
+        generateValue: true
+      - key: DELIVERY_PIN_ENCRYPTION_SECRET
+        generateValue: true
+      - key: IMEI_ENCRYPTION_SECRET
+        generateValue: true
+      - key: NIN_ENCRYPTION_SECRET
+        generateValue: true
+      # Bachs SANDBOX credentials ONLY (sk_sandbox_*). Live keys are strictly blocked in code.
+      - key: BACHS_API_KEY
+        sync: false
+      - key: BACHS_WEBHOOK_SECRET
+        sync: false
+      - key: BACHS_ENV
+        value: sandbox
+      - key: BACHS_ACCOUNT_ID
+        sync: false
+      # Dedicated Cloudflare R2 STAGING bucket (separate from production bucket).
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: OBJECT_STORAGE_SIGNED_URL_TTL_SECONDS
+        value: "300"
+      # Staging ClamAV TCP daemon (fail-closed: uploads remain blocked until configured).
+      - key: CLAMAV_HOST
+        sync: false
+      - key: CLAMAV_PORT
+        value: "3310"
+      - key: AV_SCAN_TIMEOUT_MS
+        value: "10000"
+      # Dedicated staging Firebase project service account.
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: FIREBASE_CLIENT_EMAIL
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      # Messaging providers (use test/sandbox sender or verified test recipients only).
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: staging@urplug.app
+      - key: TERMII_API_KEY
+        sync: false
+      - key: TERMII_SENDER_ID
+        value: UrPlug
+      # Optional AI description helper.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_DESCRIPTION_MODEL
+        value: gemini-4-hydrogen

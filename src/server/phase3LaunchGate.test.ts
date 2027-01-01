@@ -616,11 +616,22 @@ test('Phase 3 Production Launch Gate: Discrepancy Patches, Multi-Instance Concur
       `Expected atomic lock at 5 wrong OTP attempts across A/B; statuses=${JSON.stringify(wrongAttempts.map((r) => r.status))}`
     );
 
-    // Clear lock so we can test simultaneous VALID OTP consumption
+    // Verify 60s per-user OTP resend cooldown holds across Server A & Server B
+    const cooldownBlocked = await apiJson(serverB.baseUrl, '/api/auth/contact-otp/send', {
+      method: 'POST',
+      token: freshToken,
+      body: { channel: 'email' },
+    });
+    assert.equal(cooldownBlocked.status, 429, 'Immediate OTP resend must be throttled across instances');
+
+    // Clear lock and ONLY this ephemeral test user's cooldown bucket so we can test simultaneous VALID OTP consumption
     await db
       .update(usersTable)
       .set({ contactOtpLockedUntil: null, contactOtpAttempts: 0 })
       .where(eq(usersTable.uid, userUid));
+    await db
+      .delete(rateLimitBuckets)
+      .where(eq(rateLimitBuckets.key, `otp-cooldown:${userUid}:email`));
     const otpSend2 = await apiJson(serverB.baseUrl, '/api/auth/contact-otp/send', {
       method: 'POST',
       token: freshToken,

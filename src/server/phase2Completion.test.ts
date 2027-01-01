@@ -200,16 +200,23 @@ test('Phase 2 Completion: Guided listings, category disclosures, realtime WS, pr
     assert.equal((pf.value as any).version, 'preorder-proposed-2026.1');
   });
 
-  // 2. Demo ledger reconciliation: 198 legacy single-sided + 12 double-entry = 210, 0 live
-  await t.test('Ledger integrity: 198 single-sided + 12 balanced double-entry demo rows, 0 live', async () => {
+  // 2. Demo ledger reconciliation: 198 legacy single-sided + >= 12 balanced double-entry demo rows, 0 live
+  await t.test('Ledger integrity: 198 single-sided + >= 12 balanced double-entry demo rows, 0 live', async () => {
     const all = await db.select().from(ledgerEntries);
     const live = all.filter((r) => !r.isDemo);
     const demo = all.filter((r) => r.isDemo);
     const singleSided = demo.filter((r) => !r.journalId);
     const doubleEntry = demo.filter((r) => Boolean(r.journalId));
+    const doubleDebits = doubleEntry
+      .filter((r) => r.entryType === 'debit')
+      .reduce((sum, r) => sum + r.amountNaira, 0);
+    const doubleCredits = doubleEntry
+      .filter((r) => r.entryType === 'credit')
+      .reduce((sum, r) => sum + r.amountNaira, 0);
     assert.equal(live.length, 0, 'Must have 0 live ledger entries');
     assert.equal(singleSided.length, 198, 'Must preserve exact 198 legacy single-sided demo rows');
-    assert.equal(doubleEntry.length, 12, 'Must have exact 12 double-entry demo rows');
+    assert.ok(doubleEntry.length >= 12, `Must preserve at least 12 double-entry demo rows, got ${doubleEntry.length}`);
+    assert.equal(doubleDebits, doubleCredits, `All double-entry demo rows must balance (${doubleDebits} !== ${doubleCredits})`);
   });
 
   // 3. Gaming PS5 Fat Disc (2 controllers + installed games) & PS4 Fat modified

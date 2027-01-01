@@ -54,6 +54,15 @@ import {
   processWishlistAndLifecycleAlertsSweep,
   processWishlistListingChangedJob,
 } from './src/server/wishlistNotifications.ts';
+import {
+  MAINTENANCE_BYPASS_COOKIE,
+  createMaintenanceBypassToken,
+  createMaintenanceMiddleware,
+  getMaintenanceBypassSecret,
+  isMaintenanceModeEnabled,
+  verifyBypassSecretInput,
+} from './src/server/maintenanceMode.ts';
+import { rateLimitMiddleware } from './src/server/rateLimit.ts';
 
 dotenv.config();
 
@@ -94,11 +103,18 @@ export function createApp() {
   ].join('; ');
 
   app.use((req, res, next) => {
+    const isProdEnv = isProductionEnvironment();
+    const effectiveCsp = isProdEnv
+      ? `${cspDirectives}; frame-ancestors 'none'`
+      : cspDirectives;
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-    res.setHeader('Content-Security-Policy', cspDirectives);
-    if (isProductionEnvironment() || req.secure) {
+    res.setHeader('Content-Security-Policy', effectiveCsp);
+    if (isProdEnv) {
+      res.setHeader('X-Frame-Options', 'DENY');
+    }
+    if (isProdEnv || req.secure) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
 
@@ -138,6 +154,72 @@ export function createApp() {
       req.originalUrl.startsWith('/api/profile/avatar') ||
       req.originalUrl.startsWith('/api/vendor/onboarding/documents');
     express.json({ limit: isMediaUploadRoute ? '15mb' : '2mb' })(req, res, next);
+  });
+
+  // Public maintenance mode protection (activated strictly when MAINTENANCE_MODE=true)
+  const distComingSoonPath = path.join(__dirname, 'dist', 'coming-soon.html');
+  const publicComingSoonPath = path.join(__dirname, 'public', 'coming-soon.html');
+  const resolveComingSoonPath = () =>
+    fs.existsSync(distComingSoonPath) ? distComingSoonPath : publicComingSoonPath;
+  app.use(
+    createMaintenanceMiddleware(publicComingSoonPath, () =>
+      fs.readFileSync(resolveComingSoonPath(), 'utf8')
+    )
+  );
+
+  app.get('/api/maintenance/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    res.json({
+      ok: true,
+      maintenanceMode: isMaintenanceModeEnabled(),
+      bypassConfigured: Boolean(getMaintenanceBypassSecret()),
+    });
+  });
+
+  app.post(
+    '/api/maintenance/bypass',
+    rateLimitMiddleware({
+      keyPrefix: 'maint_bypass',
+      maxRequests: 10,
+      windowMs: 15 * 60_000,
+      message: 'Too many maintenance access attempts. Please wait and try again.',
+    }),
+    (req, res) => {
+      const secret = getMaintenanceBypassSecret();
+      if (!secret) {
+        res.status(503).json({
+          ok: false,
+          error: 'Maintenance bypass is not configured on this server.',
+        });
+        return;
+      }
+      if (!verifyBypassSecretInput(req.body?.secret, secret)) {
+        res.status(403).json({
+          ok: false,
+          error: 'Invalid access credentials.',
+        });
+        return;
+      }
+      const token = createMaintenanceBypassToken(secret);
+      res.cookie(MAINTENANCE_BYPASS_COOKIE, token, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: isProductionEnvironment(),
+        maxAge: 12 * 60 * 60 * 1000,
+        path: '/',
+      });
+      res.status(200).json({ ok: true, bypassed: true });
+    }
+  );
+
+  app.post('/api/maintenance/logout', (_req, res) => {
+    res.clearCookie(MAINTENANCE_BYPASS_COOKIE, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: isProductionEnvironment(),
+      path: '/',
+    });
+    res.status(200).json({ ok: true, bypassed: false });
   });
 
   app.get('/api/health', async (_req, res) => {
@@ -571,6 +653,42 @@ export function createApp() {
       next(err);
     }
   });
+
+  // Global error handler: return sanitized JSON for malformed JSON / oversized payloads / unexpected API errors
+  app.use(
+    (
+      err: any,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const isApi = req.originalUrl.startsWith('/api/');
+      if (err?.type === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Malformed JSON request body.' });
+        return;
+      }
+      if (err?.type === 'entity.too.large' || err?.status === 413) {
+        res.status(413).json({ error: 'Request payload exceeds the allowed size limit.' });
+        return;
+      }
+      console.error('Unhandled Express error:', err?.message || err);
+      if (isApi) {
+        const status =
+          typeof err?.status === 'number' && err.status >= 400 && err.status < 600
+            ? err.status
+            : 500;
+        const message =
+          status >= 500 ? 'Internal server error.' : String(err?.message || 'Request failed.');
+        res.status(status).json({ error: message });
+        return;
+      }
+      next(err);
+    }
+  );
 
   return app;
 }

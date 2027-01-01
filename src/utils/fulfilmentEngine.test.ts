@@ -205,7 +205,7 @@ test('mixed-cart classifier splits hybrid vendor into ready & preorder shipments
   assert.equal(rejectedNoPolicy.classification, 'reject_checkout');
 });
 
-test('calculateMultiVendorCheckoutQuote splits hybrid vendor into 2 shipments preserving approved fees & ₦3,500 cap', () => {
+test('calculateMultiVendorCheckoutQuote splits hybrid vendor into 2 shipments preserving active summed fees & ₦3,500 delivery cap', () => {
   const ready = makeListing({ id: 'l-r1', sellerId: 'vnd-hyb', sellerName: 'Kora Hybrid', availabilityType: 'ready_stock', price: 500_000 });
   const pre = makeListing({ id: 'l-p1', sellerId: 'vnd-hyb', sellerName: 'Kora Hybrid', availabilityType: 'preorder', price: 1_200_000 });
 
@@ -223,8 +223,12 @@ test('calculateMultiVendorCheckoutQuote splits hybrid vendor into 2 shipments pr
   assert.equal(quote.vendorGroups[0].fulfillmentType, 'ready_stock');
   assert.equal(quote.vendorGroups[1].fulfillmentType, 'preorder');
   assert.ok(quote.deliveryFeeTotal <= MAX_CHECKOUT_DELIVERY_FEE);
+  // Active schedule currently sums ready-stock cap (₦1,200) + preorder cap (₦2,000) = ₦3,200.
+  // Proposed parent-order cap (mixed-cart-parent-cap-2026.1 = ₦1,200) remains INACTIVE pending owner activation.
   assert.ok(quote.customer_platform_service_fee >= MIN_CUSTOMER_FEE_NAIRA);
-  assert.ok(quote.customer_platform_service_fee <= MAX_CUSTOMER_FEE_NAIRA);
+  assert.equal(quote.vendorGroups[0].customerFeeShare, MAX_CUSTOMER_FEE_NAIRA);
+  assert.equal(quote.vendorGroups[1].customerFeeShare, 2_000);
+  assert.equal(quote.customer_platform_service_fee, MAX_CUSTOMER_FEE_NAIRA + 2_000);
   assert.equal(quote.subtotal, 1_700_000);
 });
 

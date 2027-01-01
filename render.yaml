@@ -1,4 +1,11 @@
-# Render blueprint for UrPlug full-stack marketplace (Express + WebSockets + PostgreSQL worker)
+# Render blueprint for UrPlug persistent Node.js/Express backend
+# (Express REST API + authenticated /ws WebSockets + 60s PostgreSQL job worker)
+#
+# Architecture:
+#   Frontend: Vercel (https://urplug.app)
+#   Backend:  Render (https://api.urplug.app)
+#   Database: Neon PostgreSQL (external — set DATABASE_URL with ?sslmode=require)
+#   Storage:  Cloudflare R2 (keep disk below until R2 upload/retrieval/ACL is verified)
 services:
   - type: web
     name: urplug-marketplace
@@ -7,6 +14,7 @@ services:
     region: frankfurt
     healthCheckPath: /api/health/ready
     autoDeploy: true
+    # Preserve persistent upload disk until Cloudflare R2 is configured and verified end-to-end.
     disk:
       name: urplug-uploads
       mountPath: /var/data/urplug-uploads
@@ -24,16 +32,18 @@ services:
         value: /var/data/urplug-uploads
       - key: ALLOW_DEMO_MODE
         value: "false"
-      - key: DEMO_MODE_ENABLED
-        value: "false"
       - key: ALLOW_EPHEMERAL_STORAGE_IN_PROD
         value: "false"
+      # External Neon PostgreSQL connection string (MUST include sslmode=require).
+      # src/db/index.ts enforces TLS certificate verification for neon.tech / sslmode=require.
       - key: DATABASE_URL
-        fromDatabase:
-          name: urplug-postgres
-          property: connectionString
+        sync: false
+      - key: PGSSLMODE
+        value: require
+      # Frontend public origin (https://urplug.app in prod, https://staging.urplug.app in staging).
       - key: APP_URL
         sync: false
+      # Exact comma-separated allowed browser origins (NO wildcards in production).
       - key: ALLOWED_ORIGINS
         sync: false
       - key: ALLOWED_WS_ORIGINS
@@ -50,6 +60,8 @@ services:
         sync: false
       - key: BACHS_WEBHOOK_SECRET
         sync: false
+      - key: BACHS_ACCOUNT_ID
+        sync: false
       - key: R2_BUCKET
         sync: false
       - key: R2_ENDPOINT
@@ -58,10 +70,14 @@ services:
         sync: false
       - key: R2_SECRET_ACCESS_KEY
         sync: false
+      - key: OBJECT_STORAGE_SIGNED_URL_TTL_SECONDS
+        value: "300"
       - key: CLAMAV_HOST
         sync: false
       - key: CLAMAV_PORT
         value: "3310"
+      - key: AV_SCAN_TIMEOUT_MS
+        value: "10000"
       - key: FIREBASE_PROJECT_ID
         sync: false
       - key: FIREBASE_CLIENT_EMAIL
@@ -70,12 +86,19 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      - key: MAIL_FROM
+        value: Support@urplug.app
       - key: TERMII_API_KEY
         sync: false
-
-databases:
-  - name: urplug-postgres
-    plan: basic-256mb
-    region: frankfurt
-    databaseName: urplug
-    user: urplug
+      - key: TERMII_SENDER_ID
+        value: UrPlug
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_DESCRIPTION_MODEL
+        value: gemini-4-hydrogen
+      # Public website maintenance mode (set "false" on staging.urplug.app backend and when launching).
+      - key: MAINTENANCE_MODE
+        value: "true"
+      # Strong server-side secret (>=24 chars) for temporary HttpOnly maintenance bypass cookie.
+      - key: MAINTENANCE_BYPASS_SECRET
+        sync: false

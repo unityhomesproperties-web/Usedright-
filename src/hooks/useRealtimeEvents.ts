@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { resolveRealtimeWsUrl } from '../utils/realtimeUrl.ts';
 
 export type RealtimeEventType =
   | 'connected'
@@ -35,8 +36,8 @@ export function useRealtimeEvents(
 
     const connect = async () => {
       if (closed) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      let wsUrl = `${protocol}//${window.location.host}/ws`;
+      const configuredWsUrl = (import.meta.env?.VITE_WS_URL as string | undefined) || undefined;
+      let wsUrl = resolveRealtimeWsUrl(configuredWsUrl, window.location);
       try {
         const headers: Record<string, string> = {};
         if (token) {
@@ -50,14 +51,14 @@ export function useRealtimeEvents(
         if (ticketRes.ok) {
           const data = (await ticketRes.json()) as { ticket?: string };
           if (data?.ticket && data.ticket.startsWith('wst_')) {
-            wsUrl = `${protocol}//${window.location.host}/ws?ticket=${encodeURIComponent(data.ticket)}`;
+            wsUrl = resolveRealtimeWsUrl(configuredWsUrl, window.location, data.ticket);
           }
         } else if (ticketRes.status === 401 || ticketRes.status === 403) {
           // Do not spin reconnect loop on unauthorized session
           return;
         }
       } catch {
-        // Fall back to same-origin HttpOnly cookie auth on transient fetch failure
+        // Fall back to cookie/base WS URL on transient ticket fetch failure
       }
       if (closed) return;
       try {

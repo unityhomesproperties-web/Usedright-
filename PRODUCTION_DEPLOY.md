@@ -69,3 +69,13 @@ Retired providers (Twilio, SendGrid, generic SMTP, AWS S3, GCS, and HTTP AV endp
 - Inspection window: `24 hours` strictly from verified physical delivery in Nigeria; return policy: `30 days`; NIN threshold: `₦1,000,000`.
 - Double-entry journals apply to all new financial writes; historical single-sided demo ledger rows (`198` rows, `is_demo = true`, `journal_id IS NULL`) are intentionally preserved for audit continuity.
 - Historical `dead_letter` job rows (`133` total: `88` `lifecycle.sweeper`, `43` `wishlist.listing_changed`, `2` `payout.daily_batch`) are intentionally preserved and must NOT be blindly deleted or mass-retried without manual ops review.
+
+## Related Operational Documentation
+- `docs/VERCEL_RENDER_NEON_INTEGRATION_AUDIT.md` — Full Vercel + Render + Neon routing, blueprint, CORS, WS, DNS, and preview audit.
+- `docs/ARCHITECTURE_AND_DEPLOYMENT.md` — System topology, split deployment guide, and rollback steps.
+- `docs/API_INTEGRATION_INVENTORY.md` — Complete third-party integration status matrix (zero secrets).
+- `docs/DATABASE_MIGRATION_AND_NEON_PLAN.md` — Verified 103-table baseline, Drizzle migration gap, and Neon cutover plan.
+- `docs/SECURITY_AND_INCIDENT_RESPONSE.md` — Security controls, pre-launch checklist, and incident response runbook.
+- `docs/DATABASE_OPERATIONS_AND_RECOVERY.md` — Backup/restore procedures.
+- `docs/STAGING_ACTIVATION_AND_KEY_ROTATION.md` — Staging setup and secret rotation guide.
+

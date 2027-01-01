@@ -64,6 +64,15 @@ services:
         generateValue: true
       - key: NIN_ENCRYPTION_SECRET
         generateValue: true
+      - key: NIN_HMAC_SECRET
+        generateValue: true
+      # Optional non-secret production markers for fail-closed staging isolation checks.
+      - key: PROD_DATABASE_HOST
+        sync: false
+      - key: PROD_FIREBASE_PROJECT_ID
+        sync: false
+      - key: PROD_R2_BUCKET
+        sync: false
       # Bachs SANDBOX credentials ONLY (sk_sandbox_*). Live keys are strictly blocked in code.
       - key: BACHS_API_KEY
         sync: false

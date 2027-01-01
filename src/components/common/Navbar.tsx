@@ -272,7 +272,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     onSearchChange(e.target.value);
                     onOpenSearchOverlay?.();
                   }}
-                  placeholder="Search iPhone 13, MacBook Pro, Deals..."
+                  placeholder="Search iPhones, laptops..."
                   className="w-full pl-10 pr-4 py-2 bg-[#FAF9FC] border border-[#EAE6F0] rounded-xl text-sm text-[#211B2B] placeholder-[#716B7B] focus:outline-none focus:border-[#A981FF] focus:bg-white transition-all"
                 />
               </div>
@@ -712,43 +712,49 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Upper Mobile Storefront Strip: keeps How It Works, Protection, and Guides one tap away */}
         {(currentRole === 'visitor' || currentRole === 'buyer') && (
-          <nav
-            aria-label="Upper marketplace quick links"
-            className="lg:hidden border-t border-[#EAE6F0] bg-[#FAF8F4] px-3 py-1.5 flex items-center gap-3 overflow-x-auto no-scrollbar text-[11px] font-medium text-[#30102F]"
-          >
-            <button
-              type="button"
-              onClick={onOpenHowItWorksModal}
-              className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+          <div className="relative lg:hidden border-t border-[#EAE6F0] bg-[#FAF8F4]">
+            <nav
+              aria-label="Upper marketplace quick links"
+              className="pl-3 pr-8 py-1.5 flex items-center gap-2.5 overflow-x-auto no-scrollbar text-[11px] font-medium text-[#30102F]"
             >
-              How It Works
-            </button>
-            <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={onOpenProtectionModal}
-              className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
-            >
-              <SculptedIconBadge kind="shieldCheck" size="xs" />
-              Buyer Protection
-            </button>
-            <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('resources')}
-              className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
-            >
-              Buyer Guides
-            </button>
-            <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('vendors')}
-              className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
-            >
-              Verified Vendors
-            </button>
-          </nav>
+              <button
+                type="button"
+                onClick={onOpenHowItWorksModal}
+                className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+              >
+                How It Works
+              </button>
+              <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={onOpenProtectionModal}
+                className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+              >
+                <SculptedIconBadge kind="shieldCheck" size="xs" />
+                Buyer Protection
+              </button>
+              <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('resources')}
+                className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+              >
+                Buyer Guides
+              </button>
+              <span className="text-[#D0BCFC]" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('vendors')}
+                className="whitespace-nowrap shrink-0 py-1 hover:text-[#7E4EF2] transition-colors"
+              >
+                Verified Vendors
+              </button>
+            </nav>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 inset-y-0 w-8 bg-gradient-to-l from-[#FAF8F4] via-[#FAF8F4]/85 to-transparent"
+            />
+          </div>
         )}
       </header>
 

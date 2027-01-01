@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { evaluateStagingReadiness } from './stagingPreflight.ts';
 
@@ -88,4 +90,22 @@ test('blocks reused production Firebase project ID and warns when ALLOW_DEMO_MOD
   const failedIds = new Set(report.checks.filter((c) => !c.ok).map((c) => c.id));
   assert.equal(failedIds.has('firebase_admin_service_account'), true);
   assert.equal(failedIds.has('allow_demo_mode_disabled'), true);
+});
+
+test('staging config excludes production Bachs API origin and backend CSP permits sandbox', () => {
+  const vercelStaging = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'vercel.staging.json'), 'utf8')
+  );
+  const headers = vercelStaging.headers?.[0]?.headers ?? [];
+  const csp = headers.find((h: { key: string; value: string }) => h.key === 'Content-Security-Policy')?.value ?? '';
+  const robots = headers.find((h: { key: string; value: string }) => h.key === 'X-Robots-Tag')?.value ?? '';
+  assert.equal(csp.includes('https://sandbox-api.bachs.io'), true);
+  assert.equal(csp.includes('https://api.bachs.io'), false);
+  assert.equal(csp.includes('https://api-staging.urplug.app'), true);
+  assert.equal(csp.includes('wss://api-staging.urplug.app'), true);
+  assert.equal(robots.includes('noindex'), true);
+
+  const serverSrc = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+  assert.equal(serverSrc.includes('https://sandbox-api.bachs.io'), true);
+  assert.equal(serverSrc.includes("zlib.gzipSync(payload"), true);
 });

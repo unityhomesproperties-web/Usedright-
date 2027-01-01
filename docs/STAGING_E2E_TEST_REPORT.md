@@ -22,6 +22,13 @@ These checks **did** run locally against the repository on `staging-infrastructu
 | `src/server/fullAuditRegression.test.ts` | Full audit security & WS regression suite | **PASS** | **9/9 passed, 0 failed** |
 | `scripts/stagingPreflight.ts --mode=staging` | Env readiness gate (sandbox) | **FAIL-CLOSED (Expected)** | Exit `1`, `13` blockers (missing staging creds) |
 | `evaluateStagingReadiness(process.env)` | Isolation gate (sandbox) | **FAIL-CLOSED (Expected)** | `readyForStaging: false`, `7` blockers, `4` warnings |
+| `src/utils/marketplace.test.ts` | Fee schedule `2026.4`, cart totals, mixed-cart behavior | **PASS** | **49/49 passed, 0 failed** |
+| `src/utils/fulfilmentEngine.test.ts` | Fulfilment state transitions & delivery pricing | **PASS** | **9/9 passed, 0 failed** |
+| `src/server/preorderEcosystem.test.ts` | Preorder lifecycle (`preorder-2026.2` intact, unapproved) | **PASS** | **7/7 passed, 0 failed** |
+| `src/server/securityAuditIntegration.test.ts` | IDOR, RBAC, webhook signature, auth bypass, ledger integrity | **PASS** | **8/8 passed, 0 failed** |
+| `src/server/phase3LaunchGate.test.ts` | Launch gates, isolation, failure handling | **PASS** | **7/7 passed, 0 failed** |
+| `src/server/phase2Completion.test.ts` | End-to-end backend completion workflows | **PASS** | **8/8 passed, 0 failed** |
+| Local browser inspection (`playwright-cli` on `127.0.0.1:3000`) | 1440×900 storefront load, console, DOM | **PASS (local dev only)** | `0` errors, `0` warnings; `staging.urplug.app` still `HTTP 000` |
 | Phase 4 Full Baseline *(prior report)* | Complete 51-file API/DB/unit suite | **PASS (Historical)** | `51/51` files, `350/350` tests, balanced ledger (`docs/PHASE_4_FINAL_COMPLETION_REPORT.md`) |
 
 ---

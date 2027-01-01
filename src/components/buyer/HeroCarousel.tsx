@@ -281,6 +281,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = memo(({
         }
       }}
     >
+      <h1 className="sr-only">
+        UrPlug — Verified Pre-Owned and Pre-Order Tech Marketplace in Nigeria
+      </h1>
       {/* Vertical 3:4 Artwork Stage (zero extra paragraphs over artwork) */}
       <div className="relative w-full overflow-hidden" data-testid="hero-artwork-stage">
         <div
@@ -305,59 +308,123 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = memo(({
                 data-testid={`hero-slide-${slide.id}`}
                 className={`w-full shrink-0 ${slide.backdropClass}`}
               >
-                <a
-                  href={slide.href}
-                  tabIndex={isActive ? 0 : -1}
-                  aria-label={slide.ariaLabel}
-                  data-testid={`hero-link-${slide.id}`}
-                  draggable={false}
-                  onDragStart={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    if (dragMovedRef.current) {
-                      e.preventDefault();
-                      dragMovedRef.current = false;
-                      return;
-                    }
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
-                      return;
-                    }
-                    e.preventDefault();
-                    handleSlideNavigate(slide);
-                  }}
-                  className="block w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A981FF] cursor-pointer"
-                >
-                  <div className="w-full aspect-[3/4] sm:aspect-auto sm:h-[490px] md:h-[530px] lg:h-[570px] xl:h-[610px] sm:py-4 sm:px-6 flex items-center justify-center overflow-hidden">
-                    <div className="w-full h-full sm:w-auto sm:max-w-full sm:aspect-[3/4] sm:rounded-3xl sm:overflow-hidden sm:shadow-[0_14px_40px_rgba(36,33,43,0.10)] sm:ring-1 sm:ring-[#24212B]/[0.06] bg-white">
-                      {shouldMountImage ? (
-                        <picture className="contents">
-                          {optimized && (
-                            <source
-                              type="image/webp"
-                              srcSet={optimized.webpSrcSet}
-                              sizes={optimized.defaultSizes || '(max-width: 639px) 100vw, 460px'}
+                <div className="w-full aspect-[3/4] sm:aspect-auto sm:h-[490px] md:h-[530px] lg:h-[570px] xl:h-[600px] sm:py-4 sm:px-6 flex items-center justify-center gap-6 lg:gap-10 overflow-hidden">
+                  {(() => {
+                    const prevSlide = slides[(idx - 1 + slides.length) % slides.length];
+                    const prevOpt = resolveOptimizedLocalImage(prevSlide.image);
+                    return (
+                      <button
+                        type="button"
+                        tabIndex={isActive ? 0 : -1}
+                        aria-label={`Preview previous slide: ${prevSlide.ctaLabel}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          goToSlide(idx - 1);
+                        }}
+                        className="hidden lg:block w-[270px] xl:w-[300px] shrink-0 aspect-[3/4] rounded-3xl overflow-hidden opacity-45 hover:opacity-80 scale-95 transition-all duration-300 shadow-[0_10px_28px_rgba(36,33,43,0.08)] ring-1 ring-[#24212B]/[0.06] bg-white cursor-pointer"
+                      >
+                        {shouldMountImage && (
+                          <picture className="contents">
+                            {prevOpt && (
+                              <source type="image/webp" srcSet={prevOpt.webpSrcSet} sizes="300px" />
+                            )}
+                            <img
+                              src={prevSlide.image}
+                              alt=""
+                              aria-hidden="true"
+                              loading="lazy"
+                              decoding="async"
+                              draggable={false}
+                              className="w-full h-full object-cover object-center pointer-events-none select-none"
                             />
-                          )}
-                          <img
-                            src={slide.image}
-                            alt={slide.imageAlt}
-                            width={600}
-                            height={800}
-                            loading={isActive ? 'eager' : 'lazy'}
-                            decoding={idx === 0 && isActive ? 'sync' : 'async'}
-                            fetchPriority={idx === 0 && isActive ? 'high' : 'low'}
-                            draggable={false}
-                            className="w-full h-full object-cover sm:object-contain object-center pointer-events-none select-none"
+                          </picture>
+                        )}
+                      </button>
+                    );
+                  })()}
+                  <a
+                    href={slide.href}
+                    tabIndex={isActive ? 0 : -1}
+                    aria-label={slide.ariaLabel}
+                    data-testid={`hero-link-${slide.id}`}
+                    draggable={false}
+                    onDragStart={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      if (dragMovedRef.current) {
+                        e.preventDefault();
+                        dragMovedRef.current = false;
+                        return;
+                      }
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                        return;
+                      }
+                      e.preventDefault();
+                      handleSlideNavigate(slide);
+                    }}
+                    className="block w-full h-full sm:w-auto sm:max-w-full sm:aspect-[3/4] shrink-0 sm:rounded-3xl sm:overflow-hidden sm:shadow-[0_14px_40px_rgba(36,33,43,0.12)] sm:ring-1 sm:ring-[#24212B]/[0.08] bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A981FF] cursor-pointer"
+                  >
+                    {shouldMountImage ? (
+                      <picture className="contents">
+                        {optimized && (
+                          <source
+                            type="image/webp"
+                            srcSet={optimized.webpSrcSet}
+                            sizes={optimized.defaultSizes || '(max-width: 639px) 100vw, 460px'}
                           />
-                        </picture>
-                      ) : (
-                        <div
-                          aria-hidden="true"
-                          className={`w-full h-full ${slide.backdropClass}`}
+                        )}
+                        <img
+                          src={slide.image}
+                          alt={slide.imageAlt}
+                          width={600}
+                          height={800}
+                          loading={isActive ? 'eager' : 'lazy'}
+                          decoding={idx === 0 && isActive ? 'sync' : 'async'}
+                          fetchPriority={idx === 0 && isActive ? 'high' : 'low'}
+                          draggable={false}
+                          className="w-full h-full object-cover sm:object-contain object-center pointer-events-none select-none"
                         />
-                      )}
-                    </div>
-                  </div>
-                </a>
+                      </picture>
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className={`w-full h-full ${slide.backdropClass}`}
+                      />
+                    )}
+                  </a>
+                  {(() => {
+                    const nextSlide = slides[(idx + 1) % slides.length];
+                    const nextOpt = resolveOptimizedLocalImage(nextSlide.image);
+                    return (
+                      <button
+                        type="button"
+                        tabIndex={isActive ? 0 : -1}
+                        aria-label={`Preview next slide: ${nextSlide.ctaLabel}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          goToSlide(idx + 1);
+                        }}
+                        className="hidden lg:block w-[270px] xl:w-[300px] shrink-0 aspect-[3/4] rounded-3xl overflow-hidden opacity-45 hover:opacity-80 scale-95 transition-all duration-300 shadow-[0_10px_28px_rgba(36,33,43,0.08)] ring-1 ring-[#24212B]/[0.06] bg-white cursor-pointer"
+                      >
+                        {shouldMountImage && (
+                          <picture className="contents">
+                            {nextOpt && (
+                              <source type="image/webp" srcSet={nextOpt.webpSrcSet} sizes="300px" />
+                            )}
+                            <img
+                              src={nextSlide.image}
+                              alt=""
+                              aria-hidden="true"
+                              loading="lazy"
+                              decoding="async"
+                              draggable={false}
+                              className="w-full h-full object-cover object-center pointer-events-none select-none"
+                            />
+                          </picture>
+                        )}
+                      </button>
+                    );
+                  })()}
+                </div>
               </div>
             );
           })}

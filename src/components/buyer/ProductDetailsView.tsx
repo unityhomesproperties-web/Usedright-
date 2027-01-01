@@ -235,6 +235,20 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
     editingCartItem?.listing.id === listing.id ? editingCartItem.selectedUnitId : undefined
   );
   const [unitsLoading, setUnitsLoading] = useState<boolean>(false);
+  const [isLgViewport, setIsLgViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setIsLgViewport(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
 
   useEffect(() => {
     if (reviewerName) {
@@ -1441,13 +1455,19 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
               )}
             </div>
 
-            <h1 className="text-lg font-semibold text-[#24212B] leading-snug">
-              {activeTitle}
-            </h1>
+            {isLgViewport ? (
+              <p className="text-lg font-semibold text-[#24212B] leading-snug">
+                {activeTitle}
+              </p>
+            ) : (
+              <h1 className="text-lg font-semibold text-[#24212B] leading-snug">
+                {activeTitle}
+              </h1>
+            )}
             {showRegionalBadge && (
               <div data-testid="pdp-regional-version-mobile" className="space-y-1">
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#D0BCFC] text-[#30102F] text-[11px] font-semibold">
-                  {resolvedRegionalVersion.isConfirmed ? resolvedRegionalVersion.label : 'Not confirmed'}
+                  {resolvedRegionalVersion.isConfirmed ? resolvedRegionalVersion.label : 'Region: Not confirmed'}
                 </span>
                 <p className="text-[11px] text-[#716B7B] leading-snug">
                   {REGIONAL_VERSION_EXPLANATION}
@@ -1758,13 +1778,19 @@ export const ProductDetailsView: React.FC<ProductDetailsViewProps> = ({
                       </span>
                     )}
                   </div>
-                  <h1 className="text-xl sm:text-2xl font-semibold text-[#24212B] leading-snug">
-                    {activeTitle}
-                  </h1>
+                  {isLgViewport ? (
+                    <h1 className="text-xl sm:text-2xl font-semibold text-[#24212B] leading-snug">
+                      {activeTitle}
+                    </h1>
+                  ) : (
+                    <p className="text-xl sm:text-2xl font-semibold text-[#24212B] leading-snug">
+                      {activeTitle}
+                    </p>
+                  )}
                   {showRegionalBadge && (
                     <div data-testid="pdp-regional-version-desktop" className="space-y-1 pt-0.5">
                       <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#D0BCFC] text-[#30102F] text-xs font-semibold">
-                        {resolvedRegionalVersion.isConfirmed ? resolvedRegionalVersion.label : 'Not confirmed'}
+                        {resolvedRegionalVersion.isConfirmed ? resolvedRegionalVersion.label : 'Region: Not confirmed'}
                       </span>
                       <p className="text-[11px] text-[#716B7B] leading-snug">
                         {REGIONAL_VERSION_EXPLANATION}

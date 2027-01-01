@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
@@ -97,7 +98,7 @@ export function createApp() {
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     "media-src 'self' data: blob: https:",
-    "connect-src 'self' ws: wss: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebase.googleapis.com https://api.bachs.io",
+    "connect-src 'self' ws: wss: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://firebase.googleapis.com https://sandbox-api.bachs.io https://api.bachs.io",
     "frame-src 'self' https://*.firebaseapp.com https://accounts.google.com",
     "worker-src 'self' blob:",
   ].join('; ');
@@ -298,7 +299,19 @@ export function createApp() {
   app.get('/api/state', optionalAuth(), async (req, res) => {
     try {
       const snapshot = await buildClientStateSnapshot(req.auth || null);
-      res.json(snapshot);
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      res.setHeader('Vary', 'Accept-Encoding');
+      const payload = JSON.stringify(snapshot);
+      if (payload.length >= 1024 && /\bgzip\b/i.test(acceptEncoding)) {
+        const compressed = zlib.gzipSync(payload, { level: 6 });
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Length', String(compressed.length));
+        res.end(compressed);
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.send(payload);
     } catch (err) {
       console.error('Load state snapshot error:', err);
       res.status(500).json({ error: 'Unable to load marketplace state.' });

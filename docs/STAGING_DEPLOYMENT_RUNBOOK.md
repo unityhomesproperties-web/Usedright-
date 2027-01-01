@@ -15,9 +15,11 @@
 
 ## Step 2 — Provision Neon PostgreSQL Staging (`urplug-staging`)
 
-1. In Neon Console, create a **dedicated free-tier project** named `urplug-staging` in **EU Central (Frankfurt, `aws-eu-central-1`)** to match Render Frankfurt (`region: frankfurt`).
-2. Use a brand-new **empty** database (`neondb` or `urplug_staging`). Do **NOT** copy any production or Cloud SQL dev data.
-3. Copy the direct (unpooled) connection string ending in `?sslmode=require` into your password manager (never commit it).
+1. In Neon Console, create a **dedicated free-tier project** named `urplug-staging` in **EU Central (Frankfurt, `aws-eu-central-1`)**, **PostgreSQL 17**, to match Render Frankfurt (`region: frankfurt`).
+2. Use a brand-new **empty** database (`urplug_staging` or `neondb`). Do **NOT** copy any production or Cloud SQL dev data.
+3. Save **both** connection strings ending in `?sslmode=require` into your password manager (never commit or paste in chat):
+   - **Direct (unpooled)** URL → for `npx tsx scripts/initStagingSchema.ts` (Step 8).
+   - **Pooled (`-pooler`)** URL → for Render runtime `DATABASE_URL` (Step 7).
 4. Record the hostname only (e.g. `ep-xxxx.eu-central-1.aws.neon.tech`) so you can verify it differs from any future production host.
 
 ---

@@ -94,7 +94,7 @@ Status vocabulary: `VERIFIED COMPLETE` | `COMPLETED LOCALLY` | `WAITING FOR MY A
 - ClamAV fails closed (`pending` returns `423`, `infected` returns `403`, `unscanned` serves `x-urplug-scan-status: unscanned` + `Content-Disposition: attachment`). Live EICAR clean/infected/downtime test awaits deployed ClamAV TCP daemon (`CLAMAV_HOST:3310`).
 
 ### 10. Backend Deployment (Render) — **WAITING FOR MY ACTION**
-- Use `render.staging.yaml` (`urplug-marketplace-staging`, Frankfurt, Starter persistent Docker service, `/api/health/ready`, `branch: staging`, `DB_PROVIDER=neon`, no Render Postgres, `MAINTENANCE_MODE=false`, `ALLOW_DEMO_MODE=false`, `BACHS_ENV=sandbox`).
+- Use `render.staging.yaml` (`urplug-marketplace-staging`, Frankfurt, Starter persistent Docker service, `/api/health/ready`, `branch: staging-infrastructure`, `DB_PROVIDER=neon`, no Render Postgres, `MAINTENANCE_MODE=false`, `ALLOW_DEMO_MODE=false`, `BACHS_ENV=sandbox`).
 
 ### 11. Frontend Deployment (Vercel) — **WAITING FOR MY ACTION**
 - Use **`vercel.staging.json`** for the separate staging Vercel project (`staging.urplug.app`) with **Vercel Deployment Protection** enabled and `VITE_WS_URL=wss://api-staging.urplug.app/ws` + staging `VITE_FIREBASE_*`.
@@ -121,7 +121,7 @@ Never paste private keys, passwords, or connection strings into chat or commit t
 
 1. **GitHub (Private Repo — `https://github.com/<ORG>/<PRIVATE_REPO>`):**
    - Review & push the local changes from this session (`drizzle/baseline/`, `scripts/initStagingSchema.ts`, `render.staging.yaml`, `vercel.staging.json`, docs) to `main`.
-   - Create branch **`staging`** from `main` (required by `render.staging.yaml:17`), and protect `main` (require PR review + CI).
+   - Create/push branch **`staging-infrastructure`** (required by `render.staging.yaml:17`), and protect `main` (require PR review + CI). Do **NOT** merge into `main`.
 2. **Neon (`https://console.neon.tech` → New Project):**
    - Create **`urplug-staging`**, region **`eu-west-2`** (London) or **`eu-central-1`** (Frankfurt — matches Render Frankfurt!), **PostgreSQL 17**, free tier, empty `neondb`.
    - Copy **direct** URL (no `-pooler`, `?sslmode=require`) for init, and **pooled** URL (`-pooler`, `?sslmode=require`) for Render.
@@ -136,18 +136,18 @@ Never paste private keys, passwords, or connection strings into chat or commit t
 5. **ClamAV (Private TCP Daemon):**
    - Deploy isolated private `clamav/clamav` container on Render private network (or dedicated host) exposing port `3310` internally only → set `CLAMAV_HOST` and `CLAMAV_PORT=3310` in **Render staging**.
 6. **Bachs Sandbox (`https://dashboard.bachs.io` / Sandbox mode):**
-   - Copy **`sk_sandbox_*`** API key, webhook secret, and account ID. Configure sandbox webhook URL → `https://api-staging.urplug.app/api/webhooks/bachs`. **Never use `sk_live_*`.**
+   - Copy **`sk_sandbox_*`** API key, webhook secret, and account ID. Configure sandbox webhook URL → `https://api-staging.urplug.app/api/payments/webhook` (verified route in `server.ts:138` & `src/server/routes/paymentsFinance.ts:1042`). **Never use `sk_live_*`.**
 7. **Termii & Resend:**
    - **Termii:** Copy staging API key + sender ID (`UrPlug`) → **Render staging**.
    - **Resend:** Verify staging sender domain/address (`staging@urplug.app`), copy API key → **Render staging** (test recipients only).
 8. **Render (`https://dashboard.render.com` → Blueprints):**
-   - Connect private GitHub repo, deploy **`render.staging.yaml`** (`urplug-marketplace-staging`, branch `staging`).
+   - Connect private GitHub repo, deploy **`render.staging.yaml`** (`urplug-marketplace-staging`, branch `staging-infrastructure`).
    - Populate all `sync: false` secrets above (including optional `PROD_DATABASE_HOST`, `PROD_FIREBASE_PROJECT_ID`, `PROD_R2_BUCKET` non-secret guard markers). Ensure **`SQL_HOST` is NOT set**.
    - Attach custom domain **`api-staging.urplug.app`**.
 9. **Vercel (`https://vercel.com` → Separate Staging Project):**
-   - Create a **separate** Vercel project linked to branch `staging` using **`vercel.staging.json`** (do NOT overwrite prod `vercel.json`!).
-   - Enable **Vercel Deployment Protection** (password / SSO for testers only).
-   - Set env vars: `VITE_WS_URL=wss://api-staging.urplug.app/ws`, `VITE_API_BASE_URL=https://api-staging.urplug.app` (if used), and staging `VITE_FIREBASE_*` only (**zero** prod creds on previews!).
+   - Create a **separate** Vercel project linked to branch `staging-infrastructure` using **`vercel.staging.json`** (do NOT overwrite prod `vercel.json`!).
+   - Enable **Vercel Deployment Protection** (Vercel Authentication on Hobby or Pro; Password Protection is a paid Pro add-on).
+   - Set env vars: `VITE_WS_URL=wss://api-staging.urplug.app/ws` and staging `VITE_FIREBASE_*` only (**zero** prod creds on previews! `VITE_API_BASE_URL` is not used in code; `/api/*` is rewritten by `vercel.staging.json`).
    - Attach custom domain **`staging.urplug.app`**.
 10. **DNS (Your Registrar / Cloudflare DNS):**
     - Add **only** the CNAME/A records Vercel gives for `staging.urplug.app` and Render gives for `api-staging.urplug.app`. **Do NOT touch `urplug.app` or `www.urplug.app`.**
